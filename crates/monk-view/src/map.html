@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>__MONK_TITLE__ · Monk</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --panel: #ffffff; --ink: #1f2328; --muted: #6b7280; --line: #d9d6cf;
+    --edge: #b9b4aa; --edge-cross: #d6d2ca; --accent: #7c5cff; --missing: #9aa0a6; --tag: #8a6d3b;
+    --hl: #ff8a3d; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15161a; --panel: #1d1f24; --ink: #e8e6e3; --muted: #9a9ca3; --line: #2e3138;
+      --edge: #4a4e57; --edge-cross: #343740; --accent: #a28bff; --missing: #6d7178; --tag: #c9a46a;
+      --hl: #ffa35c; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.3);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { position: fixed; inset: 12px 12px auto 12px; display: flex; gap: 10px; align-items: center;
+    flex-wrap: wrap; z-index: 2; pointer-events: none; }
+  header > * { pointer-events: auto; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+  .brand { padding: 8px 12px; display: flex; flex-direction: column; min-width: 0; max-width: 34ch; }
+  .brand b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .brand small { color: var(--muted); }
+  .seg { display: flex; padding: 3px; gap: 2px; }
+  .seg button { border: 0; background: none; color: var(--muted); padding: 6px 12px; border-radius: 7px;
+    font: inherit; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  .tools { display: flex; align-items: center; gap: 8px; padding: 4px 8px; }
+  .tools input[type=search] { border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+    border-radius: 7px; padding: 6px 9px; font: inherit; width: 18ch; }
+  .tools label { color: var(--muted); display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .tools button { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 7px;
+    padding: 5px 10px; font: inherit; cursor: pointer; }
+  svg#stage { position: fixed; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  svg#stage.panning { cursor: grabbing; }
+  .edge { fill: none; stroke: var(--edge); stroke-width: 1.4; }
+  .edge.cross { stroke: var(--edge-cross); stroke-dasharray: 4 4; }
+  .edge.embed { stroke-dasharray: 1 3; stroke-linecap: round; }
+  .edge.tag { stroke: var(--tag); opacity: .45; }
+  .node { cursor: pointer; }
+  .node circle, .node rect { stroke: var(--panel); stroke-width: 2; }
+  .node.missing circle { fill: var(--bg) !important; stroke: var(--missing); stroke-dasharray: 3 2; }
+  .node.center circle { stroke: var(--accent); stroke-width: 3.5; }
+  .node text { fill: var(--ink); font-size: 12px; paint-order: stroke; stroke: var(--bg); stroke-width: 4px;
+    stroke-linejoin: round; pointer-events: none; }
+  .node.missing text { fill: var(--muted); font-style: italic; }
+  .node.tag text { fill: var(--tag); }
+  .node .badge { fill: var(--muted); font-size: 10px; }
+  .node.selected circle, .node.selected rect { stroke: var(--hl); stroke-width: 3.5; }
+  .node.match circle, .node.match rect { stroke: var(--hl); stroke-width: 3; }
+  .dim { opacity: .14; }
+  .lbl-off text.lbl { display: none; }
+  .lbl-off .node.show-lbl text.lbl { display: inline; }
+  aside { position: fixed; right: 12px; top: 76px; width: 300px; max-height: calc(100% - 88px); overflow: auto;
+    padding: 14px; z-index: 2; display: none; }
+  aside.open { display: block; }
+  aside h2 { font-size: 16px; margin: 0 28px 4px 0; overflow-wrap: anywhere; }
+  aside .meta { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  aside h3 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; }
+  aside ul { list-style: none; margin: 0; padding: 0; }
+  aside li a { display: block; padding: 3px 6px; border-radius: 6px; color: var(--ink); text-decoration: none; cursor: pointer; }
+  aside li a:hover { background: var(--bg); }
+  aside li a.missing { color: var(--muted); font-style: italic; }
+  aside .close { position: absolute; right: 10px; top: 8px; border: 0; background: none; color: var(--muted);
+    font-size: 18px; cursor: pointer; }
+  aside .actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  aside .actions a, aside .actions button { font: inherit; font-size: 12px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); border-radius: 7px; padding: 4px 9px; cursor: pointer; text-decoration: none; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip { font-size: 11px; padding: 1px 7px; border-radius: 99px; color: #fff; }
+  footer { position: fixed; left: 12px; bottom: 12px; padding: 7px 11px; color: var(--muted); font-size: 12px; z-index: 2; }
+  footer kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .empty { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <div class="card brand"><b id="title"></b><small id="subtitle"></small></div>
+  <div class="card seg" role="group" aria-label="View">
+    <button id="v-mind" aria-pressed="true" title="Mind map (m)">Mind map</button>
+    <button id="v-graph" aria-pressed="false" title="Graph (g)">Graph</button>
+  </div>
+  <div class="card tools">
+    <input id="search" type="search" placeholder="Find a note  /" aria-label="Find a note">
+    <label id="depth-wrap" title="Levels shown in the mind map">Depth <input id="depth" type="range" min="1" max="3" value="2"> <span id="depth-v">2</span></label>
+    <label title="Links that are not part of the mind-map tree"><input id="cross" type="checkbox" checked> Cross-links</label>
+    <label><input id="missing" type="checkbox" checked> Missing</label>
+    <button id="fit" title="Fit to screen (f)">Fit</button>
+  </div>
+</header>
+<svg id="stage" aria-label="Note map"><g id="viewport"><g id="edges"></g><g id="nodes"></g></g></svg>
+<aside class="card" id="panel" aria-live="polite"></aside>
+<footer class="card" id="help"><kbd>click</kbd> details · <kbd>double-click</kbd> center · <kbd>drag</kbd> pan · <kbd>scroll</kbd> zoom · <kbd>m</kbd>/<kbd>g</kbd> views · <kbd>/</kbd> find · <kbd>Esc</kbd> clear</footer>
+<script id="monk-data" type="application/json">/*__MONK_DATA__*/null</script>
+<script>
+"use strict";
+(() => {
+const DATA = JSON.parse(document.getElementById("monk-data").textContent);
+const SVGNS = "http://www.w3.org/2000/svg";
+const $ = (id) => document.getElementById(id);
+const el = (tag, attrs = {}, parent) => {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+};
+const html = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+
+if (!DATA || !DATA.nodes || DATA.nodes.length === 0) {
+  document.body.appendChild(html("div", "Nothing to show: no notes matched. Run `monk index` first?", "empty"));
+  return;
+}
+
+// ---------- model ----------
+const nodes = DATA.nodes.map((n) => ({ ...n, x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, visible: true }));
+const byKey = new Map(nodes.map((n) => [n.key, n]));
+const edges = DATA.edges.filter((e) => byKey.has(e.from) && byKey.has(e.to))
+  .map((e) => ({ ...e, a: byKey.get(e.from), b: byKey.get(e.to) }));
+const adj = new Map(nodes.map((n) => [n.key, new Set()]));
+for (const e of edges) { adj.get(e.from).add(e.to); adj.get(e.to).add(e.from); }
+const degree = (n) => adj.get(n.key).size;
+const out = (n) => edges.filter((e) => e.a === n && e.kind !== "tag").map((e) => e.b);
+const inc = (n) => edges.filter((e) => e.b === n && e.kind !== "tag").map((e) => e.a);
+
+// Colour by first tag: stable hash into a palette readable in both themes.
+const PALETTE = ["#4e79a7", "#e15759", "#59a14f", "#b07aa1", "#f28e2b", "#76b7b2", "#edc948", "#9c755f", "#ff9da7", "#7f7fd5"];
+const hash = (s) => { let h = 2166136261; for (const c of s) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+const tagColor = (t) => PALETTE[hash(t) % PALETTE.length];
+const NOTE_PLAIN = getComputedStyle(document.documentElement).getPropertyValue("--muted").trim() || "#888";
+const fill = (n) => n.kind === "tag" ? "var(--tag)" : n.kind === "missing" ? "var(--bg)" : n.tags.length ? tagColor(n.tags[0]) : NOTE_PLAIN;
+const radius = (n) => (n.kind === "tag" ? 5 : 5) + Math.sqrt(degree(n)) * 2.6 + (n.key === state.center ? 5 : 0);
+
+const state = {
+  view: "mind",
+  center: DATA.center || [...nodes].sort((a, b) => degree(b) - degree(a))[0].key,
+  depth: 2, cross: true, missing: true, selected: null, hover: null, query: "",
+  tree: null, zoom: 1, panX: 0, panY: 0,
+};
+
+$("title").textContent = DATA.title || "Monk map";
+const counts = `${nodes.filter((n) => n.kind === "note").length} notes · ${edges.filter((e) => e.kind !== "tag").length} links`;
+$("subtitle").textContent = DATA.truncated ? `${counts} · truncated (raise --limit)` : counts;
+
+// ---------- elements ----------
+const gEdges = $("edges"), gNodes = $("nodes"), viewport = $("viewport"), stage = $("stage");
+for (const e of edges) {
+  e.el = el("path", { class: `edge ${e.kind}` }, gEdges);
+}
+for (const n of nodes) {
+  n.el = el("g", { class: `node ${n.kind}`, tabindex: "0", role: "button" });
+  n.el.setAttribute("aria-label", n.label);
+  if (n.kind === "tag") {
+    n.shape = el("rect", { rx: 3 }, n.el);
+  } else {
+    n.shape = el("circle", {}, n.el);
+  }
+  n.text = el("text", { class: "lbl", dy: "0.35em" }, n.el);
+  n.text.textContent = n.label;
+  n.badge = el("text", { class: "badge", dy: "0.35em" }, n.el);
+  gNodes.appendChild(n.el);
+  n.el.addEventListener("click", (ev) => { ev.stopPropagation(); select(n); });
+  n.el.addEventListener("dblclick", (ev) => { ev.stopPropagation(); recenter(n); });
+  n.el.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.shiftKey ? recenter(n) : select(n); } });
+  n.el.addEventListener("pointerenter", () => { state.hover = n; paint(); });
+  n.el.addEventListener("pointerleave", () => { state.hover = null; paint(); });
+  n.el.addEventListener("pointerdown", (ev) => startNodeDrag(ev, n));
+}
+
+// ---------- mind map: radial tree ----------
+function buildTree(rootKey) {
+  const parent = new Map([[rootKey, null]]), depth = new Map([[rootKey, 0]]), children = new Map();
+  const queue = [rootKey];
+  while (queue.length) {
+    const k = queue.shift();
+    const kids = [...adj.get(k)].filter((c) => !parent.has(c) && (state.missing || byKey.get(c).kind !== "missing"))
+      .sort((a, b) => byKey.get(a).label.localeCompare(byKey.get(b).label));
+    for (const c of kids) { parent.set(c, k); depth.set(c, depth.get(k) + 1); queue.push(c); }
+    children.set(k, kids);
+  }
+  return { root: rootKey, parent, depth, children };
+}
+
+function layoutMind() {
+  const t = state.tree = buildTree(state.center);
+  const maxD = Math.max(1, ...t.depth.values());
+  $("depth").max = String(Math.max(1, maxD));
+  if (state.depth > maxD) state.depth = maxD;
+  $("depth").value = String(state.depth); $("depth-v").textContent = String(state.depth);
+  const shown = (k) => t.depth.has(k) && t.depth.get(k) <= state.depth;
+  const leaves = new Map();
+  const countLeaves = (k) => {
+    const kids = t.depth.get(k) < state.depth ? t.children.get(k) : [];
+    const c = kids.length ? kids.reduce((s, c2) => s + countLeaves(c2), 0) : 1;
+    leaves.set(k, c); return c;
+  };
+  const total = countLeaves(t.root);
+  const ring = Math.max(150, (total * 30) / (2 * Math.PI * Math.max(1, Math.min(state.depth, maxD))));
+  const place = (k, a0, a1) => {
+    const d = t.depth.get(k), a = (a0 + a1) / 2, n = byKey.get(k);
+    n.tx = d === 0 ? 0 : Math.cos(a) * d * ring; n.ty = d === 0 ? 0 : Math.sin(a) * d * ring; n.angle = a;
+    const kids = d < state.depth ? t.children.get(k) : [];
+    let start = a0;
+    for (const c of kids) { const span = ((a1 - a0) * leaves.get(c)) / leaves.get(k); place(c, start, start + span); start += span; }
+  };
+  place(t.root, -Math.PI, Math.PI);
+  for (const n of nodes) {
+    n.visible = shown(n.key);
+    n.hidden = t.depth.has(n.key) && t.depth.get(n.key) === state.depth ? t.children.get(n.key).length : 0;
+    if (!n.visible) { const p = nearestShownAncestor(n.key, t, shown); n.tx = p ? p.tx : 0; n.ty = p ? p.ty : 0; }
+  }
+  for (const e of edges) {
+    e.tree = t.parent.get(e.to) === e.from || t.parent.get(e.from) === e.to;
+    e.visible = e.a.visible && e.b.visible && (e.tree || state.cross);
+  }
+}
+function nearestShownAncestor(k, t, shown) {
+  let p = t.parent.get(k);
+  while (p != null && !shown(p)) p = t.parent.get(p);
+  return p != null ? byKey.get(p) : null;
+}
+
+// ---------- graph: force-directed ----------
+let sim = null;
+function layoutGraph() {
+  // The center always stays visible, even a missing note with "Missing" unticked.
+  for (const n of nodes) { n.visible = state.missing || n.kind !== "missing" || n.key === state.center; n.hidden = 0; }
+  for (const e of edges) { e.tree = true; e.visible = e.a.visible && e.b.visible; }
+  // Start from wherever nodes are, so switching views morphs instead of jumping.
+  let alpha = 1;
+  const live = nodes.filter((n) => n.visible), links = edges.filter((e) => e.visible);
+  for (const n of live) { n.vx = 0; n.vy = 0; if (!n.x && !n.y) { n.x = (Math.random() - .5) * 400; n.y = (Math.random() - .5) * 400; } }
+  cancelAnimationFrame(sim);
+  const tick = () => {
+    for (let i = 0; i < live.length; i++) {
+      const a = live[i];
+      for (let j = i + 1; j < live.length; j++) {
+        const b = live[j]; let dx = a.x - b.x, dy = a.y - b.y; let d2 = dx * dx + dy * dy || 0.01;
+        if (d2 > 250000) continue;
+        const f = (1600 * alpha) / d2; const d = Math.sqrt(d2); dx /= d; dy /= d;
+        a.vx += dx * f; a.vy += dy * f; b.vx -= dx * f; b.vy -= dy * f;
+      }
+    }
+    for (const e of links) {
+      const dx = e.b.x - e.a.x, dy = e.b.y - e.a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+      const want = e.kind === "tag" ? 60 : 90, f = ((d - want) / d) * 0.06 * alpha;
+      e.a.vx += dx * f; e.a.vy += dy * f; e.b.vx -= dx * f; e.b.vy -= dy * f;
+    }
+    for (const n of live) {
+      if (n === dragging) continue;
+      n.vx -= n.x * 0.004 * alpha; n.vy -= n.y * 0.004 * alpha;
+      n.vx *= 0.82; n.vy *= 0.82; n.x += n.vx; n.y += n.vy;
+    }
+    alpha *= 0.985;
+    draw();
+    if (alpha > 0.02 || dragging) sim = requestAnimationFrame(tick);
+  };
+  sim = requestAnimationFrame(tick);
+}
+
+// ---------- drawing ----------
+function draw() {
+  for (const e of edges) {
+    e.el.style.display = e.visible ? "" : "none";
+    if (!e.visible) continue;
+    e.el.classList.toggle("cross", state.view === "mind" && !e.tree);
+    if (state.view === "mind" && e.tree) {
+      // Gentle curve that leaves the parent radially.
+      const [p, c] = byKey.get(state.tree.parent.get(e.to)) === e.a ? [e.a, e.b] : [e.b, e.a];
+      const mx = (p.x + c.x) / 2, my = (p.y + c.y) / 2, k = 0.25;
+      const cx = mx + (c.y - p.y) * k * 0.3, cy = my - (c.x - p.x) * k * 0.3;
+      e.el.setAttribute("d", `M${p.x},${p.y} Q${cx},${cy} ${c.x},${c.y}`);
+    } else {
+      e.el.setAttribute("d", `M${e.a.x},${e.a.y} L${e.b.x},${e.b.y}`);
+    }
+  }
+  for (const n of nodes) {
+    n.el.style.display = n.visible ? "" : "none";
+    if (!n.visible) continue;
+    const r = radius(n);
+    n.el.setAttribute("transform", `translate(${n.x},${n.y})`);
+    if (n.kind === "tag") { n.shape.setAttribute("x", -r); n.shape.setAttribute("y", -r); n.shape.setAttribute("width", 2 * r); n.shape.setAttribute("height", 2 * r); }
+    else n.shape.setAttribute("r", r);
+    n.shape.style.fill = fill(n);
+    const left = state.view === "mind" && n.key !== state.center && Math.cos(n.angle || 0) < 0;
+    n.text.setAttribute("x", left ? -(r + 6) : r + 6);
+    n.text.setAttribute("text-anchor", left ? "end" : "start");
+    n.el.classList.toggle("center", n.key === state.center);
+    if (n.hidden) {
+      n.badge.textContent = `+${n.hidden}`; n.badge.setAttribute("x", left ? r + 4 : -(r + 4));
+      n.badge.setAttribute("text-anchor", left ? "start" : "end");
+    } else n.badge.textContent = "";
+  }
+}
+
+function paint() {
+  const focus = state.hover || state.selected;
+  const near = focus ? new Set([focus.key, ...adj.get(focus.key)]) : null;
+  const q = state.query.toLowerCase();
+  for (const n of nodes) {
+    n.el.classList.toggle("dim", !!near && !near.has(n.key));
+    n.el.classList.toggle("selected", state.selected === n);
+    n.el.classList.toggle("match", !!q && n.label.toLowerCase().includes(q));
+    const important = n.key === state.center || (state.view === "mind" ? (state.tree.depth.get(n.key) ?? 9) <= 2 : degree(n) >= 4);
+    n.el.classList.toggle("show-lbl", important || (near && near.has(n.key)) || (q && n.label.toLowerCase().includes(q)));
+  }
+  for (const e of edges) e.el.classList.toggle("dim", !!near && !(near.has(e.from) && near.has(e.to) && (e.from === focus.key || e.to === focus.key)));
+  stage.classList.toggle("lbl-off", state.view === "graph" && state.zoom < 1.4);
+}
+
+// ---------- animation between layouts ----------
+let anim = null;
+function animateTo(done) {
+  cancelAnimationFrame(anim);
+  const from = nodes.map((n) => [n.x, n.y]), t0 = performance.now(), dur = 450;
+  const step = (t) => {
+    const p = Math.min(1, (t - t0) / dur), ease = 1 - Math.pow(1 - p, 3);
+    nodes.forEach((n, i) => { n.x = from[i][0] + (n.tx - from[i][0]) * ease; n.y = from[i][1] + (n.ty - from[i][1]) * ease; });
+    draw();
+    if (p < 1) anim = requestAnimationFrame(step); else if (done) done();
+  };
+  anim = requestAnimationFrame(step);
+}
+
+function render(fitAfter) {
+  cancelAnimationFrame(sim);
+  $("depth-wrap").style.display = state.view === "mind" ? "" : "none";
+  $("cross").parentElement.style.display = state.view === "mind" ? "" : "none";
+  $("v-mind").setAttribute("aria-pressed", String(state.view === "mind"));
+  $("v-graph").setAttribute("aria-pressed", String(state.view === "graph"));
+  if (state.view === "mind") { layoutMind(); paint(); animateTo(() => fitAfter && fit()); }
+  else { if (!state.tree) state.tree = buildTree(state.center); layoutGraph(); paint(); if (fitAfter) setTimeout(fit, 900); }
+}
+
+// ---------- pan & zoom ----------
+function applyView() { viewport.setAttribute("transform", `translate(${state.panX},${state.panY}) scale(${state.zoom})`); paint(); }
+function fit() {
+  const vis = nodes.filter((n) => n.visible);
+  if (!vis.length) return;
+  const xs = vis.map((n) => n.x), ys = vis.map((n) => n.y), pad = 120;
+  const [x0, x1, y0, y1] = [Math.min(...xs) - pad, Math.max(...xs) + pad, Math.min(...ys) - pad, Math.max(...ys) + pad];
+  const w = stage.clientWidth, h = stage.clientHeight - 60;
+  state.zoom = Math.min(2, Math.max(0.15, Math.min(w / (x1 - x0), h / (y1 - y0))));
+  state.panX = w / 2 - ((x0 + x1) / 2) * state.zoom; state.panY = 60 + h / 2 - ((y0 + y1) / 2) * state.zoom;
+  applyView();
+}
+stage.addEventListener("wheel", (ev) => {
+  ev.preventDefault();
+  const k = Math.exp(-ev.deltaY * 0.0015), z = Math.min(4, Math.max(0.1, state.zoom * k));
+  const r = stage.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  state.panX = mx - ((mx - state.panX) * z) / state.zoom; state.panY = my - ((my - state.panY) * z) / state.zoom; state.zoom = z;
+  applyView();
+}, { passive: false });
+let pan = null, dragging = null;
+stage.addEventListener("pointerdown", (ev) => {
+  if (ev.target.closest(".node")) return;
+  pan = { x: ev.clientX, y: ev.clientY, px: state.panX, py: state.panY, moved: false };
+  stage.classList.add("panning"); stage.setPointerCapture(ev.pointerId);
+});
+stage.addEventListener("pointermove", (ev) => {
+  if (dragging) {
+    dragging.x = (ev.clientX - state.panX) / state.zoom; dragging.y = (ev.clientY - state.panY) / state.zoom;
+    dragging.vx = dragging.vy = 0; draw(); return;
+  }
+  if (!pan) return;
+  pan.moved = pan.moved || Math.abs(ev.clientX - pan.x) + Math.abs(ev.clientY - pan.y) > 3;
+  state.panX = pan.px + ev.clientX - pan.x; state.panY = pan.py + ev.clientY - pan.y; applyView();
+});
+const endPointer = () => {
+  if (pan && !pan.moved) select(null);
+  pan = null; stage.classList.remove("panning");
+  if (dragging) { dragging = null; if (state.view === "graph") layoutGraph(); }
+};
+stage.addEventListener("pointerup", endPointer);
+stage.addEventListener("pointercancel", endPointer);
+function startNodeDrag(ev, n) {
+  if (state.view !== "graph") return;
+  ev.stopPropagation(); dragging = n; stage.setPointerCapture(ev.pointerId);
+}
+
+// ---------- selection & details ----------
+function select(n) {
+  state.selected = n; paint();
+  const p = $("panel");
+  p.replaceChildren();
+  if (!n) { p.classList.remove("open"); return; }
+  p.classList.add("open");
+  const close = html("button", "×", "close"); close.setAttribute("aria-label", "Close"); close.onclick = () => select(null);
+  p.append(close, html("h2", n.label));
+  p.append(html("div", n.kind === "note" ? n.key : n.kind === "missing" ? "Not written yet: linked from notes below" : "Tag", "meta"));
+  if (n.tags.length) {
+    const chips = html("div", null, "chips"); chips.style.marginTop = "8px";
+    for (const t of n.tags) { const c = html("span", "#" + t, "chip"); c.style.background = tagColor(t); chips.append(c); }
+    p.append(chips);
+  }
+  const actions = html("div", null, "actions");
+  if (n.key !== state.center && n.kind !== "tag") { const b = html("button", "Center here"); b.onclick = () => recenter(n); actions.append(b); }
+  if (n.path && DATA.vault_root) {
+    const a = html("a", "Open file");
+    a.href = "file://" + encodeURI((DATA.vault_root.replace(/\\/g, "/") + "/" + n.path).replace(/^([A-Za-z]:)/, "/$1"));
+    actions.append(a);
+  }
+  if (actions.childElementCount) p.append(actions);
+  const list = (title, items) => {
+    if (!items.length) return;
+    p.append(html("h3", `${title} (${items.length})`));
+    const ul = html("ul");
+    for (const m of [...new Set(items)].sort((a, b) => a.label.localeCompare(b.label))) {
+      const li = html("li"), a = html("a", m.label, m.kind === "missing" ? "missing" : "");
+      a.onclick = () => { select(m); focusOn(m); }; li.append(a); ul.append(li);
+    }
+    p.append(ul);
+  };
+  if (n.kind === "tag") list("Notes", [...adj.get(n.key)].map((k) => byKey.get(k)));
+  else { list("Links to", out(n)); list("Linked from", inc(n)); }
+}
+function recenter(n) {
+  if (n.kind === "tag") return;
+  state.center = n.key; state.view = "mind"; render(true); select(n);
+}
+function focusOn(n) {
+  if (!n.visible) { recenter(n); return; }
+  const w = stage.clientWidth, h = stage.clientHeight;
+  state.panX = w / 2 - n.x * state.zoom; state.panY = h / 2 - n.y * state.zoom; applyView();
+}
+
+// ---------- controls ----------
+$("v-mind").onclick = () => { state.view = "mind"; render(true); };
+$("v-graph").onclick = () => { state.view = "graph"; render(true); };
+$("fit").onclick = fit;
+$("depth").oninput = (ev) => { state.depth = +ev.target.value; $("depth-v").textContent = ev.target.value; render(true); };
+$("cross").onchange = (ev) => { state.cross = ev.target.checked; render(false); };
+$("missing").onchange = (ev) => { state.missing = ev.target.checked; render(false); };
+$("search").oninput = (ev) => { state.query = ev.target.value.trim(); paint(); };
+$("search").onkeydown = (ev) => {
+  if (ev.key !== "Enter" || !state.query) return;
+  const q = state.query.toLowerCase();
+  const hit = nodes.find((n) => n.label.toLowerCase() === q) || nodes.find((n) => n.label.toLowerCase().includes(q));
+  if (hit) { select(hit); state.view === "mind" ? recenter(hit) : focusOn(hit); }
+};
+document.addEventListener("keydown", (ev) => {
+  if (ev.target.tagName === "INPUT") { if (ev.key === "Escape") { ev.target.value = ""; state.query = ""; ev.target.blur(); paint(); } return; }
+  if (ev.key === "m") $("v-mind").click();
+  else if (ev.key === "g") $("v-graph").click();
+  else if (ev.key === "f") fit();
+  else if (ev.key === "/") { ev.preventDefault(); $("search").focus(); }
+  else if (ev.key === "Escape") select(null);
+});
+window.addEventListener("resize", () => fit());
+
+render(true);
+})();
+</script>
+</body>
+</html>

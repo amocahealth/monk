@@ -31,8 +31,9 @@ is missing, say that the graph tests were skipped; don't report them as passing.
 | Crate | Job |
 |---|---|
 | `monk-core` | `Note`, `NoteId`, `Link`, `Config` (`.monk/config.toml`). Plain data |
-| `monk-vault` | Scan, parse (frontmatter, tags, links), resolve links. **Read-only** on the vault |
-| `monk-graph` | `Relate` client, `schema.rs`, `sync_vault`, `queries` |
+| `monk-vault` | Scan, parse (frontmatter, tags, links), resolve links, watch for changes. **Read-only** on the vault |
+| `monk-graph` | `Relate` client, `schema.rs`, `sync_vault`, `index_vault` (scan + sync + lock retry), `queries`, `map` (subgraphs for views) |
+| `monk-view` | Render map subgraphs: `map.html` template (offline, CSP-locked), Mermaid mindmap, JSON |
 | `monk-cli` | The `monk` binary. Argument parsing and printing only |
 
 ## Rules
@@ -56,6 +57,9 @@ is missing, say that the graph tests were skipped; don't report them as passing.
   same change. Hard-to-reverse decisions get an ADR in `docs/adr/`.
 - Tick items in `PLAN.md` when they land.
 - Test on a **copy** of `examples/vault`, never in place.
+- `map.html` must stay self-contained: no CDN, no remote fonts, no `fetch`. The
+  CSP blocks them anyway, and a test asserts there is no `https://` in the page.
+  Insert note text with `textContent`, never `innerHTML`.
 
 ## Claude API (agent work, phase 3)
 

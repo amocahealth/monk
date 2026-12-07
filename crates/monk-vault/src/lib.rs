@@ -5,6 +5,7 @@
 
 mod parse;
 mod resolve;
+pub mod watch;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ use walkdir::{DirEntry, WalkDir};
 
 pub use parse::parse_note;
 pub use resolve::{ResolvedLink, Resolver, Target};
+pub use watch::{Batch, Debounce, VaultWatcher, WatchError};
 
 /// Directories never scanned: Monk's own state, other apps' state, VCS.
 const SKIP_DIRS: &[&str] = &[MONK_DIR, ".obsidian", ".git", ".trash", "node_modules"];

@@ -7,8 +7,9 @@ already use Obsidian, your vault works unchanged. Monk ignores `.obsidian/`.
 my-vault/
 ├── .monk/
 │   ├── config.toml      # Monk settings (safe to commit)
-│   ├── .gitignore       # ignores graph/ and *.env
+│   ├── .gitignore       # ignores graph/, views/ and *.env
 │   ├── graph/           # Relate harness graph (derived, git-ignored)
+│   ├── views/           # maps written by `monk map` (git-ignored)
 │   └── neo4j.env        # Neo4j credentials (git-ignored, optional)
 ├── Welcome.md
 └── Projects/

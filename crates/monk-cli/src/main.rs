@@ -2,14 +2,19 @@
 
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use monk_core::{Config, MONK_DIR, find_vault_root};
-use monk_graph::{Params, Relate, queries, sync_vault};
-use monk_vault::Vault;
+use monk_graph::map::{self, MapOptions};
+use monk_graph::{IndexOutcome, Params, Relate, index_vault, queries};
+use monk_vault::{Debounce, Vault, VaultWatcher};
+use monk_view::HtmlOptions;
+
+/// How often an index retries when another process holds the graph store.
+const LOCK_RETRIES: u32 = 3;
 
 #[derive(Parser)]
 #[command(
@@ -37,8 +42,38 @@ enum Cmd {
     },
     /// Scan the vault and bring the harness graph up to date.
     Index,
+    /// Index, then keep the graph up to date as notes change (Ctrl-C stops).
+    Watch {
+        /// Wait this long after the last change before re-indexing (ms).
+        #[arg(long, default_value_t = 500, value_name = "MS")]
+        debounce: u64,
+    },
     /// Show what a note links to and what links back to it.
     Links { note: String },
+    /// Draw a mind map / graph of a note's neighbourhood or the whole vault.
+    Map {
+        /// Note to center on (id, title or file name). Omit for the most
+        /// connected notes of the whole vault.
+        note: Option<String>,
+        /// How many links away from the note to go (1-5).
+        #[arg(short, long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..=5))]
+        depth: u32,
+        /// Maximum number of notes in the map.
+        #[arg(long, default_value_t = 300)]
+        limit: usize,
+        /// Also show tags as nodes.
+        #[arg(long)]
+        tags: bool,
+        #[arg(short, long, value_enum, default_value_t = MapFormat::Html)]
+        format: MapFormat,
+        /// Where to write it; `-` for stdout. Default: html goes to
+        /// `.monk/views/<note>.html`, the others to stdout.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Open the HTML map in the default browser.
+        #[arg(long)]
+        open: bool,
+    },
     /// Full-text search over note titles and bodies.
     Search {
         text: String,
@@ -60,6 +95,16 @@ enum Cmd {
     Doctor,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum MapFormat {
+    /// Interactive page: mind map and graph views, works offline.
+    Html,
+    /// Mermaid `mindmap` block to paste into a note.
+    Mermaid,
+    /// Nodes and edges as JSON.
+    Json,
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
@@ -76,19 +121,9 @@ fn main() -> Result<()> {
 fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
     match cmd {
         Cmd::Index => {
-            let scan = Vault::open(root)?.scan()?;
-            for issue in &scan.issues {
-                eprintln!("warning: skipped {}: {}", issue.path.display(), issue.error);
-            }
-            let r = sync_vault(relate, &scan.notes)?;
-            println!(
-                "indexed {} notes: {} added, {} updated, {} unchanged, {} removed",
-                scan.notes.len(),
-                r.added,
-                r.updated,
-                r.unchanged,
-                r.removed
-            );
+            let outcome = index_vault(&Vault::open(root)?, relate, LOCK_RETRIES)?;
+            print_outcome(&outcome);
+            let r = &outcome.report;
             println!(
                 "{} links ({} to missing notes), {} tag uses",
                 r.links + r.missing_links,
@@ -96,6 +131,7 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
                 r.tags
             );
         }
+        Cmd::Watch { debounce } => watch(root, relate, debounce)?,
         Cmd::Links { note } => {
             let id = queries::find_note(relate, &note)?
                 .with_context(|| format!("no note named {note:?}; run `monk index` first?"))?;
@@ -108,6 +144,83 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             println!("  linked from ({}):", l.backlinks.len());
             for source in &l.backlinks {
                 println!("    {source}");
+            }
+        }
+        Cmd::Map {
+            note,
+            depth,
+            limit,
+            tags,
+            format,
+            out,
+            open,
+        } => {
+            let opts = MapOptions { depth, limit, tags };
+            let ro = relate.clone().read_only();
+            let (graph, title, slug) = match &note {
+                Some(name) => {
+                    let id = queries::find_note(&ro, name)?.with_context(|| {
+                        format!("no note named {name:?}; run `monk index` first?")
+                    })?;
+                    let g = map::neighborhood(&ro, &id, opts)?
+                        .with_context(|| format!("note {id:?} vanished from the graph"))?;
+                    let title = g.nodes[0].label.clone();
+                    (g, title, slug(&id))
+                }
+                None => {
+                    let name = root
+                        .canonicalize()
+                        .ok()
+                        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                        .unwrap_or_else(|| "vault".into());
+                    (map::whole_vault(&ro, opts)?, name, "vault".to_owned())
+                }
+            };
+            if graph.truncated {
+                eprintln!("note: map cut at {limit} notes; raise --limit to see more");
+            }
+            let text = match format {
+                MapFormat::Html => monk_view::html(
+                    &graph,
+                    &HtmlOptions {
+                        title,
+                        vault_root: root.canonicalize().ok().map(|p| p.display().to_string()),
+                    },
+                ),
+                MapFormat::Mermaid => monk_view::mermaid(&graph, &title),
+                MapFormat::Json => monk_view::json(&graph),
+            };
+            let dest = match (out, format) {
+                (Some(p), _) if p.as_os_str() == "-" => None,
+                (Some(p), _) => Some(p),
+                (None, MapFormat::Html) => Some(
+                    root.join(MONK_DIR)
+                        .join("views")
+                        .join(format!("{slug}.html")),
+                ),
+                (None, _) => None,
+            };
+            match &dest {
+                None => print!("{text}"),
+                Some(path) => {
+                    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+                        fs::create_dir_all(dir)?;
+                    }
+                    fs::write(path, &text)
+                        .with_context(|| format!("cannot write {}", path.display()))?;
+                    println!(
+                        "wrote {} ({} nodes, {} links)",
+                        path.display(),
+                        graph.nodes.len(),
+                        graph.edges.len()
+                    );
+                }
+            }
+            if open {
+                match (&dest, format) {
+                    (Some(path), MapFormat::Html) => open_in_browser(path),
+                    _ => eprintln!("note: --open needs an HTML map written to a file"),
+                }
             }
         }
         Cmd::Search { text, limit } => {
@@ -130,6 +243,114 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             }
         }
         Cmd::Init { .. } | Cmd::Doctor => unreachable!("handled in main"),
+    }
+    Ok(())
+}
+
+/// A file-name-safe version of a note id: `Projects/My Note` -> `projects-my-note`.
+fn slug(id: &str) -> String {
+    let s: String = id
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let s = s
+        .split('-')
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    if s.is_empty() { "note".into() } else { s }
+}
+
+fn open_in_browser(path: &Path) {
+    let (cmd, args): (&str, &[&str]) = if cfg!(target_os = "macos") {
+        ("open", &[])
+    } else if cfg!(windows) {
+        ("cmd", &["/C", "start", ""])
+    } else {
+        ("xdg-open", &[])
+    };
+    let spawned = std::process::Command::new(cmd)
+        .args(args)
+        .arg(path)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    if let Err(e) = spawned {
+        eprintln!(
+            "note: could not open a browser ({cmd}: {e}); open {} yourself",
+            path.display()
+        );
+    }
+}
+
+fn print_outcome(o: &IndexOutcome) {
+    for issue in &o.issues {
+        eprintln!("warning: skipped {}: {}", issue.path.display(), issue.error);
+    }
+    let r = &o.report;
+    println!(
+        "indexed {} notes: {} added, {} updated, {} unchanged, {} removed",
+        o.notes, r.added, r.updated, r.unchanged, r.removed
+    );
+}
+
+fn watch(root: &Path, relate: &Relate, debounce_ms: u64) -> Result<()> {
+    let vault = Vault::open(root)?;
+    // Start watching before the first index, so a save made while it runs
+    // is not lost.
+    let watcher = VaultWatcher::new(root)?;
+    let debounce = Debounce {
+        quiet: Duration::from_millis(debounce_ms),
+        ..Debounce::default()
+    };
+    print_outcome(&index_vault(&vault, relate, LOCK_RETRIES)?);
+    println!(
+        "watching {} (debounce {debounce_ms} ms, Ctrl-C to stop)",
+        root.display()
+    );
+
+    while let Some(batch) = watcher.next_batch(debounce, None)? {
+        let started = Instant::now();
+        // A failed sync is rolled back by Relate; report it and keep
+        // watching, so one bad moment (or a long-held lock) is not fatal.
+        let outcome = match index_vault(&vault, relate, LOCK_RETRIES) {
+            Ok(o) => o,
+            Err(e) => {
+                eprintln!("error: re-index failed, will retry on the next change: {e}");
+                continue;
+            }
+        };
+        for issue in &outcome.issues {
+            eprintln!("warning: skipped {}: {}", issue.path.display(), issue.error);
+        }
+        let r = &outcome.report;
+        if r.added + r.updated + r.removed == 0 {
+            continue; // saved without changing content, or a non-note path
+        }
+        let what = match batch.paths.len() {
+            _ if batch.rescan => "rescan".to_owned(),
+            1..=3 => batch
+                .paths
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", "),
+            n => format!("{n} paths"),
+        };
+        println!(
+            "{what}: {} added, {} updated, {} removed ({} notes, {} ms)",
+            r.added,
+            r.updated,
+            r.removed,
+            outcome.notes,
+            started.elapsed().as_millis()
+        );
     }
     Ok(())
 }
@@ -160,7 +381,7 @@ fn init(path: &Path) -> Result<()> {
     fs::create_dir_all(&monk_dir)?;
     Config::default().save(path)?;
     // The graph is derived and the env file holds secrets: never commit them.
-    fs::write(monk_dir.join(".gitignore"), "graph/\n*.env\n")?;
+    fs::write(monk_dir.join(".gitignore"), "graph/\nviews/\n*.env\n")?;
     let has_notes = fs::read_dir(path)?
         .flatten()
         .any(|e| e.path().extension().is_some_and(|x| x == "md"));

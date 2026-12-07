@@ -15,13 +15,15 @@ flowchart TB
     end
     subgraph Knowledge
         GRAPH["monk-graph<br/>Relate client, schema, sync, queries"]
+        VIEW["monk-view<br/>mind map / graph rendering"]
         LTM["monk-memory<br/>Neo4j promotion + recall (phase 2)"]
     end
     subgraph Foundation
         VAULT["monk-vault<br/>scan, parse, resolve links"]
         CORE["monk-core<br/>Note, NoteId, Link, Config"]
     end
-    CLI --> GRAPH & VAULT
+    CLI --> GRAPH & VAULT & VIEW
+    VIEW --> GRAPH
     APP --> AGENT
     MCP --> AGENT
     AGENT --> GRAPH & LTM & VAULT
@@ -34,6 +36,7 @@ flowchart TB
 | `monk-core` | done | Plain data types and the config file | Do I/O beyond the config file |
 | `monk-vault` | done | Read Markdown into `Note`s and resolve links | Write to the vault |
 | `monk-graph` | done | Drive `relate`, own the harness schema, sync, queries | Interpolate values into Cypher |
+| `monk-view` | done | Render a map subgraph as offline HTML (mind map and graph views), Mermaid or JSON | Load anything from the network; query the graph itself |
 | `monk-cli` | done | The `monk` binary | Hold logic that belongs in a library crate |
 | `monk-memory` | phase 2 | Promote to and recall from Neo4j | Delete anything in Neo4j by itself |
 | `monk-agent` | phase 3 | Claude Messages API loop, tool registry, approvals | Write without an approved proposal |
@@ -54,6 +57,30 @@ flowchart TB
    gone. It rebuilds every `LINKS_TO`/`TAGGED` edge, because a newly created
    note can resolve a link written in an unchanged one. All of this runs in
    **one Relate transaction**: either the whole sync applies or none of it does.
+
+### Watching (`monk watch`)
+
+`monk_vault::VaultWatcher` wraps the platform file watcher (`notify`). It drops
+events under `.monk/`, which matters because Relate writes there on every sync
+and would otherwise re-trigger the watcher forever. It also drops other state
+folders and editor noise, and hands out debounced batches. Each batch triggers
+the same `index_vault` as `monk index`: a full scan, with unchanged notes
+skipped by hash. Monk doesn't trust individual events, because editors save in
+very different ways (atomic rename, truncate-and-write, swap files); re-scanning
+is cheap and always correct.
+
+### Maps (`monk map`)
+
+`monk_graph::map` extracts a bounded subgraph with a read-only handle: a
+breadth-first walk from the note, or the best-connected notes of the vault,
+plus every link among the chosen nodes. `monk_view` renders that subgraph
+without touching the graph again. The HTML page is a template
+(`crates/monk-view/src/map.html`, vanilla JS and SVG, no dependencies). The data
+is embedded as escaped JSON so a note title can never break out of its
+`<script>` tag, and a CSP (`default-src 'none'`) stops the page from loading
+anything. The page computes both layouts itself: a radial tree weighted by leaf
+count for the mind map, and a simple O(n²) force simulation for the graph,
+which is fine at the default 300-node cap.
 
 ### Querying
 

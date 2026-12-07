@@ -69,8 +69,10 @@ cargo install --path crates/monk-cli     # installs `monk`
 monk init ~/notes
 cd ~/notes
 monk index                 # scan Markdown -> harness graph
+monk watch                 # ...and keep it current while you write (Ctrl-C to stop)
 monk stats                 # counts
 monk links "Some Note"     # outgoing links and backlinks
+monk map "Some Note" --open   # mind map + graph view in your browser
 monk search "graph database"
 monk query "MATCH (n:Note)-[:TAGGED]->(:Tag {name: 'project'}) RETURN n.title LIMIT 10"
 monk doctor                # check toolchain, vault, Neo4j
@@ -99,7 +101,9 @@ monk doctor
 |---|---|
 | `monk init [PATH]` | Make a folder a Monk vault (creates `.monk/`) |
 | `monk index` | Scan the vault and update the harness graph incrementally |
+| `monk watch` | Index, then re-index automatically as you edit notes |
 | `monk links <NOTE>` | Outgoing links (including to missing notes) and backlinks |
+| `monk map [NOTE]` | Interactive mind map and graph views (offline HTML), or a Mermaid mind map / JSON |
 | `monk search <TEXT>` | Full-text search over titles and bodies |
 | `monk stats` | Notes, tags, links, missing links |
 | `monk query <CYPHER> [--write]` | Raw openCypher on the harness graph, read-only by default |
@@ -113,7 +117,8 @@ Full reference: [docs/cli.md](docs/cli.md).
 crates/
   monk-core/    domain types (Note, NoteId, Link) and .monk/config.toml
   monk-vault/   Markdown scanning, frontmatter, wikilinks, tags, link resolution
-  monk-graph/   Relate client, graph schema, vault -> graph sync, queries
+  monk-graph/   Relate client, graph schema, vault -> graph sync, queries, map subgraphs
+  monk-view/    renders maps: offline HTML mind map/graph, Mermaid, JSON
   monk-cli/     the `monk` binary
 examples/vault/ a small vault used by tests and demos
 docs/           architecture, data model, guides, ADRs

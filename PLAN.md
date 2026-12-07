@@ -4,7 +4,7 @@ The roadmap, from the foundation to the "ultimate second brain". Each phase
 ends with something usable. Tick items as they land. When a decision gets made
 along the way, record it in `docs/adr/`.
 
-**Where we are:** phase 1 is mostly done (2026-12-07).
+**Where we are:** phase 1 is mostly done; `monk watch` and `monk map` landed (2026-12-07).
 
 ---
 
@@ -23,8 +23,10 @@ Goal: any Obsidian-style vault becomes a queryable graph in one command.
 - [x] Example vault; unit tests and end-to-end tests against real `relate`
 - [x] Neo4j via `docker compose` (loopback only), `.env.example`
 - [x] README, CLAUDE.md, docs, ADRs 0001–0004, Claude Code skills, CI workflow
-- [ ] `monk watch`: file watcher (`notify`) that re-indexes on save, debounced
-- [ ] Rename detection: same hash with a new path → keep identity, offer to rewrite links
+- [x] `monk watch`: file watcher (`notify`) that re-indexes on save; debounced (quiet window plus max wait); ignores `.monk/` and editor noise; retries when the store is locked
+- [x] `monk map`: mind map views. Offline interactive HTML (radial mind map plus force graph; re-center, depth, search, details panel), Mermaid `mindmap` and JSON; neighbourhood or whole vault, optional tag nodes
+- [ ] Map filters: `--tag`, `--folder`, and a saved-query scope for `monk map`
+- [ ] Rename detection: same hash with a new path → keep identity, offer to rewrite links (`watch` currently reports a rename as added + removed)
 - [ ] Block references (`[[Note#^id]]`, `^id` anchors) as `Block` nodes
 - [ ] Attachment nodes for `![[image.png]]`
 - [ ] Incremental edge rebuild (only notes whose resolution can change), for vaults over 10k notes
@@ -77,7 +79,7 @@ Goal: a desktop experience competitive with Obsidian and AnyType.
 
 - [ ] Tauri shell; the long-running core owns the Relate writer (move to the embedded or Bolt transport, per ADR 0002)
 - [ ] Editor with live preview, `[[` autocomplete from the graph, backlinks pane
-- [ ] Graph view driven by Cypher (filters are queries, not just a picture)
+- [ ] Graph view driven by Cypher (filters are queries, not just a picture); reuse `monk-view`'s mind-map and graph layouts, fed live instead of from a file
 - [ ] Agent side panel with a streaming answer, citations and a diff-approval queue
 - [ ] Typed notes (AnyType-style): frontmatter `type:` plus per-type templates and property schemas
 - [ ] Daily notes, templates, quick capture (global hotkey)

@@ -10,11 +10,14 @@
 //!   phase 2; promotion will use `relate push`, which merges on the
 //!   uniqueness constraints declared in [`schema`].
 
+mod index;
+pub mod map;
 pub mod queries;
 mod relate;
 pub mod schema;
 mod sync;
 
+pub use index::{IndexError, IndexOutcome, index_vault};
 pub use relate::{Params, Relate, Row};
 pub use sync::{SyncReport, sync_vault};
 
@@ -60,15 +63,39 @@ impl GraphError {
         }
     }
 
-    /// Write conflicts and a store locked by another process are worth one
-    /// retry; nothing else is.
+    /// Write conflicts and a store locked by another process are worth a
+    /// retry; nothing else is. Relate marks a lock (`code: "conflict"`,
+    /// `kind: "locked"`) as not retryable, but for Monk it usually is: the
+    /// holder is a short-lived `monk index` or `relate query`.
     pub fn is_retryable(&self) -> bool {
-        matches!(
-            self,
+        match self {
             GraphError::Query {
-                retryable: true,
-                ..
-            }
-        )
+                code, retryable, ..
+            } => *retryable || code == "conflict",
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn locks_and_conflicts_are_retryable() {
+        // What relate v1.5 prints when another process holds the store.
+        let locked = GraphError::from_envelope(json!({
+            "code": "conflict", "exit_code": 5, "kind": "locked",
+            "message": "storage locked", "retryable": false
+        }));
+        assert!(locked.is_retryable());
+        let syntax = GraphError::from_envelope(json!({
+            "code": "validation_error", "kind": "syntax", "retryable": false
+        }));
+        assert!(!syntax.is_retryable());
+        let flagged = GraphError::from_envelope(json!({ "code": "x", "retryable": true }));
+        assert!(flagged.is_retryable());
     }
 }

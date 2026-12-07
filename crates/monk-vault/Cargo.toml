@@ -10,6 +10,7 @@ license.workspace = true
 monk-core.workspace = true
 blake3.workspace = true
 gray_matter.workspace = true
+notify.workspace = true
 regex.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
