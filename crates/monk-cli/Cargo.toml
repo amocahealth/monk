@@ -1,0 +1,22 @@
+[package]
+name = "monk-cli"
+description = "The `monk` command-line interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "monk"
+path = "src/main.rs"
+
+[dependencies]
+monk-core.workspace = true
+monk-vault.workspace = true
+monk-graph.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

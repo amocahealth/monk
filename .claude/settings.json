@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cargo build:*)",
+      "Bash(cargo test:*)",
+      "Bash(cargo clippy:*)",
+      "Bash(cargo fmt:*)",
+      "Bash(cargo run:*)",
+      "Bash(cargo check:*)",
+      "Bash(relate --version)"
+    ],
+    "deny": [
+      "Read(./**/*.env)",
+      "Read(./.env)"
+    ]
+  }
+}

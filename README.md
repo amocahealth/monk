@@ -1,1 +1,152 @@
-# monk-note
+# Monk
+
+**A local-first second brain with a real graph database and an AI agent that asks before it writes.**
+
+Monk is an alternative to Obsidian and AnyType, written in Rust. Your notes stay
+plain Markdown files in a folder you own. Monk turns that folder into a queryable
+knowledge graph and adds a Claude-powered agent that can search, connect and
+tidy your notes. Any change it wants to make to a file waits for your approval.
+
+> **Status: early (v0.1).** The vault indexer, the Relate harness graph and the
+> `monk` CLI work today. Neo4j long-term memory, the agent and the desktop UI are
+> planned. See [PLAN.md](PLAN.md).
+
+---
+
+## Why Monk
+
+| | Obsidian | AnyType | **Monk** |
+|---|---|---|---|
+| Storage | Markdown files | Its own object store | **Markdown files** (works on an existing Obsidian vault) |
+| Graph | A picture you look at | Typed relations | **A database you query** (openCypher) |
+| AI | Through plugins | Limited | **Built-in agent with typed tools and an approval step for file changes** |
+| Long-term memory | — | — | **Neo4j, across vaults and years** |
+| Runtime | Electron | Electron + Go | **One Rust binary** plus the `relate` engine |
+| Lock-in | None | Export needed | **None: delete `.monk/` and you have a plain folder again** |
+
+## How it works
+
+```mermaid
+flowchart LR
+    V["Markdown vault<br/>(source of truth)"] -->|monk index| H["Relate harness graph<br/>.monk/graph (embedded)"]
+    H -->|read-only tools| A["Monk agent<br/>(Claude)"]
+    A -->|proposed edits<br/>you approve| V
+    A -->|working memory| H
+    H -->|promote: relate push| N["Neo4j<br/>long-term memory"]
+    N -->|recall| A
+```
+
+- **Markdown vault**: the source of truth. Obsidian conventions: `[[wikilinks]]`,
+  `![[embeds]]`, `#tags`, YAML frontmatter, `aliases`.
+- **Relate harness graph**: an embedded openCypher database
+  ([RelateDB](https://relatedb.ai)) stored in `<vault>/.monk/graph`. It is a
+  derived index, rebuilt from the Markdown at any time, and it holds the agent's
+  working memory. It needs no server and no setup.
+- **Neo4j long-term memory** (optional): a local Neo4j server holding curated
+  knowledge that outlives any single vault: people, projects, concepts and how
+  they connect over time. Selected parts of the harness graph get promoted into
+  it. Nothing is deleted there automatically.
+- **Agent**: Claude, called over the Messages API, with typed tools over the
+  vault and both graphs. It reads freely. Changing a note, or anything else, is
+  shown to you as a diff first.
+
+Read [docs/architecture.md](docs/architecture.md) for the full design.
+
+## Quick start
+
+Requirements: Rust 1.88+ and the [`relate`](https://relatedb.ai) CLI on your `PATH`.
+
+```bash
+# 1. Install Relate (single binary)
+curl -sSfL https://relatedb.ai/install.sh | bash
+relate --version
+
+# 2. Build Monk
+git clone https://github.com/amocahealth/monk-note && cd monk-note
+cargo install --path crates/monk-cli     # installs `monk`
+
+# 3. Point it at a folder of notes (an Obsidian vault works as-is)
+monk init ~/notes
+cd ~/notes
+monk index                 # scan Markdown -> harness graph
+monk stats                 # counts
+monk links "Some Note"     # outgoing links and backlinks
+monk search "graph database"
+monk query "MATCH (n:Note)-[:TAGGED]->(:Tag {name: 'project'}) RETURN n.title LIMIT 10"
+monk doctor                # check toolchain, vault, Neo4j
+```
+
+To try it on the example vault without touching your own notes:
+
+```bash
+cp -r examples/vault /tmp/monk-demo && monk init /tmp/monk-demo
+monk --vault /tmp/monk-demo index && monk --vault /tmp/monk-demo links Monk
+```
+
+### Optional: Neo4j long-term memory
+
+```bash
+cp .env.example .env              # set NEO4J_PASSWORD
+docker compose up -d              # Neo4j 5.26 LTS on 127.0.0.1:7687
+cp .env ~/notes/.monk/neo4j.env   # Monk and `relate push` read this
+# then set `neo4j.enabled = true` in ~/notes/.monk/config.toml
+monk doctor
+```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `monk init [PATH]` | Make a folder a Monk vault (creates `.monk/`) |
+| `monk index` | Scan the vault and update the harness graph incrementally |
+| `monk links <NOTE>` | Outgoing links (including to missing notes) and backlinks |
+| `monk search <TEXT>` | Full-text search over titles and bodies |
+| `monk stats` | Notes, tags, links, missing links |
+| `monk query <CYPHER> [--write]` | Raw openCypher on the harness graph, read-only by default |
+| `monk doctor` | Check `relate`, the vault, Neo4j and Claude credentials |
+
+Full reference: [docs/cli.md](docs/cli.md).
+
+## Project layout
+
+```
+crates/
+  monk-core/    domain types (Note, NoteId, Link) and .monk/config.toml
+  monk-vault/   Markdown scanning, frontmatter, wikilinks, tags, link resolution
+  monk-graph/   Relate client, graph schema, vault -> graph sync, queries
+  monk-cli/     the `monk` binary
+examples/vault/ a small vault used by tests and demos
+docs/           architecture, data model, guides, ADRs
+.claude/        Claude Code skills and settings for working on this repo
+```
+
+## Documentation
+
+- [Architecture](docs/architecture.md): components, data flow, design rules
+- [Storage tiers](docs/storage-tiers.md): the Relate harness graph and Neo4j long-term memory
+- [Data model](docs/data-model.md): graph labels, relationships, constraints
+- [Vault format](docs/vault-format.md): which Markdown conventions Monk understands
+- [Agent](docs/agent.md): the Claude agent's tools, approval flow and model settings
+- [Configuration](docs/configuration.md) · [CLI](docs/cli.md) · [Development](docs/development.md)
+- [Decisions (ADRs)](docs/adr/) · [Plan and roadmap](PLAN.md)
+
+## Principles
+
+1. **Your files are the truth.** Every database is derived from them or curated
+   from them, and you can throw it away.
+2. **The agent proposes; you approve.** Reading is free. Every write is a diff
+   you approve.
+3. **Local first.** No account and no cloud sync. The only network calls are to
+   the Claude API, and only when you use the agent.
+4. **Plain formats.** Markdown, YAML, TOML, Cypher. Nothing proprietary.
+
+## Contributing
+
+See [docs/development.md](docs/development.md). In short: `cargo fmt`,
+`cargo clippy --all-targets -- -D warnings` and `cargo test` must pass. The
+graph tests run against a real `relate` binary and skip themselves if `relate`
+isn't installed.
+
+## License
+
+Public domain ([Unlicense](LICENSE)).

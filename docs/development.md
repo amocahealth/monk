@@ -1,0 +1,71 @@
+# Development
+
+## Setup
+
+```bash
+rustup toolchain install stable          # 1.88+ (edition 2024, let-chains)
+curl -sSfL https://relatedb.ai/install.sh | bash
+relate --version                         # tests were written against v1.5.0
+relate telemetry off                     # optional
+```
+
+Neo4j is needed only for phase 2 work: `docker compose up -d` (see the
+[README](../README.md)).
+
+## The loop
+
+```bash
+cargo fmt --all
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+All three must pass before a commit. CI will run the same commands.
+
+Tests in `crates/monk-graph/tests/` drive a real `relate` binary in a temp
+directory. Without `relate` on `PATH` they print `skipping:` and pass. CI must
+install `relate` so they actually run.
+
+Try changes on a copy of the example vault, never on `examples/vault` itself
+(its `.monk/` is git-ignored, but keep it clean):
+
+```bash
+cp -r examples/vault /tmp/monk-demo && cargo run -q -- init /tmp/monk-demo
+cargo run -q -- --vault /tmp/monk-demo index
+```
+
+## Conventions
+
+- **Errors**: library crates use `thiserror` enums; only `monk-cli` uses
+  `anyhow`. Never `unwrap()` outside tests, except on invariants, and then add a
+  comment or an `expect("why")`.
+- **Cypher**: every value is a `$param`, built with `monk_graph::params!`.
+  Statements are `const` strings or literals next to their caller, never
+  `format!`-ed.
+- **Schema changes**: edit `monk-graph/src/schema.rs` **and**
+  `docs/data-model.md` together. Every label that may be promoted needs a
+  uniqueness constraint.
+- **The vault is read-only** to everything except the agent's approved-write
+  path (phase 3).
+- **No `unsafe`** (`forbid` at the workspace level). The future FFI binding to
+  Relate will live in its own crate with a narrow, documented `unsafe` surface.
+- **Dependencies**: add them to `[workspace.dependencies]` and reference them
+  with `.workspace = true`.
+- **Docs**: user-visible behaviour changes update `docs/` in the same commit.
+  Architecture decisions get an ADR in `docs/adr/`.
+
+## Adding a CLI command
+
+1. Put the logic in a library crate (`monk-graph::queries`, `monk-vault`, …)
+   with a test.
+2. Add the subcommand in `crates/monk-cli/src/main.rs`; it should only parse
+   arguments and print.
+3. Document it in `docs/cli.md` and in the README's command table.
+
+## Relate tips
+
+- `relate query "…" --database .monk/graph --mode table` is the quickest way to
+  look inside a vault's graph by hand. Stop `monk` first, or add `--read-only`.
+- `EXPLAIN <statement>` prints plan notifications with remedies.
+- Exit codes: `5` means another process holds the store (one writer only), and
+  `6` means the statement was rejected.

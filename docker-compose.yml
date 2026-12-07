@@ -1,0 +1,21 @@
+# Local Neo4j for Monk's long-term memory (optional; see docs/storage-tiers.md).
+#
+#   cp .env.example .env      # then set NEO4J_PASSWORD
+#   docker compose up -d
+#
+# Bolt and the browser bind to 127.0.0.1 only: never expose them beyond loopback.
+services:
+  neo4j:
+    image: neo4j:5.26-community # LTS line; bump deliberately, not with :latest
+    container_name: monk-neo4j
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:7474:7474" # browser
+      - "127.0.0.1:7687:7687" # bolt
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
+      NEO4J_server_memory_heap_max__size: 1G
+      NEO4J_server_memory_pagecache_size: 512M
+    volumes:
+      - ./.neo4j/data:/data
+      - ./.neo4j/logs:/logs

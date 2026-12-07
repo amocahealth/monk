@@ -1,0 +1,13 @@
+# Architecture Decision Records
+
+One file per decision that is hard to reverse. Copy `template.md`, take the next
+number, and link the new ADR from [architecture.md](../architecture.md) if it
+changes the big picture. Never edit an accepted ADR's decision: supersede it
+with a new one.
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-markdown-is-the-source-of-truth.md) | Markdown files are the source of truth | Accepted |
+| [0002](0002-relate-as-the-harness-graph.md) | Relate (embedded) is the harness graph | Accepted |
+| [0003](0003-neo4j-for-long-term-memory.md) | Neo4j is the long-term memory | Accepted |
+| [0004](0004-agent-on-the-messages-api.md) | The agent runs its own loop on the Claude Messages API | Accepted |

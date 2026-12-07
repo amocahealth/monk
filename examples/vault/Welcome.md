@@ -1,0 +1,13 @@
+---
+title: Welcome to Monk
+tags: [start-here]
+---
+# Welcome to Monk
+
+This is an example vault. Every note is a plain Markdown file — Monk never
+locks your knowledge into a database.
+
+- Start with the [[Monk]] project note.
+- Read about [[Second Brain|the second-brain idea]].
+- Today's entry: [[2026-12-07]].
+- A note that does not exist yet: [[Spaced Repetition]].

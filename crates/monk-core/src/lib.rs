@@ -1,0 +1,14 @@
+//! Shared domain types for Monk.
+//!
+//! Everything here is plain data: no I/O beyond reading and writing the
+//! config file. The vault crate produces these types, the graph crate stores
+//! them, and the agent reads them.
+
+pub mod config;
+pub mod note;
+
+pub use config::{Config, ConfigError, find_vault_root};
+pub use note::{Link, LinkKind, Note, NoteId};
+
+/// Directory inside a vault that holds Monk's own state.
+pub const MONK_DIR: &str = ".monk";

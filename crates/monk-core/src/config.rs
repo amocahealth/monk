@@ -1,0 +1,181 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::MONK_DIR;
+
+/// File name of the per-vault config, inside [`MONK_DIR`].
+pub const CONFIG_FILE: &str = "config.toml";
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("cannot read {path}: {source}")]
+    Read {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("invalid config {path}: {source}")]
+    Parse {
+        path: PathBuf,
+        source: toml::de::Error,
+    },
+    #[error("cannot write {path}: {source}")]
+    Write {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+}
+
+/// Per-vault configuration, stored at `<vault>/.monk/config.toml`.
+///
+/// Every field has a default, so an empty file is a valid config. Relative
+/// paths are resolved against the vault root.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub graph: GraphConfig,
+    pub neo4j: Neo4jConfig,
+    pub agent: AgentConfig,
+}
+
+/// The Relate harness graph: a derived, rebuildable index of the vault plus
+/// the agent's working memory.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GraphConfig {
+    /// The `relate` executable, a name on `PATH` or an absolute path.
+    pub relate_bin: PathBuf,
+    /// Store directory, relative to the vault root.
+    pub path: PathBuf,
+}
+
+impl Default for GraphConfig {
+    fn default() -> Self {
+        GraphConfig {
+            relate_bin: PathBuf::from("relate"),
+            path: PathBuf::from(".monk/graph"),
+        }
+    }
+}
+
+/// Neo4j long-term memory. Credentials never live in this file: `env_file`
+/// points at a dotenv file with `NEO4J_URI`, `NEO4J_USERNAME`,
+/// `NEO4J_PASSWORD` and optionally `NEO4J_DATABASE`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Neo4jConfig {
+    pub enabled: bool,
+    pub env_file: PathBuf,
+}
+
+impl Default for Neo4jConfig {
+    fn default() -> Self {
+        Neo4jConfig {
+            enabled: false,
+            env_file: PathBuf::from(".monk/neo4j.env"),
+        }
+    }
+}
+
+/// The Claude-powered agent (planned, see PLAN.md phase 3).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AgentConfig {
+    pub model: String,
+    /// `low` | `medium` | `high` | `xhigh` | `max`
+    pub effort: String,
+    /// Ask before every tool call that writes to the vault.
+    pub confirm_writes: bool,
+}
+
+impl Default for AgentConfig {
+    fn default() -> Self {
+        AgentConfig {
+            model: "claude-opus-5-5".into(),
+            effort: "high".into(),
+            confirm_writes: true,
+        }
+    }
+}
+
+impl Config {
+    pub fn path_in(vault_root: &Path) -> PathBuf {
+        vault_root.join(MONK_DIR).join(CONFIG_FILE)
+    }
+
+    /// Load the config of a vault; a missing file yields the defaults.
+    pub fn load(vault_root: &Path) -> Result<Self, ConfigError> {
+        let path = Self::path_in(vault_root);
+        match fs::read_to_string(&path) {
+            Ok(text) => toml::from_str(&text).map_err(|source| ConfigError::Parse { path, source }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
+            Err(source) => Err(ConfigError::Read { path, source }),
+        }
+    }
+
+    pub fn save(&self, vault_root: &Path) -> Result<(), ConfigError> {
+        let path = Self::path_in(vault_root);
+        let text = toml::to_string_pretty(self).expect("config always serializes");
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).map_err(|source| ConfigError::Write {
+                path: path.clone(),
+                source,
+            })?;
+        }
+        fs::write(&path, text).map_err(|source| ConfigError::Write { path, source })
+    }
+
+    /// Absolute path of the Relate store for this vault.
+    pub fn graph_path(&self, vault_root: &Path) -> PathBuf {
+        vault_root.join(&self.graph.path)
+    }
+
+    pub fn neo4j_env_path(&self, vault_root: &Path) -> PathBuf {
+        vault_root.join(&self.neo4j.env_file)
+    }
+}
+
+/// Find the vault containing `start`: the nearest ancestor with a `.monk/`
+/// directory.
+pub fn find_vault_root(start: &Path) -> Option<PathBuf> {
+    start
+        .ancestors()
+        .find(|dir| dir.join(MONK_DIR).is_dir())
+        .map(Path::to_path_buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_file_gives_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(Config::load(dir.path()).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = Config::default();
+        cfg.neo4j.enabled = true;
+        cfg.save(dir.path()).unwrap();
+        assert_eq!(Config::load(dir.path()).unwrap(), cfg);
+        assert_eq!(
+            find_vault_root(&dir.path().join("a/b")),
+            Some(dir.path().to_path_buf())
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join(MONK_DIR)).unwrap();
+        fs::write(Config::path_in(dir.path()), "[graph]\nnope = 1\n").unwrap();
+        assert!(matches!(
+            Config::load(dir.path()),
+            Err(ConfigError::Parse { .. })
+        ));
+    }
+}

@@ -1,0 +1,179 @@
+//! A thin client over the `relate` CLI.
+//!
+//! Relate ships no Rust crate yet, so Monk drives the single binary: one
+//! process per call, parameters passed as JSON files (`--fetch-params`), rows
+//! read back as JSON Lines. Every value crosses as a typed parameter, never
+//! interpolated into Cypher. Replacing this module with the embedded engine
+//! (C ABI, or a Rust crate once published) must not change its API.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde_json::{Map, Value};
+
+use crate::GraphError;
+
+/// One result row: column name to value.
+pub type Row = Map<String, Value>;
+/// Named query parameters.
+pub type Params = Map<String, Value>;
+
+#[derive(Debug, Clone)]
+pub struct Relate {
+    bin: PathBuf,
+    db: PathBuf,
+    timeout: Option<String>,
+    read_only: bool,
+}
+
+impl Relate {
+    pub fn new(bin: impl Into<PathBuf>, db: impl Into<PathBuf>) -> Self {
+        Relate {
+            bin: bin.into(),
+            db: db.into(),
+            timeout: None,
+            read_only: false,
+        }
+    }
+
+    /// Open the store read-only (a snapshot taken at open). Writes fail with
+    /// a `validation_error`, and the store can be read while another process
+    /// writes it. Use this for anything an agent or a user types.
+    pub fn read_only(mut self) -> Self {
+        self.read_only = true;
+        self
+    }
+
+    /// Bound every statement, e.g. `"30s"`. Exceeding it fails with
+    /// [`GraphError::Query`] (`code: "timeout"`).
+    pub fn with_timeout(mut self, timeout: impl Into<String>) -> Self {
+        self.timeout = Some(timeout.into());
+        self
+    }
+
+    pub fn db_path(&self) -> &Path {
+        &self.db
+    }
+
+    /// `relate --version`, e.g. `Relate v1.5.0`.
+    pub fn version(&self) -> Result<String, GraphError> {
+        let out = Command::new(&self.bin)
+            .arg("--version")
+            .output()
+            .map_err(|e| self.spawn_error(e))?;
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_owned())
+    }
+
+    /// Run one statement and return its rows.
+    pub fn query(&self, cypher: &str, params: &Params) -> Result<Vec<Row>, GraphError> {
+        self.run(Some(cypher), None, params)
+    }
+
+    /// Run statements in one transaction: all of them commit, or none.
+    pub fn transaction(&self, statements: &[&str], params: &Params) -> Result<(), GraphError> {
+        let mut script = String::from(".begin\n");
+        for s in statements {
+            // The script reader takes one statement per `;`; keep each on
+            // one line so no statement is ever split. This also collapses
+            // runs of spaces inside string literals: pass values as params.
+            script.push_str(&s.split_whitespace().collect::<Vec<_>>().join(" "));
+            script.push_str(";\n");
+        }
+        script.push_str(".commit\n");
+        self.run(None, Some(&script), params).map(drop)
+    }
+
+    fn run(
+        &self,
+        cypher: Option<&str>,
+        stdin: Option<&str>,
+        params: &Params,
+    ) -> Result<Vec<Row>, GraphError> {
+        let param_dir = tempfile::tempdir()?;
+        let mut cmd = Command::new(&self.bin);
+        cmd.arg("query");
+        if let Some(c) = cypher {
+            cmd.arg(c);
+        }
+        cmd.arg("--database").arg(&self.db).args([
+            "--mode",
+            "jsonl",
+            "--no-agent-mode",
+            "--max-rows",
+            "0",
+        ]);
+        if let Some(t) = &self.timeout {
+            cmd.args(["--timeout", t]);
+        }
+        if self.read_only {
+            cmd.arg("--read-only");
+        }
+        for (name, value) in params {
+            let file = param_dir.path().join(format!("{name}.json"));
+            std::fs::write(&file, serde_json::to_vec(value)?)?;
+            cmd.arg("--fetch-params")
+                .arg(format!("{name}={}", file.display()));
+        }
+        cmd.stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+        let mut child = cmd.spawn().map_err(|e| self.spawn_error(e))?;
+        if let Some(script) = stdin {
+            child
+                .stdin
+                .take()
+                .expect("stdin is piped")
+                .write_all(script.as_bytes())?;
+        }
+        let out = child.wait_with_output()?;
+        let stdout = String::from_utf8_lossy(&out.stdout);
+
+        let mut rows = Vec::new();
+        for line in stdout.lines().filter(|l| l.starts_with('{')) {
+            let mut row: Row = serde_json::from_str(line)?;
+            if row.len() == 1
+                && let Some(err) = row.remove("error")
+            {
+                return Err(GraphError::from_envelope(err));
+            }
+            rows.push(row);
+        }
+        if !out.status.success() {
+            return Err(GraphError::Failed {
+                status: out.status.code(),
+                stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+            });
+        }
+        Ok(rows)
+    }
+
+    fn spawn_error(&self, e: std::io::Error) -> GraphError {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            GraphError::NotInstalled(self.bin.clone())
+        } else {
+            GraphError::Io(e)
+        }
+    }
+}
+
+/// Build a [`Params`] map: `params! { "id" => id, "rows" => rows }`.
+#[macro_export]
+macro_rules! params {
+    () => { $crate::Params::new() };
+    ($($k:expr => $v:expr),+ $(,)?) => {{
+        let mut p = $crate::Params::new();
+        $( p.insert($k.to_string(), ::serde_json::json!($v)); )+
+        p
+    }};
+}
