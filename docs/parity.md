@@ -67,7 +67,7 @@ Status: **done**, or the phase it is planned for.
 | Block handles: drag, turn into, duplicate | plugin | ✓ | Block handles over Markdown paragraphs, lists, headings | done |
 | Slash commands | ✓ | ✓ | `/` menu: headings, callouts, tables, embeds, templates | done |
 | `[[` link and `#` tag autocomplete | ✓ | `@` mention | Titles, paths and aliases; tags in use | done |
-| Callouts, highlights, footnotes, comments `%%…%%` | ✓ | partly | Parse (comments hide links) + render | done |
+| Callouts, highlights, footnotes, comments `%%…%%` | ✓ | partly | Rendered in the app and `monk publish`; the vault parser records them and hides links inside comments | done / 1.5 |
 | Math (LaTeX) | ✓ | ✓ | Rendered in Rust, bundled (shown as TeX today) | 4 |
 | Mermaid diagrams | ✓ | ✓ | Rendered in Rust, bundled | 4 |
 | Code blocks with highlighting | ✓ | ✓ | Rust-side highlighter (plain code today) | 4 |
@@ -100,7 +100,7 @@ Status: **done**, or the phase it is planned for.
 | Object types with property schema | none | ✓ | `type:` + `.monk/types/*.toml`; `monk check` reports mismatches | 1.5 |
 | Create from a type, with its template | none | ✓ | `monk new <type> "<title>"` | 1.5 |
 | Database views: table, cards/gallery, list | Bases | Sets | `.base` files evaluated over the vault ([ADR 0007](adr/0007-base-files-for-database-views.md)); `monk base <file>` prints table/JSON/CSV | 1.5 / 4 |
-| Kanban board, calendar views | plugins | ✓ | Base view types `board` and `calendar` | 4 |
+| Kanban board, calendar views | plugins | ✓ | Base view types `kanban` and `calendar` | 4 |
 | Formulas and summaries in views | Bases | none | Base formulas → Cypher expressions | 1.5 |
 | Editing cells writes back | Bases | ✓ | Cell edit = frontmatter patch | 4 |
 | Inline database in a note | Bases (` ```base `) | inline set | ` ```base ` blocks rendered in notes | 4 |
@@ -203,7 +203,7 @@ Status: **done**, or the phase it is planned for.
 | Templater | Templates with variables and prompts (no arbitrary JS) |
 | Tasks | `Task` nodes, `monk tasks`, task base views |
 | Calendar, Periodic Notes | Daily/weekly/monthly notes, calendar base view |
-| Kanban | Board base view |
+| Kanban | `kanban` base view |
 | Excalidraw | Canvas with drawing cards |
 | Obsidian Git | Built-in git (`monk git`, done) |
 | Omnisearch, Smart Connections | Full-text + semantic search, agent |
@@ -217,7 +217,7 @@ compiling them to Cypher.
 | ADR | Question | Recommendation | Needed by |
 |---|---|---|---|
 | 0006 | Where type definitions and property types live | `.monk/types/<Type>.toml` for types; read `.obsidian/types.json` for property value types and write it back when a type is set, so Obsidian shows the same types | Start of 1.5 |
-| 0007 | Database view format | Obsidian `.base` (YAML), same semantics; Monk-only view types (`board`, `calendar`) as extra view kinds Obsidian skips. Check the current `.base` spec when implementing | 1.5 |
+| 0007 | Database view format | Obsidian `.base` (YAML), same semantics; Monk-only view types (`kanban`, `calendar`) as extra view kinds Obsidian skips. Check the current `.base` spec when implementing | 1.5 |
 | 0008 | History store | BLAKE3 content-addressed snapshots in `.monk/history/`, git-ignored, retention by age and size; git stays optional | 1.5 |
 | 0009 | App shell and editor | **Decided:** Dioxus over the system webview, a Rust block editor, no TypeScript ([ADR 0009](adr/0009-dioxus-desktop-app.md)) | done |
 | 0010 | Sync and collaboration | **Decided:** git and file-sync tools first, pulls written as reviewed edits; P2P with a CRDT gets its own ADR ([ADR 0010](adr/0010-sync-with-git-and-file-sync-tools.md)) | done |

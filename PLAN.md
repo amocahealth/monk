@@ -13,6 +13,11 @@ built-in git with reviewed pulls, conflict copies, `monk publish` and
 `monk export`. Next: typed properties and types. The feature-by-feature map
 is [docs/parity.md](docs/parity.md).
 
+**Execution plan (2026-12-08):** every open item below is scheduled in
+[plans/261208-0336-complete-roadmap](plans/261208-0336-complete-roadmap/plan.md)
+(19 work packages, ADRs 0011–0016 first where a decision is open). Partly
+built items say what exists in *(partial: …)*.
+
 ---
 
 ## Phase 1: Foundation: vault → harness graph *(in progress)*
@@ -59,7 +64,7 @@ Writing to the vault:
 - [x] `monk rm`, `monk trash list|restore`; deletes go to `.trash/` like Obsidian, origin logged in `.monk/trash.jsonl`
 - [x] History: snapshots in `.monk/history/` (by `watch` and before every patch, move and trash); `monk history <note>`, `monk restore <note> <version>`; retention in `[history]`
 - [ ] `monk mv` for attachments and folders (links to `![[image.png]]` resolve by file name today; a folder move is many note moves)
-- [ ] History for app saves (`Vault::write_text`), throttled like Obsidian's file recovery
+- [ ] History for app saves (`Vault::write_text`), throttled like Obsidian's file recovery *(partial: every save snapshots; throttling missing)*
 - [ ] `monk restore` and patch previews: show a real line diff when lines are added or removed (today the preview compares line by line)
 
 Properties and types:
@@ -71,21 +76,21 @@ Properties and types:
 
 Databases:
 - [ ] `.base` files parsed (filters, formulas, sort, group, views) and evaluated over the scan (ADR 0007); parser and evaluator exist in `monk_vault::base`/`expr`, `summaries` still missing
-- [ ] `monk base <file> [--view NAME] [-f table|json|csv]`
+- [x] `monk base <file> [--view NAME] [-f table|json|csv]`
 - [ ] ` ```base ` blocks inside notes indexed as embedded views
-- [ ] Monk view kinds `board` and `calendar` (rendered in phase 4)
+- [ ] Monk view kinds `kanban` and `calendar` (ADR 0007's names; rendered in phase 4) *(partial: parsed with `image`/`date` keys; no grouping or day buckets yet)*
 
 Capture and periodic notes:
-- [ ] Templates folder and variables (`{{title}}`, `{{date:FMT}}`, `{{time}}`, `{{type}}`, prompts)
-- [ ] Daily notes (`monk today`, `monk daily <date>`) using `.obsidian/daily-notes.json` if present; weekly and monthly notes
+- [ ] Templates folder and variables (`{{title}}`, `{{date:FMT}}`, `{{time}}`, `{{type}}`, prompts) *(partial: `[app] templates`, `{{title}}`, `{{date[:FMT]}}`, `{{time[:FMT]}}` in `monk-app/src/template.rs`; `{{type}}` and prompts missing)*
+- [ ] Daily notes (`monk today`, `monk daily <date>`) using `.obsidian/daily-notes.json` if present; weekly and monthly notes *(partial: `monk daily [DATE]` and the app's Today use `[app] daily_folder`; `daily-notes.json`, `today`, weekly and monthly missing)*
 - [ ] `Date` nodes: daily notes, date properties and date links meet on one node; `monk day <date>`
-- [ ] Tasks: `- [ ]` items as `Task` nodes (status, due via `📅 YYYY-MM-DD` or `due::`), `monk tasks [query]`, `monk done <task>` as a patch
+- [ ] Tasks: `- [ ]` items as `Task` nodes (status, due via `📅 YYYY-MM-DD` or `due::`), `monk tasks [query]`, `monk done <task>` as a patch *(partial: the app editor renders and toggles tasks; no `Task` nodes or CLI)*
 - [ ] `monk new --zettel` (timestamped unique notes)
 
 Links and content:
 - [ ] Block references (`[[Note#^id]]`, `^id` anchors) as `Block` nodes
 - [ ] Attachments as `File` nodes (images, PDF, audio, video), attachments-folder setting, orphan report
-- [ ] Callouts, footnotes, highlights; `%%comments%%` hide the links inside them
+- [ ] Callouts, footnotes, highlights; `%%comments%%` hide the links inside them *(partial: rendered by the editor and `monk publish`; the vault parser still indexes links inside `%%…%%`, a bug)*
 - [ ] Unlinked mentions: `monk mentions <note>`, with link patches on request
 - [ ] `monk merge <a> <b>` and `monk extract <note> <heading>` (note composer), links rewritten
 - [ ] `monk outline <note>`, `monk random`
@@ -176,7 +181,7 @@ Navigation:
 
 Views:
 - [x] Base table views, with a tab per view
-- [ ] Base views: cards/gallery, list, board (kanban), calendar; cell edits write frontmatter (`App::set_property` exists)
+- [ ] Base views: cards/gallery, list, kanban, calendar; cell edits write frontmatter (`App::set_property` exists, not wired to the UI yet)
 - [ ] Graph view driven by Cypher (filters are queries, not just a picture); reuse `monk-view`'s mind-map and graph layouts, fed live instead of from a file
 - [ ] Canvas editor (JSON Canvas)
 - [ ] PDF viewer with highlights saved to a sidecar note
@@ -201,7 +206,7 @@ own ADR.
 
 - [x] Built-in git (`monk-git`, opt-in with `monk git init`): `commit`, auto-commit in `monk watch` (`[git] auto_commit_minutes`, `auto_push`), history view (`monk git log [NOTE]`, `monk git restore`), `pull`/`push`/`sync`; pulls planned with `git merge-tree` and written through `FileOp::Put`/`Trash`, never by git
 - [x] File-sync friendliness (Syncthing, Dropbox, Nextcloud, Obsidian): detect conflict copies; `monk conflicts resolve --keep original|copy|both` resolves them by patch; a git pull's text conflicts become conflict copies too
-- [ ] Peer-to-peer device sync with end-to-end encryption (CRDT for concurrent edits). **Decision first:** its own ADR (Loro or Automerge over iroh)
+- [ ] Peer-to-peer device sync with end-to-end encryption (CRDT for concurrent edits). **Decision first:** ADR 0015 (Loro or Automerge over iroh)
 - [ ] Shared vaults: invites, viewer/editor roles (after P2P; until then, a shared git remote whose host enforces access)
 - [x] `monk publish`: static site (pages, backlinks, graph, client-side search) from `publish: true` notes, no CDN, CSP-locked; unpublished links show as text, `%%comments%%` dropped; you host it
 - [x] Export to static HTML and print to PDF (`monk export <note> [--pdf]`, a self-contained page; PDF via a local headless Chromium)
@@ -212,7 +217,7 @@ own ADR.
 
 ## Phase 6: Ecosystem and platforms
 
-**Decision first:** ADR 0011 (plugin runtime).
+**Decisions first:** ADR 0011 (plugin runtime), ADR 0016 (encryption at rest).
 
 - [ ] WASM plugin API (wasmtime), capability-scoped: read notes, propose patches, add commands and views; no network unless granted
 - [ ] Local HTTP API on loopback with a token (beside `monk mcp`)
@@ -222,6 +227,12 @@ own ADR.
 - [ ] Import from Roam and Evernote
 - [ ] Optional encryption at rest (ADR: weigh against plain files)
 - [ ] Accessibility pass and translations
+
+**Exit criteria:** a sample WASM plugin adds a command in the CLI and the app
+and can only propose patches; the web clipper saves a page as a `Bookmark`
+note through the loopback API; a Roam and an Evernote export import with links
+intact; and the mobile app captures, reads and edits a note in a synced vault
+(on a device or emulator).
 
 ## Later / ideas
 
@@ -235,9 +246,9 @@ own ADR.
 
 | Question | Options | Decide by |
 |---|---|---|
-| Embedding provider for semantic search | Local model (fastembed/ONNX) vs an API | Start of phase 3 |
-| Relate transport for long-running processes | C ABI (`librelate_ffi`) vs `relate serve --bolt` + a Bolt client vs an official Rust crate | Start of phase 4 |
-| Working-memory storage | Same store under separate labels (current) vs a separate Relate store in Markdown format | Phase 3 |
+| Embedding provider for semantic search | Local model (fastembed/ONNX) vs an API | Start of phase 3 (ADR 0012) |
+| Relate transport for long-running processes | C ABI (`librelate_ffi`) vs `relate serve --bolt` + a Bolt client vs an official Rust crate | Start of phase 4 (ADR 0014) |
+| Working-memory storage | Same store under separate labels (current) vs a separate Relate store in Markdown format | Phase 3 (ADR 0013) |
 | What gets promoted by default | Nothing (current) vs agent-suggested evergreen candidates | End of phase 2 |
 | Sync (ADR 0010) | Git and file-sync tools first, then P2P CRDT (Loro or Automerge over iroh) vs CRDT from the start | Start of phase 5 |
 
