@@ -16,6 +16,7 @@ pub mod queries;
 mod relate;
 pub mod schema;
 pub mod semantic;
+pub mod serve;
 mod sync;
 pub mod working;
 

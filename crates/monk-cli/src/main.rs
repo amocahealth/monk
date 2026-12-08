@@ -1727,6 +1727,16 @@ fn restore_version(
 
 fn watch(root: &Path, relate: &Relate, debounce_ms: u64) -> Result<()> {
     let vault = Vault::open(root)?;
+    let cfg = Config::load(root)?;
+    // Keep the store open while watching; other `monk` commands write
+    // through the server instead of waiting for the lock.
+    let _server = cfg
+        .graph
+        .serve
+        .then(|| {
+            monk_graph::serve::serve_unless_served(&cfg.graph.relate_bin, &cfg.graph_path(root))
+        })
+        .flatten();
     // Start watching before the first index, so a save made while it runs
     // is not lost.
     let watcher = VaultWatcher::new(root)?;
@@ -1739,7 +1749,6 @@ fn watch(root: &Path, relate: &Relate, debounce_ms: u64) -> Result<()> {
     prune_history(&vault, root);
     snapshot(&vault, &first.notes);
     // Loaded once; without a model the watcher just does not embed.
-    let cfg = Config::load(root)?;
     let embedder = semantic::open(root, &cfg).ok();
     let embed = |notes: &[monk_core::Note]| {
         if let Some(e) = &embedder {

@@ -11,6 +11,7 @@ attachments_folder = "/"     # where new attachments go, unless .obsidian/app.js
 [graph]
 relate_bin = "relate"        # name on PATH, or an absolute path
 path = ".monk/graph"         # Relate store directory
+serve = true                 # the app and `monk watch` keep the store open in `relate serve` (ADR 0014)
 
 [neo4j]
 enabled = false              # long-term memory (docs/memory.md)

@@ -57,6 +57,10 @@ burst of changes it re-scans the vault and syncs, with the same incremental,
 transactional sync as `monk index`. Stop it with Ctrl-C. A sync that is
 interrupted rolls back.
 
+While it runs it keeps the store open in `relate serve` (`[graph] serve`,
+[ADR 0014](adr/0014-relate-transport.md)). Other `monk` commands write through
+it instead of waiting for the store's lock, and each sync is faster.
+
 ```
 indexed 5 notes: 5 added, 0 updated, 0 unchanged, 0 removed, 0 renamed
 watching /home/me/notes (debounce 500 ms, Ctrl-C to stop)

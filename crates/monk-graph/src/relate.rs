@@ -3,8 +3,9 @@
 //! Relate ships no Rust crate yet, so Monk drives the single binary: one
 //! process per call, parameters passed as JSON files (`--fetch-params`), rows
 //! read back as JSON Lines. Every value crosses as a typed parameter, never
-//! interpolated into Cypher. Replacing this module with the embedded engine
-//! (C ABI, or a Rust crate once published) must not change its API.
+//! interpolated into Cypher. When a long-lived `relate serve` holds the store
+//! (the app, `monk watch`), writable handles talk to it over HTTP instead
+//! (`serve.rs`, docs/adr/0014); the API is the same either way.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -13,6 +14,7 @@ use std::process::{Command, Stdio};
 use serde_json::{Map, Value};
 
 use crate::GraphError;
+use crate::serve::{Discovery, HttpError};
 
 /// One result row: column name to value.
 pub type Row = Map<String, Value>;
@@ -72,11 +74,25 @@ impl Relate {
 
     /// Run one statement and return its rows.
     pub fn query(&self, cypher: &str, params: &Params) -> Result<Vec<Row>, GraphError> {
+        if let Some(d) = self.served() {
+            match d.query(cypher, params) {
+                Ok(rows) => return Ok(rows),
+                Err(HttpError::Graph(e)) => return Err(e),
+                Err(HttpError::Unreachable) => {} // a stale file: run it here
+            }
+        }
         self.run(Some(cypher), None, params)
     }
 
     /// Run statements in one transaction: all of them commit, or none.
     pub fn transaction(&self, statements: &[&str], params: &Params) -> Result<(), GraphError> {
+        if let Some(d) = self.served() {
+            match d.transaction(statements, params) {
+                Ok(()) => return Ok(()),
+                Err(HttpError::Graph(e)) => return Err(e),
+                Err(HttpError::Unreachable) => {}
+            }
+        }
         let mut script = String::from(".begin\n");
         for s in statements {
             // The script reader takes one statement per `;`; keep each on
@@ -87,6 +103,22 @@ impl Relate {
         }
         script.push_str(".commit\n");
         self.run(None, Some(&script), params).map(drop)
+    }
+
+    /// The server holding this store, when one runs (docs/adr/0014). A
+    /// read-only handle never uses it: Relate enforces read-only access
+    /// only in its own process.
+    fn served(&self) -> Option<Discovery> {
+        if self.read_only {
+            return None;
+        }
+        crate::serve::discover(&self.db).or_else(|| {
+            // Development switch: run every writable handle through a
+            // server, e.g. `MONK_RELATE_SERVE=1 cargo test -p monk-graph`.
+            std::env::var_os("MONK_RELATE_SERVE")
+                .filter(|v| !v.is_empty() && v != "0")
+                .and_then(|_| crate::serve::serve_for_process(&self.bin, &self.db))
+        })
     }
 
     fn run(

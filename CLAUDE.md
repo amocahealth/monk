@@ -32,7 +32,7 @@ is missing, say that the graph tests were skipped; don't report them as passing.
 |---|---|
 | `monk-core` | `Note`, `NoteId`, `Link`, `Config` (`.monk/config.toml`). Plain data |
 | `monk-vault` | Scan, parse (frontmatter, tags, links), resolve links, watch for changes, `.base` views, history. Writes only through `edit` (reviewed, hash-checked patches and file moves) |
-| `monk-graph` | `Relate` client, `schema.rs`, `sync_vault`, `index_vault` (scan + sync + lock retry), `queries`, `map` (subgraphs for views), `semantic` (chunks, vector search, link suggestions) |
+| `monk-graph` | `Relate` client (a `relate query` process, or HTTP to a running `relate serve`: `serve.rs`, [ADR 0014](docs/adr/0014-relate-transport.md)), `schema.rs`, `sync_vault`, `index_vault` (scan + sync + lock retry), `queries`, `map` (subgraphs for views), `semantic` (chunks, vector search, link suggestions) |
 | `monk-view` | Render map subgraphs: `map.html` template (offline, CSP-locked), Mermaid mindmap, JSON |
 | `monk-git` | Built-in git through the `git` program: commits, log, pulls planned with `merge-tree` and written as `FileOp`s, push ([ADR 0010](docs/adr/0010-sync-with-git-and-file-sync-tools.md)) |
 | `monk-publish` | Static site from `publish: true` notes, single-note HTML/PDF export |
@@ -66,7 +66,9 @@ is missing, say that the graph tests were skipped; don't report them as passing.
   uniqueness constraint (it is `relate push`'s merge key).
 - **Reads that a user or agent types use `Relate::read_only()`.**
 - **One writer per Relate store.** Exit code 5 / `conflict` means another
-  process holds it.
+  process holds it. The app and `monk watch` hold it in `relate serve`; other
+  writable handles go through that server. Run the graph tests both ways
+  (`MONK_RELATE_SERVE=1 cargo test -p monk-graph`).
 - Library crates use `thiserror`; only `monk-cli` uses `anyhow`. No `unsafe`
   (workspace `forbid`). Add new dependencies to `[workspace.dependencies]`.
 - User-visible changes update `docs/` (and the README's command table) in the

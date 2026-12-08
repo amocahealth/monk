@@ -117,4 +117,9 @@ not change pick up the new reading too.
   look inside a vault's graph by hand. Stop `monk` first, or add `--read-only`.
 - `EXPLAIN <statement>` prints plan notifications with remedies.
 - Exit codes: `5` means another process holds the store (one writer only), and
-  `6` means the statement was rejected.
+  `6` means the statement was rejected. While the app or `monk watch` runs,
+  the store is served (`.monk/graph.serve.json`): `monk` commands write
+  through the server, and a raw `relate query` needs `--read-only`.
+- Run the graph suite on the HTTP transport too:
+  `MONK_RELATE_SERVE=1 cargo test -p monk-graph` serves every writable handle
+  in the test process. Both runs must pass.

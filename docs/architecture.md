@@ -176,14 +176,18 @@ sequenceDiagram
 2. **Parameters, never interpolation.** Every value reaches Cypher as a
    `$param`. `Relate::transaction` collapses whitespace inside statements, which
    is one more reason to keep literals out of Cypher.
-3. **One writer.** Relate allows one writing process per store. `monk index` is
-   the writer. Readers use read-only handles. A long-running process (the app,
-   the MCP server) must own the writer and serialize writes through itself.
+3. **One writer.** Relate allows one writing process per store. Readers use
+   read-only handles, which always run `relate query --read-only`. The app
+   and `monk watch` own the writer: they keep the store open in `relate serve`
+   and publish it in `.monk/graph.serve.json`, and every other writable
+   handle sends its statements there over HTTP while it runs. Without a
+   server, each write is a `relate query` process
+   ([ADR 0014](adr/0014-relate-transport.md)).
 4. **Parsing never fails the scan.** A note with bad frontmatter is indexed
    without frontmatter. An unreadable file is reported and skipped.
-5. **Swappable engine access.** `monk-graph::Relate` hides that it shells out to
-   the `relate` CLI. Moving to the C ABI (`librelate_ffi`), a Rust crate or the
-   Bolt server (`relate serve --bolt`) must not change its public API.
+5. **Swappable engine access.** `monk-graph::Relate` hides how statements
+   reach Relate: a `relate query` process, or a running `relate serve`
+   (`monk_graph::serve`). Another transport must not change its public API.
 
 ## Why these technologies
 

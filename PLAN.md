@@ -183,7 +183,7 @@ Shell:
 - [x] Desktop shell: `monk-app` (crate `monk-desktop`), one window per vault (`.monk/app.lock`), `monk app` starts it
 - [x] Strict CSP, no network, stylesheet compiled in, navigation refused; note text never parsed as HTML
 - [x] The app keeps the harness graph in sync after every change
-- [ ] Move graph sync to the embedded or Bolt transport (ADR 0002)
+- [x] Move graph sync to a long-lived transport: the app and `monk watch` keep the store open in `relate serve` (HTTP Query API), and other commands write through it (ADR 0014)
 - [ ] Bundled math, Mermaid and syntax highlighting (Rust-side, no CDN)
 - [ ] Vault switcher (AnyType spaces), settings, onboarding, `monk://` deep links
 
@@ -273,7 +273,7 @@ intact; and the mobile app captures, reads and edits a note in a synced vault
 | Question | Options | Decide by |
 |---|---|---|
 | Embedding provider for semantic search | Resolved: a local Model2Vec model, fetched once on request ([ADR 0012](docs/adr/0012-embedding-provider.md)) | Done |
-| Relate transport for long-running processes | C ABI (`librelate_ffi`) vs `relate serve --bolt` + a Bolt client vs an official Rust crate | Start of phase 4 (ADR 0014) |
+| Relate transport for long-running processes | Decided: `relate serve` over the HTTP Query API, owned by the app and `monk watch`; read-only stays on the process ([ADR 0014](docs/adr/0014-relate-transport.md)) | Done |
 | Working-memory storage | Decided: same store under separate labels, replayed from `.monk/agent/` logs ([ADR 0013](docs/adr/0013-working-memory-storage.md)) | Done |
 | What gets promoted by default | Nothing (current) vs agent-suggested evergreen candidates | End of phase 2 |
 | Sync (ADR 0010) | Git and file-sync tools first, then P2P CRDT (Loro or Automerge over iroh) vs CRDT from the start | Start of phase 5 |

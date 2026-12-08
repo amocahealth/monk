@@ -71,7 +71,10 @@ The status line shows *Edited*, *Saving…* or *Saved*.
     saved in the history first.
 - The file list, backlinks and search follow changes made outside the app.
   While it runs, the app also brings the harness graph up to date after
-  every change, so `monk watch` is not needed alongside it.
+  every change, so `monk watch` is not needed alongside it. It keeps the
+  graph open in `relate serve` meanwhile, so `monk` commands run beside the
+  app write through it instead of waiting for the lock
+  ([ADR 0014](adr/0014-relate-transport.md)).
 
 ## Everything else
 

@@ -89,6 +89,9 @@ pub struct App {
     vault: Vault,
     config: Config,
     relate: Option<Relate>,
+    /// The store kept open while the app runs; `monk` commands started
+    /// meanwhile write through it instead of waiting for the lock.
+    _server: Option<monk_graph::serve::Server>,
     notes: RwLock<Vec<Note>>,
     /// The vault's other files (attachments, canvases), from the last scan.
     files: RwLock<Vec<String>>,
@@ -110,12 +113,22 @@ impl App {
         // The graph is optional for the app: without `relate` everything but
         // the harness graph still works.
         let relate = relate.version().is_ok().then_some(relate);
+        let server = relate
+            .as_ref()
+            .filter(|_| config.graph.serve)
+            .and_then(|_| {
+                monk_graph::serve::serve_unless_served(
+                    &config.graph.relate_bin,
+                    &config.graph_path(&root),
+                )
+            });
         let scan = vault.scan()?;
         let app = App {
             root,
             vault,
             config,
             relate,
+            _server: server,
             notes: RwLock::new(scan.notes),
             files: RwLock::new(scan.files),
         };

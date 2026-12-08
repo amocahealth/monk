@@ -256,6 +256,9 @@ pub struct GraphConfig {
     pub relate_bin: PathBuf,
     /// Store directory, relative to the vault root.
     pub path: PathBuf,
+    /// Long-running processes (the app, `monk watch`) keep the store open
+    /// in a `relate serve` that other Monk commands write through.
+    pub serve: bool,
 }
 
 impl Default for GraphConfig {
@@ -263,6 +266,7 @@ impl Default for GraphConfig {
         GraphConfig {
             relate_bin: PathBuf::from("relate"),
             path: PathBuf::from(".monk/graph"),
+            serve: true,
         }
     }
 }

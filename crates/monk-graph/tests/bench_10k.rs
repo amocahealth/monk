@@ -3,7 +3,8 @@
 //!
 //! Ignored by default; run it with
 //! `cargo test --release -p monk-graph --test bench_10k -- --ignored --nocapture`.
-//! Set `MONK_BENCH_NOTES` to change the vault size.
+//! Set `MONK_BENCH_NOTES` to change the vault size, and `MONK_BENCH_SERVE=1`
+//! to run every write through a long-lived `relate serve`, as the app does.
 
 use std::fs;
 use std::path::Path;
@@ -88,6 +89,10 @@ fn index_10k_notes() {
     time("generate", || generate(&root, n));
     let vault = Vault::open(&root).unwrap();
     let relate = Relate::new("relate", base.join("graph"));
+    let _server = std::env::var_os("MONK_BENCH_SERVE").map(|_| {
+        fs::create_dir_all(base.join("graph")).unwrap();
+        monk_graph::serve::Server::start(Path::new("relate"), &base.join("graph")).unwrap()
+    });
 
     let (_, scan) = time("scan only", || vault.scan().unwrap());
     let (o, full) = time("full index (empty store)", || {
@@ -111,6 +116,19 @@ fn index_10k_notes() {
         index_vault(&vault, &relate, 0).unwrap()
     });
     assert_eq!(o.report.updated, 1);
+
+    // What the app does on each save: one changed note, synced at once.
+    let edits = 20;
+    let (_, many) = time("20 single-note edits", || {
+        for i in 0..edits {
+            fs::write(&p, format!("{text}\nEdit {i} links [[Note {i}]].\n")).unwrap();
+            index_vault(&vault, &relate, 0).unwrap();
+        }
+    });
+    println!(
+        "  {:.0} ms per edit",
+        many.as_secs_f64() * 1000.0 / edits as f64
+    );
 
     println!(
         "targets: full < 5 s ({}), no-op < 1 s ({}); one edit {:.2} s; scan {:.2} s",
