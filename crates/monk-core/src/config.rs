@@ -36,6 +36,7 @@ pub enum ConfigError {
 pub struct Config {
     pub graph: GraphConfig,
     pub neo4j: Neo4jConfig,
+    pub memory: MemoryConfig,
     pub agent: AgentConfig,
     pub app: AppConfig,
     pub history: HistoryConfig,
@@ -146,6 +147,54 @@ impl Default for ZettelConfig {
             format: "YYYYMMDDHHmm".into(),
         }
     }
+}
+
+/// Long-term memory in Neo4j (`monk promote`, `monk recall`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MemoryConfig {
+    /// This vault's name in long-term memory; empty uses the vault
+    /// folder's name. Promoted notes are keyed `<vault>:<note id>`.
+    pub vault: String,
+    /// Let Monk talk to a Neo4j that is not on this machine.
+    pub allow_remote: bool,
+    /// Promote note bodies too. Off: titles, tags, properties and links only.
+    pub bodies: bool,
+    /// `monk recall` returns at most this many rows.
+    pub row_limit: usize,
+    /// Seconds a recall query may run.
+    pub timeout_secs: u64,
+    /// Named promotion scopes (`monk promote evergreen`).
+    pub scopes: std::collections::BTreeMap<String, ScopeConfig>,
+}
+
+impl Default for MemoryConfig {
+    fn default() -> Self {
+        MemoryConfig {
+            vault: String::new(),
+            allow_remote: false,
+            bodies: false,
+            row_limit: 1000,
+            timeout_secs: 30,
+            scopes: std::collections::BTreeMap::new(),
+        }
+    }
+}
+
+/// Which notes a promotion takes: those matching any of these.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ScopeConfig {
+    /// Tags (and the tags nested under them), without `#`.
+    pub tags: Vec<String>,
+    /// Folders, and everything below them.
+    pub folders: Vec<String>,
+    /// Note ids.
+    pub ids: Vec<String>,
+    /// Names of saved queries (`[queries]`) that return note ids as `id`.
+    pub queries: Vec<String>,
+    /// Promote bodies for this scope; unset follows `[memory] bodies`.
+    pub bodies: Option<bool>,
 }
 
 /// `monk publish`: a static site from `publish: true` notes.

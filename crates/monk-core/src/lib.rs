@@ -9,8 +9,8 @@ pub mod note;
 pub mod property;
 
 pub use config::{
-    AppConfig, CaptureMode, Config, ConfigError, GitConfig, PeriodicConfig, PublishConfig,
-    TasksConfig, VaultConfig, ZettelConfig, find_vault_root,
+    AppConfig, CaptureMode, Config, ConfigError, GitConfig, MemoryConfig, PeriodicConfig,
+    PublishConfig, ScopeConfig, TasksConfig, VaultConfig, ZettelConfig, find_vault_root,
 };
 pub use note::{Block, DayRef, Link, LinkKind, Note, NoteId, Task, TaskStatus};
 pub use property::{PropType, Property, TypeSource};

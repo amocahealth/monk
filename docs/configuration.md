@@ -13,8 +13,22 @@ relate_bin = "relate"        # name on PATH, or an absolute path
 path = ".monk/graph"         # Relate store directory
 
 [neo4j]
-enabled = false              # phase 2: long-term memory
+enabled = false              # long-term memory (docs/memory.md)
 env_file = ".monk/neo4j.env" # NEO4J_URI / NEO4J_USERNAME / NEO4J_PASSWORD / NEO4J_DATABASE
+
+[memory]                     # `monk promote` / `monk recall` (docs/memory.md)
+vault = ""                   # this vault's name in memory; empty: the folder's name
+allow_remote = false         # refuse a Neo4j that is not on this machine
+bodies = false               # promote note bodies (else titles, tags, properties, links)
+row_limit = 1000             # recall returns at most this many rows
+timeout_secs = 30            # a recall gives up after this long
+
+[memory.scopes.evergreen]    # `monk promote evergreen`; a note matching any of these
+tags = ["evergreen"]         # and the tags nested under them
+folders = ["People"]         # and everything below; "/" is every note
+ids = []                     # note ids
+queries = []                 # names in [queries] that return note ids as `id`
+# bodies = true              # overrides [memory] bodies for this scope
 
 [agent]                      # phase 3
 model = "claude-opus-5-5"
@@ -88,6 +102,11 @@ NEO4J_URI=bolt://127.0.0.1:7687
 NEO4J_USERNAME=neo4j
 NEO4J_PASSWORD=...
 NEO4J_DATABASE=neo4j
+# NEO4J_HTTP_URI=http://127.0.0.1:7474   # only when the Query API is not on 7474
 ```
+
+The process environment overrides the file, key by key. Monk talks to
+Neo4j's HTTP Query API: `bolt://host:7687` maps to `http://host:7474`,
+`bolt+s://` to `https://host:7473`; for other ports set `NEO4J_HTTP_URI`.
 
 Keep Neo4j on loopback. `docker-compose.yml` binds `127.0.0.1` only.

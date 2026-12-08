@@ -19,6 +19,7 @@ monk-view.workspace = true
 monk-app.workspace = true
 monk-git.workspace = true
 monk-publish.workspace = true
+monk-memory.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 clap.workspace = true

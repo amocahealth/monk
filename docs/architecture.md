@@ -20,7 +20,7 @@ flowchart TB
     subgraph Knowledge
         GRAPH["monk-graph<br/>Relate client, schema, sync, queries"]
         VIEW["monk-view<br/>mind map / graph rendering"]
-        LTM["monk-memory<br/>Neo4j promotion + recall (phase 2)"]
+        LTM["monk-memory<br/>Neo4j promotion + recall"]
     end
     subgraph Sharing
         GIT["monk-git<br/>commits, reviewed pulls"]
@@ -52,7 +52,7 @@ flowchart TB
 | `monk-git` | done | Built-in git: commits, history, pulls planned with `merge-tree` and written as `FileOp`s, push | Let git write the working tree; commit to a vault where git is not enabled |
 | `monk-publish` | done | Static site from `publish: true` notes; single-note HTML/PDF export | Load anything remote; show a note that is not published |
 | `monk-cli` | done | The `monk` binary | Hold logic that belongs in a library crate |
-| `monk-memory` | phase 2 | Promote to and recall from Neo4j | Delete anything in Neo4j by itself |
+| `monk-memory` | done | Promote to and recall from Neo4j (HTTP Query API; `relate push` from a staging store) | Delete a note in Neo4j; write in a recall |
 | `monk-agent` | phase 3 | Claude Messages API loop, tool registry, approvals | Write without an approved proposal |
 | `monk-app` | phase 4 | The app's core, no GUI: vault state, hash-checked saves, `.base` views, capture, watching, graph sync | Write except through `monk-vault`'s checked paths |
 | `monk-editor` | phase 4 | The editor model, no GUI: blocks, moves, turn into, live-preview rendering, slash menu, fuzzy matching | Do I/O |

@@ -1,6 +1,6 @@
 ---
 title: "Phase 9: Long-term memory in Neo4j (PLAN.md phase 2)"
-status: todo
+status: completed
 priority: P2
 effort: "4d"
 dependencies: [3, 6]
@@ -67,12 +67,41 @@ and the docs cookbook.
 
 ## Todo
 
-- [ ] Scout relate push and the compose setup
-- [ ] monk-memory crate: env, health, errors
-- [ ] Config `[memory]` scopes
-- [ ] monk promote (dry run, confirm, push, provenance)
-- [ ] Archive instead of delete
-- [ ] monk recall (read-only)
-- [ ] Cross-vault Entity.key merge
-- [ ] Docs: memory.md, cli.md, configuration.md, data-model.md, README
-- [ ] Tick PLAN.md phase 2
+- [x] Scout relate push and the compose setup
+- [x] monk-memory crate: env, health, errors
+- [x] Config `[memory]` scopes
+- [x] monk promote (dry run, confirm, push, provenance)
+- [x] Archive instead of delete
+- [x] monk recall (read-only)
+- [x] Cross-vault Entity.key merge
+- [x] Docs: memory.md, cli.md, configuration.md, data-model.md, README
+- [x] Tick PLAN.md phase 2
+
+## Outcome
+
+Built 2026-12-08. Deviations from the steps above, and why:
+
+- **No Bolt client.** Health and recall use Neo4j's HTTP Query API v2
+  (`reqwest`, already the transport `relate push` uses). One fewer
+  dependency, and read mode is enforced by the server
+  (`Neo.ClientError.Statement.AccessMode`).
+- **Staging store, not the harness graph.** The selection is written in
+  long-term shape (`Note.key = <vault>:<id>`) to a scratch Relate store under
+  `.monk/`, then pushed. Harness keys are per-vault and would collide.
+  No harness `schema.rs` change was needed; the constraints live in
+  `monk-memory/src/promote.rs` and `docs/data-model.md`.
+- **`--apply`, not `--yes`.** The repo's convention for writes is a dry run
+  by default; the dry run includes `relate push --dry-run`'s plan.
+- **Neo4j 2026.x required.** `relate push` (1.5.0) writes with
+  `application/vnd.neo4j.query.v1.2`; 5.26 and 2025.11 answer 415.
+  `docker-compose.yml` is pinned to `neo4j:2026.10-community`.
+- **Stale links.** `relate push` never deletes, so every relationship
+  carries the run's `promoted_at` and a promotion deletes the pushed notes'
+  older ones. Notes themselves are only ever archived.
+
+Evidence: `cargo test` with `MONK_TEST_NEO4J_ENV` set ran
+`two_vaults_meet_in_long_term_memory` against `neo4j:2026-community`
+(2026.10.2); by hand, two copies of `examples/vault` (`e2e-work`,
+`e2e-home`) promoted, `People/Frank Herbert` from both met on
+`person:frank herbert`, a trashed note got `archived_at`, `CREATE` in
+`monk recall` was refused, and a non-loopback `NEO4J_HTTP_URI` was refused.

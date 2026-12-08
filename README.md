@@ -9,8 +9,8 @@ tidy your notes. Any change it wants to make to a file waits for your approval.
 
 > **Status: early (v0.1).** The vault indexer, the Relate harness graph, the
 > `monk` CLI and a first desktop app ([docs/app.md](docs/app.md)) work today.
-> More of Obsidian and AnyType's features (typed notes, more database views,
-> canvas), Neo4j long-term memory and the agent are planned. See
+> Neo4j long-term memory works ([docs/memory.md](docs/memory.md)); the agent
+> and more of the app are planned. See
 > [PLAN.md](PLAN.md) and [docs/parity.md](docs/parity.md).
 
 ---
@@ -91,7 +91,7 @@ monk --vault /tmp/monk-demo index && monk --vault /tmp/monk-demo links Monk
 
 ```bash
 cp .env.example .env              # set NEO4J_PASSWORD
-docker compose up -d              # Neo4j 5.26 LTS on 127.0.0.1:7687
+docker compose up -d              # Neo4j 2026.10 on 127.0.0.1:7687
 cp .env ~/notes/.monk/neo4j.env   # Monk and `relate push` read this
 # then set `neo4j.enabled = true` in ~/notes/.monk/config.toml
 monk doctor
@@ -117,6 +117,9 @@ monk doctor
 | `monk export --bundle DIR \| --json FILE` | All notes (or `--folder`/`--tag`) as a Markdown bundle with attachments, link-checked, or as JSON |
 | `monk import notion\|logseq\|anytype <PATH> [--apply]` | Import another app's export: links, properties, types, journals and attachments follow |
 | `monk canvas <FILE> [-f html]` | What a `.canvas` shows, or the canvas as an offline page |
+| `monk promote [SCOPE] [--tag/--folder/--id/--query] [--apply]` | Copy curated notes into long-term memory (Neo4j), with provenance |
+| `monk recall <CYPHER> [-p K=V]` | Read-only query across every vault's long-term memory |
+| `monk memory status` | What each vault has promoted |
 | `monk links <NOTE>` | Outgoing links (including to missing notes) and backlinks |
 | `monk attachments [--orphans]` | Files that are not notes, and which notes use them |
 | `monk mentions <NOTE> [--link [N,...]] [--apply]` | Where other notes name a note without linking it; turn them into links |

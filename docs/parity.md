@@ -116,7 +116,7 @@ Status: **done**, or the phase it is planned for.
 | Quick switcher, command palette, custom hotkeys | ✓ | ✓ | Quick switcher in the app; palette and hotkeys next | done / 4 |
 | Tabs, split panes, stacked tabs, workspaces | ✓ | partly | App; layouts saved in `.monk/workspace.json` | 4 |
 | Bookmarks / favourites, pinned items, widgets | ✓ | ✓ | `.monk/bookmarks.toml`, sidebar widgets | 4 |
-| Multiple vaults / spaces | ✓ | ✓ | Vault switcher; Neo4j links across vaults | 2 / 4 |
+| Multiple vaults / spaces | ✓ | ✓ | Vault switcher; Neo4j links across vaults (`monk promote`, `monk recall`) | done / 4 |
 | Trash with restore | ✓ (`.trash/`) | ✓ (bin) | `monk rm` moves to `.trash/`; `monk trash list/restore` | done |
 
 ### Capture and periodic notes
@@ -192,7 +192,7 @@ Status: **done**, or the phase it is planned for.
 |---|---|
 | A Claude agent that reads freely and writes only through approved patches | 3 |
 | Cypher over your vault (`monk query`) | done |
-| Long-term memory across vaults and years (Neo4j) | 2 |
+| Long-term memory across vaults and years (Neo4j) | done |
 | Working memory attached to notes, surviving renames | done (identity) / 3 |
 
 ## Native versions of popular Obsidian plugins

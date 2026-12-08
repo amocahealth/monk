@@ -144,17 +144,33 @@ Every label that may be promoted to Neo4j **must** have a uniqueness constraint:
 
 `monk index` never touches these labels.
 
-## Neo4j long-term memory (phase 2, draft)
+## Neo4j long-term memory
 
-Same labels as the harness graph, plus provenance on every node:
+Written by `monk promote` ([memory.md](memory.md)). Its own schema, not the
+harness graph's: keys name the vault. Code: `crates/monk-memory/src/promote.rs`.
 
-| Property | Meaning |
+| Label | Key | Properties |
+|---|---|---|
+| `Note` | `key` = `<vault>:<note id>` | `vault`, `source_id` (the note id), `path`, `title`, `type`, `tags`, `aliases`, `properties` (JSON string), `updated_at`, `promoted_at`, `body` (only when bodies are promoted), `archived_at` (once the note left its vault) |
+| `Entity` | `key` = `<type>:<title>` lower-cased, or the note's `entity_key` | `kind` (the type), `name` |
+| `Tag` | `name` | |
+
+| Relationship | Meaning |
 |---|---|
-| `vault` | Name of the vault it came from |
-| `source_id` | `Note.id` (or entity key) in that vault |
-| `promoted_at` | First promotion time |
-| `updated_at` | Last promotion time (used with `relate push --updated-at`) |
-| `archived` | `true` once the source is gone; never deleted automatically |
+| `(:Note)-[:ABOUT]->(:Entity)` | A typed note is about its entity |
+| `(:Note)-[:MENTIONS]->(:Entity)` | The note links to a typed note |
+| `(:Note)-[:LINKS_TO]->(:Note)` | A link between two promoted notes |
+| `(:Note)-[:TAGGED]->(:Tag)` | |
 
-Merge keys in Neo4j are composite: `(vault, source_id)` for notes, `key` for
-entities, so that entities shared between vaults merge into one node.
+Every relationship carries `promoted_at`, the run that wrote it; a
+promotion removes the pushed notes' relationships from earlier runs.
+Times are ISO-8601 UTC strings (`2026-12-08T06:20:44Z`).
+
+| Constraint | Kind | On |
+|---|---|---|
+| `monk_note_key` | uniqueness | `Note.key` |
+| `monk_entity_key` | uniqueness | `Entity.key` |
+| `monk_tag_name` | uniqueness | `Tag.name` |
+
+They are `relate push`'s merge keys. An entity key does not name a vault,
+so entities shared between vaults merge into one node; a note key does.

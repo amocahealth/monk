@@ -124,17 +124,21 @@ they never change an existing file.*
 
 Goal: curated knowledge survives across vaults and years.
 
-- [ ] `monk-memory` crate: Neo4j env loading, health check, promotion, recall
-- [ ] Provenance on promoted nodes: `vault`, `source_id`, `promoted_at`, `updated_at`
-- [ ] `monk promote <scope>`: `relate push --dry-run` report → confirm → push (`--merge-key`, `--updated-at`)
-- [ ] Promotion scopes: tag (`#evergreen`), folder, explicit ids, saved queries in config
-- [ ] Archive instead of delete: mark long-term nodes whose source note is gone
-- [ ] `monk recall <cypher>`: read-only queries against Neo4j
-- [ ] Cross-vault entity merge on `Entity.key`
-- [ ] Docs: promotion cookbook, Neo4j Browser and Bloom tips
+- [x] `monk-memory` crate: Neo4j env loading, health check, promotion, recall
+- [x] Provenance on promoted nodes: `vault`, `source_id`, `promoted_at`, `updated_at`
+- [x] `monk promote <scope>`: `relate push --dry-run` report, then `--apply` pushes (merge keys from constraints, `--updated-at`)
+- [x] Promotion scopes: tag (`#evergreen`), folder, explicit ids, saved queries in config
+- [x] Archive instead of delete: mark long-term nodes whose source note is gone
+- [x] `monk recall <cypher>`: read-only queries against Neo4j
+- [x] Cross-vault entity merge on `Entity.key`
+- [x] Docs: promotion cookbook, Neo4j Browser and Bloom tips
 
 **Exit criteria:** two vaults promote into one Neo4j, and a query finds
 connections that span them, each traceable to its source notes.
+
+Met 2026-12-08: `crates/monk-memory/tests/memory.rs` (two vaults, one
+entity, archive and restore) against `neo4j:2026.10-community`, and the same
+by hand with two copies of `examples/vault` through `monk promote`/`recall`.
 
 ## Phase 3: The agent
 

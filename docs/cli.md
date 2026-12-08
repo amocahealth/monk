@@ -704,10 +704,32 @@ monk query "MATCH (m:Missing)<-[:LINKS_TO]-(n) RETURN m.name AS wanted, count(n)
 monk query "MATCH (n:Note) WHERE NOT EXISTS { (n)--() } RETURN n.id AS orphan"
 ```
 
+## `monk promote [SCOPE] [--tag T] [--folder F] [--id ID] [--query NAME] [--with-body] [--apply]`
+
+Copies notes into long-term memory (Neo4j), keyed `<vault>:<note id>`, with
+their tags, typed-note entities and links ([memory.md](memory.md)). `SCOPE`
+names a `[memory.scopes]` entry; the flags add to it, and a note matching
+any of them goes (`--folder /` is every note). Without `--apply` it lists
+the notes and prints `relate push`'s plan; with it, it pushes, removes links
+the notes no longer have, and marks promoted notes that left the vault
+`archived_at`. Bodies go only with `--with-body` or `bodies = true`. Needs
+`[neo4j] enabled` and Neo4j 2026.x.
+
+## `monk recall <CYPHER> [-p NAME=VALUE]... [-l N]`
+
+Runs a query against long-term memory in a read session (Neo4j refuses
+writes) and prints rows as JSON lines, at most `-l` rows (default
+`[memory] row_limit`). `-p` values are read as JSON when they parse.
+
+## `monk memory status`
+
+Where Neo4j is, this vault's name in memory, and per vault how many notes
+are promoted, how many archived, and when it last promoted.
+
 ## `monk doctor`
 
-Checks the vault, the `relate` binary and its version, Neo4j reachability (if
-enabled), and whether Claude credentials are set. Exits non-zero if any check
+Checks the vault, the `relate` binary and its version, that Neo4j answers
+with the configured credentials (if enabled), and whether Claude credentials are set. Exits non-zero if any check
 fails.
 
 ## Exit codes
@@ -718,5 +740,4 @@ Relate's code: `validation_error`, `conflict` (another process is writing;
 
 ## Planned
 
-`monk ask`, `monk chat`, `monk mcp` (phase 3); `monk promote`, `monk recall`
-(phase 2). See [PLAN.md](../PLAN.md).
+`monk ask`, `monk chat`, `monk mcp` (phase 3). See [PLAN.md](../PLAN.md).

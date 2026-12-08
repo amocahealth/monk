@@ -6,7 +6,9 @@
 # Bolt and the browser bind to 127.0.0.1 only: never expose them beyond loopback.
 services:
   neo4j:
-    image: neo4j:5.26-community # LTS line; bump deliberately, not with :latest
+    # 2026.x: `relate push` writes with the Query API's v1.2 media type,
+    # which 5.26 and 2025.x reject (HTTP 415). Pin; bump deliberately.
+    image: neo4j:2026.10-community
     container_name: monk-neo4j
     restart: unless-stopped
     ports:

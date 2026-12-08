@@ -9,8 +9,8 @@ relate --version                         # tests were written against v1.5.0
 relate telemetry off                     # optional
 ```
 
-Neo4j is needed only for phase 2 work: `docker compose up -d` (see the
-[README](../README.md)).
+Neo4j is needed only for long-term memory work: `docker compose up -d` (see
+[memory.md](memory.md); it must be 2026.x).
 
 ## The loop
 
@@ -25,6 +25,12 @@ All three must pass before a commit. CI will run the same commands.
 Tests in `crates/monk-graph/tests/` drive a real `relate` binary in a temp
 directory. Without `relate` on `PATH` they print `skipping:` and pass. CI must
 install `relate` so they actually run.
+
+`crates/monk-memory/tests/memory.rs` also promotes into a real Neo4j when
+`MONK_TEST_NEO4J_ENV` names a dotenv file (`NEO4J_URI`, `NEO4J_PASSWORD`,
+optionally `NEO4J_HTTP_URI`) for a **scratch** server; otherwise it prints
+`skipping:`. It deletes the nodes it writes, but never point it at a
+database you care about.
 
 The desktop app (`cargo build -p monk-desktop`, see [app.md](app.md)) needs
 the WebKitGTK and GTK development packages on Linux

@@ -3,10 +3,10 @@
 mod compose;
 mod days;
 mod exchange;
+mod memory;
 mod share;
 mod types;
 
-use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use std::{env, fs};
@@ -408,6 +408,51 @@ enum Cmd {
         #[arg(long)]
         apply: bool,
     },
+    /// Copy curated notes into long-term memory (Neo4j), keyed by vault
+    /// and note id. Shows what would go; pushes only with --apply.
+    Promote {
+        /// A scope from [memory.scopes] in .monk/config.toml.
+        scope: Option<String>,
+        /// Notes with this tag or one nested under it (repeatable).
+        #[arg(long = "tag")]
+        tags: Vec<String>,
+        /// Notes in this folder or below it; `/` takes every note.
+        #[arg(long = "folder")]
+        folders: Vec<String>,
+        /// This note (repeatable).
+        #[arg(long = "id")]
+        ids: Vec<String>,
+        /// Notes a saved query (`[queries]`) returns in an `id` column.
+        #[arg(long = "query")]
+        queries: Vec<String>,
+        /// Promote note bodies too.
+        #[arg(long)]
+        with_body: bool,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Run a read-only Cypher query against long-term memory, print JSON
+    /// rows. Neo4j refuses writes in it.
+    Recall {
+        cypher: String,
+        /// A parameter, `name=value`; the value is read as JSON if it can be.
+        #[arg(short, long = "param")]
+        params: Vec<String>,
+        /// Rows at most (default: [memory] row_limit).
+        #[arg(short, long)]
+        limit: Option<usize>,
+    },
+    /// Long-term memory.
+    Memory {
+        #[command(subcommand)]
+        action: MemoryCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum MemoryCmd {
+    /// Whether Neo4j answers, and what each vault has promoted.
+    Status,
 }
 
 #[derive(Subcommand)]
@@ -803,6 +848,35 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             into,
             apply,
         } => exchange::import(root, relate, from, &path, into.as_deref(), apply)?,
+        Cmd::Promote {
+            scope,
+            tags,
+            folders,
+            ids,
+            queries,
+            with_body,
+            apply,
+        } => memory::promote_cmd(
+            root,
+            relate,
+            memory::ScopeArgs {
+                scope,
+                tags,
+                folders,
+                ids,
+                queries,
+                with_body,
+            },
+            apply,
+        )?,
+        Cmd::Recall {
+            cypher,
+            params,
+            limit,
+        } => memory::recall_cmd(root, &cypher, &params, limit)?,
+        Cmd::Memory {
+            action: MemoryCmd::Status,
+        } => memory::status_cmd(root)?,
         Cmd::Init { .. } | Cmd::Doctor => unreachable!("handled in main"),
     }
     Ok(())
@@ -1697,25 +1771,8 @@ fn doctor(flag: Option<PathBuf>) -> Result<()> {
 
     match &root {
         Some(root) if cfg.neo4j.enabled => {
-            let env_file = cfg.neo4j_env_path(root);
-            match neo4j_uri(&env_file) {
-                Ok(uri) => {
-                    let reachable = bolt_reachable(&uri);
-                    check(
-                        reachable,
-                        "neo4j",
-                        format!(
-                            "{uri} {}",
-                            if reachable {
-                                "reachable"
-                            } else {
-                                "unreachable"
-                            }
-                        ),
-                    );
-                }
-                Err(e) => check(false, "neo4j", e.to_string()),
-            }
+            let (ok, detail) = memory::doctor_line(root, &cfg);
+            check(ok, "neo4j", detail);
         }
         _ => println!("[skip] neo4j: disabled (set neo4j.enabled = true in .monk/config.toml)"),
     }
@@ -1735,35 +1792,4 @@ fn doctor(flag: Option<PathBuf>) -> Result<()> {
         bail!("{problems} problem(s) found");
     }
     Ok(())
-}
-
-fn neo4j_uri(env_file: &Path) -> Result<String> {
-    let text = fs::read_to_string(env_file)
-        .with_context(|| format!("cannot read {} (copy .env.example)", env_file.display()))?;
-    text.lines()
-        .find_map(|l| l.trim().strip_prefix("NEO4J_URI="))
-        .map(|v| v.trim().trim_matches('"').to_owned())
-        .with_context(|| format!("NEO4J_URI missing in {}", env_file.display()))
-}
-
-/// A TCP connect to the Bolt port; enough to tell "not running" apart from
-/// "running". Authentication is checked by the tools that use it.
-fn bolt_reachable(uri: &str) -> bool {
-    let host_port = uri
-        .split("://")
-        .nth(1)
-        .unwrap_or(uri)
-        .split('/')
-        .next()
-        .unwrap_or_default();
-    let host_port = if host_port.contains(':') {
-        host_port.to_owned()
-    } else {
-        format!("{host_port}:7687")
-    };
-    host_port
-        .to_socket_addrs()
-        .ok()
-        .and_then(|mut addrs| addrs.next())
-        .is_some_and(|addr| TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_ok())
 }

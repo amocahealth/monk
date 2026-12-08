@@ -56,40 +56,40 @@ Long-term memory is where knowledge goes once it has proven worth keeping:
 - connections across vaults (work and personal), which no single vault can
   hold.
 
-### Promotion (phase 2)
+### Promotion
 
-Promotion copies a scoped subgraph from Relate into Neo4j with
-`relate push`. Every promoted label has a uniqueness constraint in the harness
-schema, and that constraint is the merge key:
+`monk promote` copies the notes a scope selects into Neo4j
+([memory.md](memory.md)). It builds them in Neo4j's shape in a scratch Relate
+store, then merges that into Neo4j with `relate push`, on uniqueness
+constraints:
 
 ```bash
-relate push --to <vault>/.monk/neo4j.env --database <vault>/.monk/graph \
-  --query "MATCH (n:Note)-[r:LINKS_TO]->(m:Note) WHERE 'evergreen' IN n.tags RETURN n, r, m" \
-  --dry-run
+monk promote --tag evergreen            # the notes, and relate push's plan
+monk promote --tag evergreen --apply
 ```
 
 Rules:
 
-1. **Opt-in and scoped.** Nothing is promoted by default. A promotion is a
-   query: by tag (`#evergreen`), by folder, by entity type, or one note the agent
-   suggests and you approve.
+1. **Opt-in and scoped.** Nothing is promoted by default. A scope is tags,
+   folders, ids or saved queries, named in `[memory.scopes]` or given as flags.
 2. **Idempotent.** Pushing the same thing twice produces the same remote state.
-3. **Never deletes.** `relate push` never deletes on the remote. When a note is
-   deleted from the vault, its long-term node is marked `archived: true` instead
-   (phase 2 adds this).
-4. **Provenance on every node.** Each node carries `vault`, `source_id` and
-   `promoted_at`, so you can trace any long-term fact back to its note.
-5. **Bodies stay local.** By default only titles, tags, summaries and
+3. **Never deletes a note.** When a promoted note leaves the vault, its
+   long-term node gets `archived_at` instead.
+4. **Provenance on every note.** Each carries `vault`, `source_id`,
+   `updated_at` and `promoted_at`, so you can trace any long-term fact back
+   to its note.
+5. **Bodies stay local.** By default only titles, tags, properties and
    relationships are promoted. Full note bodies stay in the vault.
 
 ### Recall
 
-The agent queries Neo4j read-only for context the current vault doesn't have,
-such as "what did I conclude about X last year?". Results are cited with their
-provenance.
+`monk recall` (and, in phase 3, the agent) queries Neo4j in a read session
+for context the current vault doesn't have, such as "what did I conclude
+about X last year?". Results carry their provenance.
 
 ### Running Neo4j locally
 
-`docker compose up -d` starts Neo4j 5.26 LTS bound to `127.0.0.1` only. The
+`docker compose up -d` starts Neo4j 2026.10 bound to `127.0.0.1` only
+(2026.x is needed for `relate push`, see [memory.md](memory.md)). The
 credentials live in `.env` and `<vault>/.monk/neo4j.env`, and both are
 git-ignored. See [configuration.md](configuration.md).
