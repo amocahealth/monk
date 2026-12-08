@@ -48,6 +48,13 @@ Goal: any Obsidian-style vault becomes a queryable graph in one command.
 **Exit criteria:** index a real 1k+-note Obsidian vault without errors, and
 `monk links`/`search` answers match what Obsidian shows.
 
+*Checked 2026-12-08 on the public Obsidian Help vault (6,566 notes in 30
+languages): indexed without errors in 3.4 s (no-op re-index 0.9 s). Fixing
+partial-path links, table-escaped `\|` and `mailto:` links took missing links
+from 1,398 to 574; every remaining one is a note that does not exist. The one
+known difference is the tie-break between notes that share a file name (open
+item above).*
+
 ## Phase 1.5: Knowledge model (Obsidian and AnyType parity, headless)
 
 Goal: everything that structures knowledge in Obsidian and AnyType works from

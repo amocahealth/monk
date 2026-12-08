@@ -1,6 +1,6 @@
 ---
 title: "Phase 1: Foundation completion (PLAN.md phase 1)"
-status: todo
+status: completed
 priority: P1
 effort: "4d"
 dependencies: []
@@ -46,9 +46,10 @@ All five open phase 1 items, plus the exit criteria.
 1. **Map filters.** `--tag T` (repeatable) and `--folder F` limit the seed set and the nodes. `--query NAME` runs a saved read-only Cypher returning note ids (`Relate::read_only()`, values only through `params!`). Works with `--format html|mermaid|json`.
 2. **Similarity rename.**
    - Delete + create pairs in one sync with no exact-hash match are scored by
-     the similarity of their bodies (shingled Jaccard or line-diff ratio, using
-     the diff crate added in phase 2 if it is already there).
-   - A pair at or above `[index] rename_similarity` (default 0.8) is a rename.
+     the similarity of their bodies. *As built: word 3-grams shared out of the
+     larger body, git's 50% threshold, a constant `RENAME_SIMILARITY`; Jaccard
+     at 0.8 missed one-sentence edits to short notes.*
+   - A pair at or above the threshold is a rename.
      The best pair wins, ties are refused, and file stems must match or the
      folder must be the same.
    - The note keeps its node and `former_ids`. `index` reports
@@ -92,10 +93,24 @@ All five open phase 1 items, plus the exit criteria.
 
 ## Todo
 
-- [ ] Map filters --tag / --folder / --query
-- [ ] Similarity rename detection
-- [ ] Markdown links with spaces: parse + fix-links
-- [ ] Incremental edge rebuild + --full + property test
-- [ ] 10k benchmark, targets met, numbers in docs
-- [ ] Phase 1 exit criteria on a 1k+ vault
-- [ ] Docs + PLAN.md ticks
+- [x] Map filters --tag / --folder / --query
+- [x] Similarity rename detection
+- [x] Markdown links with spaces: parse + fix-links
+- [x] Incremental edge rebuild + --full + property test
+- [x] 10k benchmark, targets met, numbers in docs
+- [x] Phase 1 exit criteria on a 1k+ vault
+- [x] Docs + PLAN.md ticks
+
+## Outcome (2026-12-08)
+
+| Commit | What |
+|---|---|
+| `278b96f` | Map filters |
+| `3c6a0ef` | Edited-and-moved renames |
+| `c59b11b` | Markdown links with spaces |
+| `607902a` | Incremental edge rebuild, `--full`, 10k benchmark (full 3.75 s, no-op 0.49 s) |
+| `2904996` | Partial-path links, `\|` in tables, URI schemes, found by the exit check |
+
+Exit check: the Obsidian Help vault (6,566 notes) indexed without errors.
+Follow-up added to PLAN.md: the tie-break between notes that share a file
+name is not verified against Obsidian.
