@@ -15,6 +15,7 @@ pub mod embed;
 pub mod graph;
 pub mod layout;
 pub mod panes;
+pub mod pdf;
 pub mod props;
 pub mod recent;
 pub mod settings;

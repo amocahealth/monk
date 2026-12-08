@@ -1,6 +1,6 @@
 ---
 title: "Phase 14: App navigation and views (PLAN.md phase 4, navigation + views)"
-status: todo
+status: completed
 priority: P2
 effort: "8d"
 dependencies: [4, 8, 12, 13]
@@ -73,12 +73,45 @@ It shows every view:
 
 ## Todo
 
-- [ ] Command palette + hotkeys
-- [ ] Tabs / splits / stacked / workspaces
-- [ ] Six panes
-- [ ] Sidebar widgets
-- [ ] Base views: cards, list, board, calendar + cell edits
-- [ ] Cypher graph view
-- [ ] Canvas editor
-- [ ] PDF viewer + highlight sidecar
-- [ ] Docs + PLAN.md ticks
+- [x] Command palette + hotkeys
+- [x] Tabs / splits / stacked / workspaces
+- [x] Six panes
+- [x] Sidebar widgets
+- [x] Base views: cards, list, board, calendar + cell edits
+- [x] Cypher graph view
+- [x] Canvas editor
+- [x] PDF viewer + highlight sidecar
+- [x] Docs + PLAN.md ticks
+
+## Outcome
+
+Built 2026-12-08:
+- Commands and hotkeys: `monk-app/src/commands.rs` (registry, `[app.hotkeys]`, conflicts) and the palette.
+- Panes and widgets: `monk-app/src/panes.rs` (outgoing, mentions, history with restore, bookmarks, recent files, `Workspace`).
+- Tabs, splits, stacked tabs and named workspaces: `monk-app/src/layout.rs`, `ui/layout.rs`. The layout is saved in `.monk/workspace.json` and restored at start.
+- Base views: `monk-app/src/views.rs` (cell edits, board moves, month grid) and `ui/views.rs`.
+- Graph view: `monk-app/src/graph.rs` (read-only, time-limited queries; saved `[queries]` by name), `monk-view/src/layout.rs` (deterministic force layout), and `ui/graph.rs` (SVG).
+- Canvas editor: `monk-app/src/canvas.rs` (edit operations, hash-checked save) and `ui/canvas.rs`.
+- PDF viewer and sidecar highlights: `monk-app/src/pdf.rs`, `ui/pdf.rs`.
+
+Deviations, and why:
+
+- **No `layout.rs`/`bookmarks.rs`/`recent.rs` split as listed.** Bookmarks,
+  recent files and the workspace file share `panes.rs`; only the layout model
+  got its own module.
+- **Splits are one level** (all panes side by side, or all stacked). That
+  covers "split right" and "split down" without a tree of splits.
+- **The graph is laid out in Rust, not by `map.html`'s script.** The app's
+  only JavaScript is `bridge.rs`, so `monk-view` computes positions and the
+  app draws plain SVG.
+- **Inactive panes and stacked columns are read-only previews.** The editor
+  state (edit region, completion, Vim, save status) is for one note; a
+  click brings a preview forward into the editor.
+- **PDF highlights are typed in.** The webview's PDF viewer reports no
+  selection. The sidecar is `x.highlights.md` for `x.pdf`.
+- **Opening a vault now waits up to 0.5 s for its lock.** A process another
+  thread was starting can hold a copy of the lock for a moment.
+- **Not checked by eye:** board drag and drop, canvas dragging and zoom, and
+  the PDF `<object>` in WebKitGTK. Each view renders in `dioxus-ssr` tests,
+  the edits are unit-tested in `monk-app`, and the app starts headless
+  (Xvfb) with a split layout, the graph tab and a canvas open.

@@ -201,6 +201,15 @@ fn Preview(path: String) -> Element {
                 }
             }
         }
+        "pdf" => {
+            let n = s.app.highlights(&path).len();
+            rsx! {
+                div { class: "empty preview",
+                    h1 { class: "note-title", "{title(&path)}" }
+                    "PDF, {n} highlights. Click to read it."
+                }
+            }
+        }
         "canvas" => match s.app.canvas(&path) {
             Ok(doc) => rsx! {
                 div { class: "empty preview",

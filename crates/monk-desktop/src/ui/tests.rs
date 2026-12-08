@@ -657,3 +657,31 @@ fn a_canvas_opens_as_an_editable_board() {
     assert!(html.contains("left: -420px; top: -200px; width: 300px; height: 120px;"));
     assert!(!html.contains("<script"));
 }
+
+#[test]
+fn a_pdf_shows_beside_its_highlights() {
+    let vault = example_vault();
+    fs::write(vault.path().join("paper.pdf"), b"%PDF-1.4\n").unwrap();
+    {
+        let app = monk_app::App::open(vault.path()).unwrap();
+        app.add_highlight(
+            "paper.pdf",
+            &monk_app::pdf::Highlight {
+                page: 4,
+                quote: "Graphs are <b>databases</b>.".into(),
+                note: "Yes.".into(),
+            },
+        )
+        .unwrap();
+    }
+    let html = render(vault.path(), Some("paper.pdf"), false);
+    assert!(html.contains("<object class=\"pdf-object\""));
+    assert!(html.contains("#page=1\""), "the first page first");
+    assert!(html.contains(">Page 4<"), "the highlight's page button");
+    assert!(
+        html.contains("Graphs are &#60;b&#62;databases&#60;/b&#62;."),
+        "text, never HTML"
+    );
+    assert!(html.contains("Open the highlights note"));
+    assert!(html.contains("aria-label=\"Passage\""));
+}

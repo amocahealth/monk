@@ -9,6 +9,7 @@ pub mod markdown;
 pub mod palette;
 pub mod panels;
 pub mod panes;
+pub mod pdf;
 pub mod settings;
 pub mod vaults;
 pub mod views;
@@ -136,11 +137,12 @@ pub(crate) fn ShownView() -> Element {
         Kind::File => rsx! { panels::FileView {} },
         Kind::Graph => rsx! { graph::GraphView {} },
         Kind::Canvas => rsx! { canvas::CanvasView {} },
+        Kind::Pdf(path) => rsx! { pdf::PdfView { path } },
         Kind::Empty => rsx! { EmptyState {} },
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 enum Kind {
     Empty,
     Note,
@@ -148,6 +150,7 @@ enum Kind {
     File,
     Graph,
     Canvas,
+    Pdf(String),
 }
 
 fn ui_view_kind() -> Kind {
@@ -159,6 +162,7 @@ fn ui_view_kind() -> Kind {
         View::Image { .. } | View::Other { .. } => Kind::File,
         View::Graph => Kind::Graph,
         View::Canvas(_) => Kind::Canvas,
+        View::Pdf { path } => Kind::Pdf(path.clone()),
     }
 }
 

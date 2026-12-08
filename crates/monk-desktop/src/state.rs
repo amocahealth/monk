@@ -41,6 +41,10 @@ pub enum View {
     Graph,
     /// A `.canvas` board, as last read or saved.
     Canvas(monk_app::canvas::CanvasDoc),
+    /// A PDF, with its highlights.
+    Pdf {
+        path: String,
+    },
 }
 
 impl View {
@@ -56,7 +60,10 @@ impl View {
         match self {
             View::Empty | View::Graph => None,
             View::Note(n) => Some(&n.path),
-            View::Base { path, .. } | View::Image { path, .. } | View::Other { path } => Some(path),
+            View::Base { path, .. }
+            | View::Image { path, .. }
+            | View::Other { path }
+            | View::Pdf { path } => Some(path),
             View::Canvas(doc) => Some(&doc.path),
         }
     }

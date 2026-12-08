@@ -210,7 +210,7 @@ Views:
 - [x] Base views: cards/gallery, list, kanban, calendar; cell edits write frontmatter (board drags change only the group property)
 - [x] Graph view driven by Cypher (filters are queries, not just a picture); reuse `monk-view`'s mind-map and graph layouts, fed live instead of from a file (positions computed in `monk_view::layout`)
 - [x] Canvas editor (JSON Canvas)
-- [ ] PDF viewer with highlights saved to a sidecar note
+- [x] PDF viewer with highlights saved to a sidecar note (typed in: the webview reports no selection)
 
 Capture and agent:
 - [x] Quick capture box in the app and `monk capture` (inbox note or daily note)

@@ -743,3 +743,44 @@ fn canvas_edits_save_hash_checked() {
     fs::write(dir.path().join("Bad.canvas"), "not json").unwrap();
     assert!(app.canvas("Bad.canvas").is_err());
 }
+
+#[test]
+fn pdf_highlights_go_to_a_sidecar_note() {
+    use monk_app::pdf::Highlight;
+    let (dir, app) = vault();
+    fs::create_dir_all(dir.path().join("Papers")).unwrap();
+    fs::write(dir.path().join("Papers/x.pdf"), b"%PDF-1.4\n").unwrap();
+    app.refresh().unwrap();
+    assert!(app.highlights("Papers/x.pdf").is_empty());
+    let h = |page, quote: &str| Highlight {
+        page,
+        quote: quote.into(),
+        note: "why it matters".into(),
+    };
+    let path = app
+        .add_highlight("Papers/x.pdf", &h(2, "A passage."))
+        .unwrap();
+    assert_eq!(path, "Papers/x.highlights.md");
+    app.add_highlight("Papers/x.pdf", &h(5, "Another."))
+        .unwrap();
+    assert_eq!(
+        app.highlights("Papers/x.pdf"),
+        [h(2, "A passage."), h(5, "Another.")]
+    );
+    // A plain note: typed, linked to its PDF, in the note list.
+    let text = fs::read_to_string(dir.path().join(&path)).unwrap();
+    assert!(text.starts_with("---\ntype: Highlights\nsource: \"[[Papers/x.pdf]]\"\n---\n"));
+    assert!(app.note_index().iter().any(|n| n.path == path));
+    assert!(app.add_highlight("Papers/x.pdf", &h(0, "x")).is_err());
+    assert!(
+        app.add_highlight(
+            "Papers/x.pdf",
+            &Highlight {
+                page: 1,
+                quote: " ".into(),
+                note: String::new()
+            }
+        )
+        .is_err()
+    );
+}

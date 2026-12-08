@@ -121,6 +121,9 @@ fn show(s: &Session, mut ui: Ui, path: &str) {
             view: None,
             result: s.app.base(path, None).map_err(|e| e.to_string()),
         },
+        "pdf" => View::Pdf {
+            path: path.to_owned(),
+        },
         "canvas" => match s.app.canvas(path) {
             Ok(doc) => View::Canvas(doc),
             Err(e) => {

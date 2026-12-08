@@ -249,6 +249,18 @@ and recent notes above the file list. Bookmarks live in
   A ` ```base ` block in a note draws the same way.
 - **Images** in the vault open in the window and embed in notes
   (`![[x.png]]`), as do audio, video and PDFs (see Editing).
+- **PDFs** open beside their highlights. The PDF itself is drawn by the
+  webview, from the app's `monkfile:` protocol: no PDF library is bundled
+  (pdfium needs native libraries, and a Rust renderer would only redraw
+  what the webview already shows). The webview does not tell the app
+  what you select, so a highlight is typed in: its page, the passage
+  (copy it from the page), and your note. Highlights go in a note next
+  to the PDF, `x.highlights.md` for `x.pdf`, made the first time (it
+  never replaces a file) and added to with the hash-checked save. Each
+  one is a quote callout linking to its page (`[[x.pdf#page=3|Page 3]]`),
+  so the note reads well in Obsidian too. A highlight's **Page** button
+  shows that page. Whether a page shows depends on the webview's PDF
+  support (WebKitGTK on Linux may show a link instead).
 - **Canvases** (`.canvas`, JSON Canvas) open as boards. Drag a card to
   move it (a group takes the cards inside it along) and its bottom right
   corner to resize it. Double-click a text card or a group to write in
