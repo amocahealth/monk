@@ -104,7 +104,7 @@ Links and content:
 - [x] `monk outline <note>`, `monk random`
 
 Search:
-- [ ] Obsidian search operators (`tag:`, `path:`, `file:`, `line:`, `section:`, `task:`, `[prop:value]`, `/regex/`, `-`, `OR`) compiled to Cypher + full-text
+- [x] Obsidian search operators (`tag:`, `path:`, `file:`, `line:`, `block:`, `section:`, `task:`, `[prop:value]`, `/regex/`, `-`, `OR`, `match-case:`), evaluated over the notes' text (`monk search`, the app's search)
 
 Canvas, import, export:
 - [ ] JSON Canvas (`.canvas`): cards, file nodes, groups and edges into the graph; render to offline HTML

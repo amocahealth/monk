@@ -75,7 +75,7 @@ monk watch                 # ...and keep it current while you write (Ctrl-C to s
 monk stats                 # counts
 monk links "Some Note"     # outgoing links and backlinks
 monk map "Some Note" --open   # mind map + graph view in your browser
-monk search "graph database"
+monk search 'tag:book -[status:read] "the end"'
 monk query "MATCH (n:Note)-[:TAGGED]->(:Tag {name: 'project'}) RETURN n.title LIMIT 10"
 monk doctor                # check toolchain, vault, Neo4j
 ```
@@ -132,7 +132,7 @@ monk doctor
 | `monk done <TASK> [--apply]` | Mark a task done, as a reviewed patch |
 | `monk base <FILE> [--view V] [--block N] [-f table\|json\|csv]` | A `.base` database view, or a note's ` ```base ` block, with summaries and groups |
 | `monk app` | Open the desktop app on the vault ([docs/app.md](docs/app.md)) |
-| `monk search <TEXT>` | Full-text search over titles and bodies |
+| `monk search <QUERY>` | Search with Obsidian's syntax (`tag:`, `path:`, `line:`, `[prop:value]`, `/regex/`, `OR`, `-`), showing matching lines |
 | `monk stats` | Notes, tags, links, missing links |
 | `monk query <CYPHER> [--write]` | Raw openCypher on the harness graph, read-only by default |
 | `monk doctor` | Check `relate`, the vault, Neo4j and Claude credentials |

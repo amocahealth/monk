@@ -147,8 +147,8 @@ Status: **done**, or the phase it is planned for.
 
 | Feature | O | A | Monk | Status |
 |---|---|---|---|---|
-| Full-text search | ✓ | ✓ | Relate full-text index | done |
-| Operators: `tag:` `path:` `file:` `line:` `section:` `task:` `[prop:value]`, regex, `-`, `OR` | ✓ | filters | Query parser → Cypher + full-text | 1.5 |
+| Full-text search | ✓ | ✓ | `monk search`, the app's search; Relate full-text index for Cypher (`note_text`) | done |
+| Operators: `tag:` `path:` `file:` `line:` `section:` `task:` `[prop:value]`, regex, `-`, `OR` | ✓ | filters | Obsidian's syntax, evaluated over the notes (`monk search`, app) | done |
 | Saved and embedded searches | ✓ | sets | Bases, ` ```query ` blocks | 1.5 / 4 |
 | Semantic search | plugins | none | Embeddings + Relate vector index | 3 |
 | Ask questions with citations | plugins | none | `monk ask` | 3 |

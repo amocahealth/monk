@@ -324,32 +324,44 @@ impl App {
         out
     }
 
-    /// Case-insensitive search: every word must appear in the title or
-    /// body. Title matches rank first.
+    /// Search with Obsidian's syntax ([`monk_vault::search`]) over the
+    /// notes' bodies: words, `"phrases"`, `OR`, `-`, `tag:`, `path:`,
+    /// `[property:value]` and the rest. Notes whose title holds the words
+    /// rank first. A query that does not parse (a bad `/regex/`) finds
+    /// nothing.
     pub fn search(&self, query: &str, limit: usize) -> Vec<Hit> {
-        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-        if words.is_empty() {
+        if query.trim().is_empty() {
             return Vec::new();
         }
-        let mut hits: Vec<(u8, Hit)> = Vec::new();
-        for n in self.notes().iter() {
-            let title = n.title.to_lowercase();
-            let body = n.body.to_lowercase();
-            if !words.iter().all(|w| title.contains(w) || body.contains(w)) {
-                continue;
-            }
-            let rank = u8::from(!words.iter().all(|w| title.contains(w)));
-            hits.push((
-                rank,
+        let Ok(expr) = monk_vault::search::parse(query) else {
+            return Vec::new();
+        };
+        let notes = self.notes();
+        monk_vault::search::search(&expr, &notes, |n| Some(n.body.clone()))
+            .into_iter()
+            .take(limit)
+            .map(|h| {
+                let snippet = match h.lines.first() {
+                    Some((_, line)) => line.chars().take(160).collect(),
+                    None => notes
+                        .iter()
+                        .find(|n| n.path == h.path)
+                        .map(|n| {
+                            n.body
+                                .chars()
+                                .take(160)
+                                .collect::<String>()
+                                .replace('\n', " ")
+                        })
+                        .unwrap_or_default(),
+                };
                 Hit {
-                    path: n.path.clone(),
-                    title: n.title.clone(),
-                    snippet: snippet(&n.body, &body, &words[0]),
-                },
-            ));
-        }
-        hits.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.title.cmp(&b.1.title)));
-        hits.into_iter().take(limit).map(|(_, h)| h).collect()
+                    path: h.path,
+                    title: h.title,
+                    snippet,
+                }
+            })
+            .collect()
     }
 
     /// Run a view of a `.base` file. `view` is a view name or index; the
@@ -578,26 +590,4 @@ fn slash_path(p: &Path) -> String {
         .map(|c| c.as_os_str().to_string_lossy())
         .collect::<Vec<_>>()
         .join("/")
-}
-
-/// About 160 characters of `body` around the first match of `word`.
-fn snippet(body: &str, lower: &str, word: &str) -> String {
-    let Some(at) = lower.find(word) else {
-        return body
-            .chars()
-            .take(160)
-            .collect::<String>()
-            .replace('\n', " ");
-    };
-    // `lower` and `body` can differ in byte length for some scripts; map by
-    // characters.
-    let char_at = lower[..at].chars().count();
-    let start = char_at.saturating_sub(60);
-    body.chars()
-        .skip(start)
-        .take(160)
-        .collect::<String>()
-        .replace('\n', " ")
-        .trim()
-        .to_owned()
 }

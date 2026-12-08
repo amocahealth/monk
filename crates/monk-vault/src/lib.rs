@@ -21,6 +21,7 @@ mod parse;
 pub mod periodic;
 pub mod props;
 mod resolve;
+pub mod search;
 pub mod tasks;
 pub mod template;
 pub mod types;

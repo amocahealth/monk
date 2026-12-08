@@ -297,11 +297,17 @@ enum Cmd {
     },
     /// Open the desktop app on this vault (the `monk-app` program).
     App,
-    /// Full-text search over note titles and bodies.
+    /// Search notes with Obsidian's search syntax; prints matching lines.
     Search {
-        text: String,
+        /// Words, "phrases", OR, -negation, (groups), /regex/, and the
+        /// operators file: path: content: line: block: section: tag: task:
+        /// task-todo: task-done: match-case: ignore-case: [property:value]
+        #[arg(required = true, num_args = 1.., allow_hyphen_values = true)]
+        query: Vec<String>,
         #[arg(short, long, default_value_t = 10)]
-        limit: u32,
+        limit: usize,
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
     },
     /// Node and edge counts of the harness graph.
     Stats,
@@ -691,11 +697,11 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
                 }
             }
         }
-        Cmd::Search { text, limit } => {
-            for (id, score) in queries::search(relate, &text, limit)? {
-                println!("{score:>6.2}  {id}");
-            }
-        }
+        Cmd::Search {
+            query,
+            limit,
+            format,
+        } => compose::search(root, &query.join(" "), limit, format)?,
         Cmd::Stats => println!(
             "{}",
             serde_json::to_string_pretty(&queries::stats(relate)?)?

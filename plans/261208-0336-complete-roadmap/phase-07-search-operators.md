@@ -1,6 +1,6 @@
 ---
 title: "Phase 7: Obsidian search operators (PLAN.md phase 1.5)"
-status: todo
+status: completed
 priority: P1
 effort: "3d"
 dependencies: [3, 5, 6]
@@ -37,6 +37,19 @@ the full-text index.
 3. Every value goes through `params!`. A regex is compiled with the `regex` crate with a size limit, never sent into Cypher.
 4. Output shows a snippet per match with the line number.
 
+## Outcome
+
+- Departure from step 2: the query is evaluated in Rust over the notes'
+  text, not compiled to Cypher. Obsidian matches substrings and the
+  full-text index tokenizes and scores, so Cypher would give different
+  answers; evaluating in Rust also keeps every query value out of Cypher
+  (the injection test is a parse test) and works without `monk index`.
+- Syntax from Obsidian's search help as known (no live page fetched this
+  session): adds `content:`, `block:`, `task-todo:`, `task-done:`,
+  `match-case:`, `ignore-case:` and `[prop:null]`.
+- `monk search` output changed from `score id` to path, title and matching
+  lines; `queries::search` (the full-text index) stays for library use.
+
 ## Tests
 
 - Parser table tests (precedence, quotes, nested groups, negation).
@@ -45,8 +58,8 @@ the full-text index.
 
 ## Todo
 
-- [ ] Scout Obsidian search syntax
-- [ ] Parser + AST
-- [ ] Cypher planner (params only) + Rust post-filters
-- [ ] CLI + app use it
-- [ ] Docs + ticks
+- [x] Scout Obsidian search syntax
+- [x] Parser + AST
+- [x] Cypher planner (params only) + Rust post-filters
+- [x] CLI + app use it
+- [x] Docs + ticks

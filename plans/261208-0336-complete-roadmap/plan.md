@@ -37,7 +37,7 @@ steps, and each starts with a scout pass before code.
 | 4 | [Databases](./phase-04-databases.md) | 1.5 | Completed |
 | 5 | [Capture and periodic notes](./phase-05-capture-and-periodic-notes.md) | 1.5 | Completed |
 | 6 | [Links and content](./phase-06-links-and-content.md) | 1.5 | Completed |
-| 7 | [Search operators](./phase-07-search-operators.md) | 1.5 | Pending |
+| 7 | [Search operators](./phase-07-search-operators.md) | 1.5 | Completed |
 | 8 | [Canvas, import, export](./phase-08-canvas-import-export.md) | 1.5 exit | Pending |
 | 9 | [Neo4j long-term memory](./phase-09-neo4j-long-term-memory.md) | 2 | Pending |
 | 10 | [Agent core](./phase-10-agent-core.md) | 3 | Pending |

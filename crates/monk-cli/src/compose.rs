@@ -1,5 +1,5 @@
-//! `monk attachments`, `mentions`, `merge`, `extract`, `outline` and
-//! `random`: what notes hold and how they connect.
+//! `monk search`, `attachments`, `mentions`, `merge`, `extract`,
+//! `outline` and `random`: what notes hold and how they connect.
 
 use std::path::Path;
 
@@ -232,6 +232,37 @@ pub(crate) fn random(root: &Path, open: bool) -> Result<()> {
     println!("{}", note.path);
     if open {
         open_in_browser(&root.join(&note.path));
+    }
+    Ok(())
+}
+
+pub(crate) fn search(root: &Path, query: &str, limit: usize, format: ReportFormat) -> Result<()> {
+    let expr = monk_vault::search::parse(query).map_err(anyhow::Error::msg)?;
+    let vault = Vault::open(root)?;
+    let notes = vault.scan()?.notes;
+    let hits = monk_vault::search::search(&expr, &notes, |n| {
+        vault.read_text(&n.path).ok().map(|(t, _)| t)
+    });
+    let total = hits.len();
+    let shown = &hits[..total.min(limit)];
+    if format == ReportFormat::Json {
+        println!("{}", serde_json::to_string_pretty(shown)?);
+        return Ok(());
+    }
+    for h in shown {
+        println!("{}  {}", h.path, h.title);
+        for (n, line) in &h.lines {
+            let line: String = line.chars().take(160).collect();
+            println!("  {n:>5}  {line}");
+        }
+        if h.matches > h.lines.len() {
+            println!("         ({} more lines)", h.matches - h.lines.len());
+        }
+    }
+    match total {
+        0 => println!("no notes match"),
+        n if n > limit => println!("{limit} of {n} notes; -l {n} shows all"),
+        n => println!("{n} note(s)"),
     }
     Ok(())
 }

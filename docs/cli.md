@@ -603,9 +603,38 @@ Open the desktop app on the vault. It starts the `monk-app` program next to
 `monk` (or on `PATH`); build it with `cargo build -p monk-desktop`. See
 [app.md](app.md).
 
-## `monk search <TEXT> [-l N]`
+## `monk search <QUERY> [-l N] [-f text|json]`
 
-Full-text search over titles and bodies, best match first, with scores.
+Searches the notes with Obsidian's search syntax and prints each match with
+up to three matching lines (and their line numbers). Notes whose title holds
+the words come first, then those with the most matching lines. `-l` caps the
+notes shown (default 10).
+
+| Query | Matches notes where |
+|---|---|
+| `spice melange` | both words appear, in the path or the text (case is ignored) |
+| `"the spice must flow"` | the phrase appears |
+| `spice OR melange` | either appears (`a b OR c` is `(a b) OR c`) |
+| `-draft`, `-(a OR b)` | the word, or the group, does not |
+| `(a OR b) c` | parentheses group |
+| `/\bspice\w*/` | a regular expression matches (Rust `regex` syntax, size-limited) |
+| `file:dune` | the file name holds `dune` |
+| `path:Books/` | the vault path holds `Books/` |
+| `content:monk` | the text (not the path) holds `monk` |
+| `line:(spice water)` | one line holds both |
+| `block:(spice water)` | one paragraph (or heading) holds both |
+| `section:(arrakis spice)` | one section, a heading to the next, holds both |
+| `tag:#book`, `tag:book` | the note has the tag, or one nested under it (`book/scifi`) |
+| `task:reread`, `task-todo:`, `task-done:call` | a task (open, done) holds the words; alone, has one |
+| `match-case:Monk`, `ignore-case:` | the part after it matches with case, or without |
+| `[author]` | the property is set |
+| `[author:herbert]`, `[status:(read OR reading)]` | a value (or a list item) holds the text |
+| `[status:null]` | the property is empty or absent |
+
+Everything else is a word: `foo:bar` with an unknown operator is searched as
+written. Quote a value to keep its spaces or parentheses. The search reads
+the files, not the graph, so it works before `monk index`. The desktop app's
+search uses the same syntax.
 
 ## `monk stats`
 
