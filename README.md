@@ -9,8 +9,9 @@ tidy your notes. Any change it wants to make to a file waits for your approval.
 
 > **Status: early (v0.1).** The vault indexer, the Relate harness graph, the
 > `monk` CLI and a first desktop app ([docs/app.md](docs/app.md)) work today.
-> Neo4j long-term memory works ([docs/memory.md](docs/memory.md)); the agent
-> and more of the app are planned. See
+> Neo4j long-term memory ([docs/memory.md](docs/memory.md)) and the agent
+> (`monk ask`, `monk chat`, [docs/agent.md](docs/agent.md)) work; semantic
+> search, MCP and more of the app are planned. See
 > [PLAN.md](PLAN.md) and [docs/parity.md](docs/parity.md).
 
 ---
@@ -120,6 +121,8 @@ monk doctor
 | `monk promote [SCOPE] [--tag/--folder/--id/--query] [--apply]` | Copy curated notes into long-term memory (Neo4j), with provenance |
 | `monk recall <CYPHER> [-p K=V]` | Read-only query across every vault's long-term memory |
 | `monk memory status` | What each vault has promoted |
+| `monk ask "<QUESTION>"` | Ask the agent about your notes; answers cite them, and any change waits for your approval |
+| `monk chat` | A conversation with the agent, saved as a session |
 | `monk links <NOTE>` | Outgoing links (including to missing notes) and backlinks |
 | `monk attachments [--orphans]` | Files that are not notes, and which notes use them |
 | `monk mentions <NOTE> [--link [N,...]] [--apply]` | Where other notes name a note without linking it; turn them into links |

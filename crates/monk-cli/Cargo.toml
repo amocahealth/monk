@@ -20,10 +20,12 @@ monk-app.workspace = true
 monk-git.workspace = true
 monk-publish.workspace = true
 monk-memory.workspace = true
+monk-agent.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 clap.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

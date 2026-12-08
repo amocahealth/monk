@@ -24,6 +24,14 @@
 //! (:Note|:File|:Missing)-[:CANVAS_EDGE {canvas, id, label}]->(:Note|:File|:Missing)
 //! (:Meta {key: 'index', version})  // which indexing wrote the graph
 //! (:Meta {key: 'canvas', hash})    // what the canvases were when written
+//!
+//! Agent working memory (docs/adr/0013; `working.rs`), never written by a sync:
+//! (:Session {id, title, model, started_at})
+//! (:Entity {key, kind, name})
+//! (:Observation {id, text, at, session, note_ids})
+//! (:Note)-[:MENTIONS]->(:Entity)
+//! (:Observation)-[:ABOUT]->(:Entity)
+//! (:Observation)-[:FROM]->(:Note|:Session)
 //! ```
 //!
 //! The uniqueness constraints double as merge keys for `relate push` into
@@ -42,6 +50,9 @@ pub const STATEMENTS: &[&str] = &[
     "CREATE CONSTRAINT block_id IF NOT EXISTS FOR (b:Block) REQUIRE b.id IS UNIQUE",
     "CREATE CONSTRAINT file_path IF NOT EXISTS FOR (f:File) REQUIRE f.path IS UNIQUE",
     "CREATE CONSTRAINT canvas_path IF NOT EXISTS FOR (c:Canvas) REQUIRE c.path IS UNIQUE",
+    "CREATE CONSTRAINT session_id IF NOT EXISTS FOR (s:Session) REQUIRE s.id IS UNIQUE",
+    "CREATE CONSTRAINT entity_key IF NOT EXISTS FOR (e:Entity) REQUIRE e.key IS UNIQUE",
+    "CREATE CONSTRAINT observation_id IF NOT EXISTS FOR (o:Observation) REQUIRE o.id IS UNIQUE",
     "CREATE INDEX note_title IF NOT EXISTS FOR (n:Note) ON (n.title)",
     "CREATE FULLTEXT INDEX note_text IF NOT EXISTS FOR (n:Note) ON EACH [n.title, n.body]",
 ];

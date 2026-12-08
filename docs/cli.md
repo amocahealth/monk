@@ -726,10 +726,30 @@ writes) and prints rows as JSON lines, at most `-l` rows (default
 Where Neo4j is, this vault's name in memory, and per vault how many notes
 are promoted, how many archived, and when it last promoted.
 
+## `monk ask <QUESTION> [--thinking]` / `monk chat [--thinking]`
+
+The agent ([agent.md](agent.md)): Claude reads the vault with its tools
+(search, read, links, read-only Cypher, and long-term memory when Neo4j is
+enabled) and answers with `[[wikilink]]` citations, streamed. A change it
+wants (an edit as a diff, a new note, something to remember) is shown on the
+terminal and waits for `a`pprove, `e`dit (in `$EDITOR`) or `r`eject with an
+optional reason that goes back to Claude. Without a terminal (piped input),
+every proposal is rejected. Each decision is appended to
+`.monk/agent/approvals.jsonl` before anything is written; edits go through
+the same hash-checked, history-keeping path as `monk mv` and friends.
+`monk chat` keeps one session; an empty line or Ctrl-D ends it. Transcripts
+go to `.monk/agent/sessions/<id>.jsonl` and a `Session` node.
+`--thinking` shows Claude's thinking summaries, dimmed, on stderr.
+
+Credentials, first found: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, the
+`ant auth login` profile (`ant auth print-credentials --access-token`).
+`ANTHROPIC_BASE_URL` overrides the endpoint.
+
 ## `monk doctor`
 
 Checks the vault, the `relate` binary and its version, that Neo4j answers
-with the configured credentials (if enabled), and whether Claude credentials are set. Exits non-zero if any check
+with the configured credentials (if enabled), and whether Claude credentials
+are found (information only: the agent is optional). Exits non-zero if any check
 fails.
 
 ## Exit codes
@@ -740,4 +760,4 @@ Relate's code: `validation_error`, `conflict` (another process is writing;
 
 ## Planned
 
-`monk ask`, `monk chat`, `monk mcp` (phase 3). See [PLAN.md](../PLAN.md).
+`monk mcp`, semantic search and link suggestions (phase 3). See [PLAN.md](../PLAN.md).

@@ -36,6 +36,7 @@ is missing, say that the graph tests were skipped; don't report them as passing.
 | `monk-view` | Render map subgraphs: `map.html` template (offline, CSP-locked), Mermaid mindmap, JSON |
 | `monk-git` | Built-in git through the `git` program: commits, log, pulls planned with `merge-tree` and written as `FileOp`s, push ([ADR 0010](docs/adr/0010-sync-with-git-and-file-sync-tools.md)) |
 | `monk-publish` | Static site from `publish: true` notes, single-note HTML/PDF export |
+| `monk-agent` | The agent: Messages API client (SSE, retries, refusals), read tools, write proposals, approvals logged to `.monk/agent/approvals.jsonl`, sessions ([docs/agent.md](docs/agent.md)) |
 | `monk-memory` | Long-term memory: promote notes into Neo4j (`relate push` from a staging store), recall read-only over the HTTP Query API ([docs/memory.md](docs/memory.md)) |
 | `monk-cli` | The `monk` binary. Argument parsing and printing only |
 | `monk-app` | The desktop app's core, no GUI: vault state, saves, `.base` views, capture, watching, graph sync |

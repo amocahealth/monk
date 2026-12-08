@@ -11,7 +11,7 @@ flowchart TB
         MCP["MCP server<br/>(phase 3)"]
     end
     subgraph Intelligence
-        AGENT["monk-agent<br/>Claude loop + tools (phase 3)"]
+        AGENT["monk-agent<br/>Claude loop + tools"]
     end
     subgraph App["App core"]
         APPCORE["monk-app<br/>vault state, saves, views, capture"]
@@ -53,7 +53,7 @@ flowchart TB
 | `monk-publish` | done | Static site from `publish: true` notes; single-note HTML/PDF export | Load anything remote; show a note that is not published |
 | `monk-cli` | done | The `monk` binary | Hold logic that belongs in a library crate |
 | `monk-memory` | done | Promote to and recall from Neo4j (HTTP Query API; `relate push` from a staging store) | Delete a note in Neo4j; write in a recall |
-| `monk-agent` | phase 3 | Claude Messages API loop, tool registry, approvals | Write without an approved proposal |
+| `monk-agent` | done | Claude Messages API loop (raw HTTPS, SSE, retries), tools, approvals and their log, sessions | Write without an approved, recorded proposal |
 | `monk-app` | phase 4 | The app's core, no GUI: vault state, hash-checked saves, `.base` views, capture, watching, graph sync | Write except through `monk-vault`'s checked paths |
 | `monk-editor` | phase 4 | The editor model, no GUI: blocks, moves, turn into, live-preview rendering, slash menu, fuzzy matching | Do I/O |
 | `monk-desktop` | phase 4 | The `monk-app` window (Dioxus): draws state, forwards events ([app.md](app.md)) | Hold logic that belongs in `monk-app` or `monk-editor`; load anything from the network |

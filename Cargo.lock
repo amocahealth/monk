@@ -2944,6 +2944,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "monk-agent"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "chrono",
+ "monk-core",
+ "monk-graph",
+ "monk-memory",
+ "monk-vault",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "monk-app"
 version = "0.1.0"
 dependencies = [
@@ -2964,6 +2981,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "clap",
+ "monk-agent",
  "monk-app",
  "monk-core",
  "monk-git",
@@ -2973,6 +2991,7 @@ dependencies = [
  "monk-vault",
  "monk-view",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

@@ -17,3 +17,4 @@ with a new one.
 | [0008](0008-history-snapshots.md) | Note history is content-addressed snapshots in `.monk/history/` | Accepted |
 | [0009](0009-dioxus-desktop-app.md) | The desktop app is Rust: Dioxus over the system webview, with a block editor | Accepted |
 | [0010](0010-sync-with-git-and-file-sync-tools.md) | Sync is git and file-sync tools first, with reviewed pulls; Monk runs no server | Accepted |
+| [0013](0013-working-memory-storage.md) | Agent working memory lives in the harness graph, backed by an append-only log | Accepted |

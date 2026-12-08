@@ -30,10 +30,14 @@ ids = []                     # note ids
 queries = []                 # names in [queries] that return note ids as `id`
 # bodies = true              # overrides [memory] bodies for this scope
 
-[agent]                      # phase 3
+[agent]                      # `monk ask` / `monk chat` (docs/agent.md)
 model = "claude-opus-5-5"
 effort = "high"              # low | medium | high | xhigh | max
-confirm_writes = true        # false skips approval for `remember` only
+confirm_writes = true        # false skips approval for `remember` only; file edits always ask
+max_tokens = 64000           # output cap per response (always streamed)
+max_steps = 25               # model calls per question, tool round trips included
+query_rows = 200             # rows a graph_query / recall tool call returns at most
+query_timeout_secs = 10      # a graph_query tool call gives up after this long
 
 [history]                    # earlier note versions in .monk/history/ (ADR 0008)
 keep_days = 30               # keep every version this long, then one per note per day

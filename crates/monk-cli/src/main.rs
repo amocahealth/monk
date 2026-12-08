@@ -1,5 +1,6 @@
 //! `monk`: the command-line front door to a Monk vault.
 
+mod agent;
 mod compose;
 mod days;
 mod exchange;
@@ -442,6 +443,19 @@ enum Cmd {
         #[arg(short, long)]
         limit: Option<usize>,
     },
+    /// Ask the agent one question about your notes. It reads freely; any
+    /// change it proposes waits for your approval on the terminal.
+    Ask {
+        question: Vec<String>,
+        /// Show Claude's thinking summaries (dimmed, on stderr).
+        #[arg(long)]
+        thinking: bool,
+    },
+    /// A conversation with the agent, saved as a session.
+    Chat {
+        #[arg(long)]
+        thinking: bool,
+    },
     /// Long-term memory.
     Memory {
         #[command(subcommand)]
@@ -877,6 +891,15 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
         Cmd::Memory {
             action: MemoryCmd::Status,
         } => memory::status_cmd(root)?,
+        Cmd::Ask { question, thinking } => {
+            let question = question.join(" ");
+            anyhow::ensure!(
+                !question.trim().is_empty(),
+                "ask a question: monk ask \"…\""
+            );
+            agent::ask(root, relate, &question, thinking)?;
+        }
+        Cmd::Chat { thinking } => agent::chat(root, relate, thinking)?,
         Cmd::Init { .. } | Cmd::Doctor => unreachable!("handled in main"),
     }
     Ok(())
@@ -1777,16 +1800,8 @@ fn doctor(flag: Option<PathBuf>) -> Result<()> {
         _ => println!("[skip] neo4j: disabled (set neo4j.enabled = true in .monk/config.toml)"),
     }
 
-    let key = env::var_os("ANTHROPIC_API_KEY").is_some();
-    println!(
-        "[{}] claude: {}",
-        if key { " ok " } else { "info" },
-        if key {
-            "ANTHROPIC_API_KEY set"
-        } else {
-            "no ANTHROPIC_API_KEY (agent is phase 3)"
-        }
-    );
+    let (key, detail) = agent::doctor_line();
+    println!("[{}] claude: {detail}", if key { " ok " } else { "info" });
 
     if problems > 0 {
         bail!("{problems} problem(s) found");

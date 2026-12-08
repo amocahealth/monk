@@ -292,8 +292,16 @@ pub struct AgentConfig {
     pub model: String,
     /// `low` | `medium` | `high` | `xhigh` | `max`
     pub effort: String,
-    /// Ask before every tool call that writes to the vault.
+    /// Ask before `remember` writes working memory. File edits always ask.
     pub confirm_writes: bool,
+    /// Output cap per response (streamed).
+    pub max_tokens: u32,
+    /// Model calls per question at most (each tool round trip is one).
+    pub max_steps: u32,
+    /// Rows a `graph_query` or `recall` tool call returns at most.
+    pub query_rows: usize,
+    /// Seconds a `graph_query` tool call may run.
+    pub query_timeout_secs: u64,
 }
 
 impl Default for AgentConfig {
@@ -302,6 +310,10 @@ impl Default for AgentConfig {
             model: "claude-opus-5-5".into(),
             effort: "high".into(),
             confirm_writes: true,
+            max_tokens: 64000,
+            max_steps: 25,
+            query_rows: 200,
+            query_timeout_secs: 10,
         }
     }
 }

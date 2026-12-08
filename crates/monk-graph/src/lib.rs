@@ -16,6 +16,7 @@ pub mod queries;
 mod relate;
 pub mod schema;
 mod sync;
+pub mod working;
 
 pub use index::{IndexError, IndexOutcome, index_vault, index_vault_full};
 pub use relate::{Params, Relate, Row};

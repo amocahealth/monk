@@ -6,7 +6,7 @@ owner.
 | Tier | Where | Owner | Lifetime | Rebuildable? |
 |---|---|---|---|---|
 | **Vault** | `*.md` files | You | Forever | It *is* the source |
-| **Harness graph** | `<vault>/.monk/graph` (Relate, embedded) | Monk | As long as the vault | Vault-derived part: yes. Working memory: no |
+| **Harness graph** | `<vault>/.monk/graph` (Relate, embedded) | Monk | As long as the vault | Vault-derived part: yes. Working memory: from its logs in `.monk/agent/` |
 | **Long-term memory** | Neo4j server (local) | You, through Monk | Years, across vaults | No: it is curated |
 
 ## Harness graph: Relate
@@ -16,10 +16,11 @@ owner.
 1. **Vault projection** (`Note`, `Tag`, `Missing`, `LINKS_TO`, `TAGGED`).
    Derived from the Markdown. `monk index` overwrites it, so editing it by hand
    is pointless. `rm -rf .monk/graph && monk index` rebuilds it exactly.
-2. **Working memory** (phase 3: `Session`, `Observation`, `Entity`, `MENTIONS`,
-   …). Written by the agent during conversations: entities it extracted,
-   summaries, decisions. `monk index` never touches these labels. Losing them
-   loses agent context, but not your notes.
+2. **Working memory** (`Session`, `Observation`, `Entity`, `MENTIONS`, ...).
+   Written by the agent when you approve a `remember`: entities it found and
+   what it observed about them, with the notes they came from. `monk index`
+   never touches these labels, and replays them from `.monk/agent/` logs
+   into a rebuilt store ([ADR 0013](adr/0013-working-memory-storage.md)).
 
 Why Relate fits this job:
 

@@ -19,6 +19,7 @@ monk-editor = { path = "crates/monk-editor" }
 monk-git = { path = "crates/monk-git" }
 monk-publish = { path = "crates/monk-publish" }
 monk-memory = { path = "crates/monk-memory" }
+monk-agent = { path = "crates/monk-agent" }
 
 anyhow = "1"
 blake3 = "1"

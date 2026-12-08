@@ -1,6 +1,6 @@
 ---
 title: "Phase 10: The agent core (PLAN.md phase 3, part 1)"
-status: todo
+status: completed
 priority: P2
 effort: "6d"
 dependencies: [2, 3, 4, 5, 6, 7]
@@ -101,12 +101,51 @@ a reviewed patch (ADR 0005).
 
 ## Todo
 
-- [ ] ADR 0013 working memory
-- [ ] Credentials chain
-- [ ] SSE client, retries, refusal
-- [ ] Read tools
-- [ ] Write proposals + approval UX + approval log
-- [ ] monk ask / monk chat, Session nodes
-- [ ] Working memory schema + remember
-- [ ] Mock-server tests; ignored live smoke test
-- [ ] Docs + PLAN.md ticks
+- [x] ADR 0013 working memory
+- [x] Credentials chain
+- [x] SSE client, retries, refusal
+- [x] Read tools
+- [x] Write proposals + approval UX + approval log
+- [x] monk ask / monk chat, Session nodes
+- [x] Working memory schema + remember
+- [x] Mock-server tests; ignored live smoke test
+- [x] Docs + PLAN.md ticks
+
+## Outcome
+
+Built 2026-12-08: `crates/monk-agent`, `monk ask`, `monk chat`, ADR 0013,
+`crates/monk-graph/src/working.rs`, `monk_vault::diff::apply_unified`.
+
+Deviations, and why:
+
+- **No tokio.** The mock is a `std::net` listener on a thread replaying SSE
+  fixtures (`tests/mock.rs`); the client is `reqwest::blocking`, like the
+  rest of the workspace. Nothing here needs an async runtime.
+- **`search_notes` uses `monk search`'s evaluator over the files**, not the
+  graph's full-text index, so the agent sees the same results and operator
+  syntax the user does.
+- **`graph_query`/`recall` take `params_json` (a JSON string)**: strict tool
+  schemas need `additionalProperties: false` on every object, which an open
+  parameter map cannot have.
+- **Working-memory logs.** ADR 0013 adds `.monk/agent/memory.jsonl` and
+  session files that `monk index` replays into a graph that lost them, so
+  the rebuild rule holds for the whole store.
+- **`approve all for this session`** (in the earlier design) is not built;
+  `[agent] confirm_writes = false` covers `remember`, and file edits always
+  ask.
+
+Evidence: `cargo test` (mock API + real Relate): request shape (version
+header, beta, adaptive thinking, effort, strict tools with every property
+required, caching, `fallbacks`), streamed text, thinking echoed with its
+signature, `INVALID_JSON` results, read-only `graph_query`, refusal with no
+tools run, 429 and mid-stream `overloaded_error` retried, a 400 not retried,
+a malformed stream failing, and rejected / approved writes with their
+approval records and history snapshot. By hand: `monk ask` on a copy of
+`examples/vault` against a local mock (`ANTHROPIC_BASE_URL`), once without a
+terminal (proposal rejected and logged, no file) and once through a pty
+(approved, note created, logged first).
+
+Pending a credential (none on this machine): the live exit criterion,
+`cargo test -p monk-agent --test live -- --ignored` after `ant auth login`
+or with `ANTHROPIC_API_KEY`. The `strict` + `eager_input_streaming`
+combination is untested against the live API for the same reason.

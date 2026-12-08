@@ -145,14 +145,14 @@ by hand with two copies of `examples/vault` through `monk promote`/`recall`.
 Goal: talk to your second brain; it reads freely and writes only with your
 approval.
 
-- [ ] `monk-agent` crate: Messages API client over `reqwest`, SSE streaming, typed errors, retries
-- [ ] Request shape per [docs/agent.md](docs/agent.md): `claude-opus-5-5`, adaptive thinking, effort, strict tools, refusal fallback, prompt caching
-- [ ] Credentials: `ANTHROPIC_API_KEY` → `ANTHROPIC_AUTH_TOKEN` → `ant auth print-credentials`
-- [ ] Read tools: `search_notes`, `read_note`, `note_links`, `graph_query` (read-only, timeout, row cap)
-- [ ] Write tools behind approval: `propose_edit` (unified diff), `create_note`, `remember`
-- [ ] Approval UX in the terminal: diff view, approve / edit / reject with a reason
-- [ ] `monk ask` (one-shot) and `monk chat` (session); transcripts saved as `Session` nodes
-- [ ] Working memory: `Entity`, `Observation`, `MENTIONS`, provenance edges
+- [x] `monk-agent` crate: Messages API client over `reqwest`, SSE streaming, typed errors, retries
+- [x] Request shape per [docs/agent.md](docs/agent.md): `claude-opus-5-5`, adaptive thinking, effort, strict tools, refusal fallback, prompt caching
+- [x] Credentials: `ANTHROPIC_API_KEY` → `ANTHROPIC_AUTH_TOKEN` → `ant auth print-credentials`
+- [x] Read tools: `search_notes`, `read_note`, `note_links`, `graph_query` (read-only, timeout, row cap)
+- [x] Write tools behind approval: `propose_edit` (unified diff), `create_note`, `remember`
+- [x] Approval UX in the terminal: diff view, approve / edit / reject with a reason
+- [x] `monk ask` (one-shot) and `monk chat` (session); transcripts saved as `Session` nodes
+- [x] Working memory: `Entity`, `Observation`, `MENTIONS`, provenance edges
 - [ ] Semantic search: `Chunk` nodes with embeddings plus a Relate vector index (embedding provider: decide in an ADR)
 - [ ] Link suggestions: `SUGGESTED_LINK` edges you review in bulk
 - [ ] `monk mcp`: MCP server exposing the tools to other agents (Claude Code included)
@@ -161,6 +161,12 @@ approval.
 **Exit criteria:** "What did I decide about X, and where?" is answered
 correctly with citations, and no file is ever changed without an approval
 record.
+
+Status 2026-12-08: the approval half is met
+(`crates/monk-agent/tests/mock.rs`, against a mock API and real Relate). The
+citation half is pending credentials: `ant auth login` (or set
+`ANTHROPIC_API_KEY`), then `cargo test -p monk-agent --test live -- --ignored`
+or `monk ask "What did I decide about X, and where?"` in a vault.
 
 ## Phase 4: The app
 
@@ -265,7 +271,7 @@ intact; and the mobile app captures, reads and edits a note in a synced vault
 |---|---|---|
 | Embedding provider for semantic search | Local model (fastembed/ONNX) vs an API | Start of phase 3 (ADR 0012) |
 | Relate transport for long-running processes | C ABI (`librelate_ffi`) vs `relate serve --bolt` + a Bolt client vs an official Rust crate | Start of phase 4 (ADR 0014) |
-| Working-memory storage | Same store under separate labels (current) vs a separate Relate store in Markdown format | Phase 3 (ADR 0013) |
+| Working-memory storage | Decided: same store under separate labels, replayed from `.monk/agent/` logs ([ADR 0013](docs/adr/0013-working-memory-storage.md)) | Done |
 | What gets promoted by default | Nothing (current) vs agent-suggested evergreen candidates | End of phase 2 |
 | Sync (ADR 0010) | Git and file-sync tools first, then P2P CRDT (Loro or Automerge over iroh) vs CRDT from the start | Start of phase 5 |
 

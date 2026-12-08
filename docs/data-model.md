@@ -125,24 +125,36 @@ rewritten whenever any of them, or what they resolve to, changed;
 Every label that may be promoted to Neo4j **must** have a uniqueness constraint:
 `relate push` uses it as the merge key.
 
-## Harness graph: agent working memory (phase 3, draft)
+## Harness graph: agent working memory
 
-| Label | Key | Meaning |
+Written only when you approve a `remember` (and a `Session` per
+conversation); `monk index` never writes or deletes these labels. Each write
+is also a line in `.monk/agent/memory.jsonl` or `.monk/agent/sessions/`, and
+`monk index` replays those logs into a graph that has no working memory
+(a deleted or rebuilt store) ([ADR 0013](adr/0013-working-memory-storage.md)).
+Code: `crates/monk-graph/src/working.rs`.
+
+| Label | Key | Properties |
 |---|---|---|
-| `Session` | `id` | One agent conversation |
-| `Entity` | `key` (`type:normalized-name`) | A person, project, organization, concept or place found in notes |
-| `Observation` | `id` | A dated statement the agent derived, with its source |
-| `Chunk` | `id` (`note-id#n`) | A slice of a note body with an `embedding` vector, for semantic search |
+| `Session` | `id` | `title` (the first question), `model`, `started_at` |
+| `Entity` | `key` (`<kind>:<name>`, lower-cased) | `kind` (person, project, ...), `name` |
+| `Observation` | `id` (hash of text, entities, notes) | `text`, `at`, `session`, `note_ids` (kept even after the notes are gone) |
 
 | Relationship | Meaning |
 |---|---|
-| `(:Note)-[:MENTIONS]->(:Entity)` | Entity extraction |
+| `(:Note)-[:MENTIONS]->(:Entity)` | The note mentions the entity |
 | `(:Observation)-[:ABOUT]->(:Entity)` | What a statement concerns |
 | `(:Observation)-[:FROM]->(:Note\|:Session)` | Provenance |
-| `(:Note)-[:HAS_CHUNK]->(:Chunk)` | Retrieval units |
-| `(:Note)-[:SUGGESTED_LINK {score, status}]->(:Note)` | Link suggestions waiting for your review |
 
-`monk index` never touches these labels.
+| Constraint | Kind | On |
+|---|---|---|
+| `session_id` | uniqueness | `Session.id` |
+| `entity_key` | uniqueness | `Entity.key` |
+| `observation_id` | uniqueness | `Observation.id` |
+
+Planned (phase 3, later): `Chunk {id, embedding}` with `(:Note)-[:HAS_CHUNK]->(:Chunk)`
+for semantic search, and `(:Note)-[:SUGGESTED_LINK {score, status}]->(:Note)`
+for link suggestions you review.
 
 ## Neo4j long-term memory
 

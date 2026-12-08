@@ -1,4 +1,4 @@
-# The Monk agent (phase 3 design)
+# The Monk agent
 
 The agent is the "brain" part of the second brain. It finds things, connects
 things and keeps the vault tidy. It is built around two promises: **reading is
@@ -33,9 +33,34 @@ free** and **writing needs your approval**.
 | Caching | Stable system prompt and tool list first, `cache_control` breakpoint after them | Vault context changes every turn; the tools and instructions don't |
 
 Credentials, in order: `ANTHROPIC_API_KEY` (sent as `x-api-key`), then
-`ANTHROPIC_AUTH_TOKEN` (sent as a bearer token). Planned: if neither is set, run
+`ANTHROPIC_AUTH_TOKEN` (sent as a bearer token), then
 `ant auth print-credentials --access-token`, so that `ant auth login` is enough
-and no key needs to be created.
+and no key needs to be created. They are never logged or written to a
+transcript.
+
+What else the request carries (`crates/monk-agent/src/agent.rs`):
+
+- `thinking: {type: "adaptive", display: "summarized"}`: the summaries show
+  with `--thinking`. Thinking blocks go back to the API unchanged, signatures
+  included.
+- Every tool has `strict: true` and `eager_input_streaming: true`. Streamed
+  inputs are parsed strictly when their block ends; one that is not valid
+  JSON is never run, and goes back as an `INVALID_JSON` error result.
+- `fallbacks: "default"` under the `server-side-fallback-2026-07-01` beta.
+  After a fallback mid-answer, the blocks before the `fallback` block that the
+  next model cannot read are left out of the echoed turn.
+- A refusal (`stop_reason: "refusal"`) is checked before anything else: that
+  turn's tool calls never run, the question is dropped from the session so it
+  stays valid, and the category is shown.
+- Prompt caching: a breakpoint after the fixed system prompt (tools render
+  before it), and top-level automatic caching for the conversation. The date
+  and vault name go in the first user message, not the system prompt.
+- Retries: 429, 408, 5xx, `overloaded_error` and dropped connections, up to 4
+  times with doubling backoff and jitter, honouring `retry-after` (capped at
+  60 s), and only while nothing has been shown yet. Other 4xx are not
+  retried.
+- `stop_reason: "max_tokens"` with a tool call: the call is answered with an
+  error asking for a shorter one, never run.
 
 Model IDs and API details change. Before changing this layer, check the
 current Anthropic documentation and don't rely on memory.
@@ -50,29 +75,40 @@ executed.
 
 | Tool | Backed by |
 |---|---|
-| `search_notes(text, limit)` | `note_text` full-text index |
+| `search_notes(query, limit)` | `monk search`'s Obsidian syntax over the files |
 | `read_note(id)` | The file on disk (not the graph), so the agent always sees the current text |
 | `note_links(id)` | `queries::links` |
-| `graph_query(cypher, params)` | `Relate::read_only()`, with `--timeout 10s` and a forced row cap |
-| `recall(cypher, params)` | Neo4j, read-only (phase 2) |
-| `semantic_search(text, k)` | Vector index over `Chunk.embedding` (phase 3) |
+| `graph_query(cypher, params_json)` | `Relate::read_only()`, with `[agent] query_timeout_secs` and `query_rows` |
+| `recall(cypher, params_json)` | Neo4j, read-only, when `[neo4j] enabled` ([memory.md](memory.md)) |
+| `semantic_search(text, k)` | Vector index over `Chunk.embedding` (planned) |
 
 ### Write (each needs approval)
 
 | Tool | Effect after approval |
 |---|---|
-| `propose_edit(id, unified_diff, reason)` | Applies the diff to the file, then re-indexes that note |
-| `create_note(path, content, reason)` | Creates the file (refuses to overwrite) |
-| `remember(entities, observations)` | Writes to working-memory labels in the harness graph |
-| `promote(query, reason)` | `relate push` of the scoped subgraph to Neo4j, after a `--dry-run` you have read |
+| `propose_edit(note, diff, reason)` | Applies the unified diff (hunks matched by their context, near the line they name) through `Vault::apply_patch`: hash-checked, atomic, the old version saved to history; then re-indexes |
+| `create_note(path, content, reason)` | Creates the `.md` file through `Vault::apply_op` (`Put`, never over an existing file); then re-indexes |
+| `remember(entities, observations)` | Appends to `.monk/agent/memory.jsonl` and writes `Entity`, `Observation`, `MENTIONS`, `ABOUT`, `FROM` into the harness graph ([data-model.md](data-model.md)) |
+| `promote(query, reason)` | Planned: `monk promote` from the agent, after a dry run you have read |
 
-Approval shows the exact diff or the dry-run report. Choices: approve, edit and
-approve, reject (with an optional reason that goes back to the model as the
-`tool_result`), or approve all edits of this kind for the rest of this session
-(`remember` only).
+Approval shows the exact diff, the new note, or what would be remembered.
+Choices: approve, edit and approve (the text opens in `$EDITOR`), or reject
+with an optional reason that goes back to the model as the `tool_result`.
+Without a terminal, every proposal is rejected.
+
+Every decision is appended to `.monk/agent/approvals.jsonl` (time, session,
+tool, target, decision, reason, the hash the edit was made against) before
+anything is written, so no file changes without an approval record.
 
 `agent.confirm_writes = false` turns off the approval prompt for `remember`
-only. File edits and promotions always ask.
+only. File edits always ask.
+
+## Sessions
+
+`monk ask` is one question; `monk chat` keeps asking in one session. A
+session's transcript (header line, then every message, thinking included)
+is `.monk/agent/sessions/<id>.jsonl`, and a `Session` node ties observations
+to it. Neither holds credentials.
 
 ## Prompt-injection posture
 
@@ -83,9 +119,9 @@ most cause a *proposal* that you then reject.
 
 ## Interfaces
 
-- `monk ask "…"`: one question, streamed answer (phase 3).
+- `monk ask "…"`: one question, streamed answer.
 - `monk chat`: an interactive session with approval prompts in the terminal.
-- `monk mcp`: an MCP server exposing the same read tools (and write tools with
+- `monk mcp` (planned): an MCP server exposing the same read tools (and write tools with
   approval) to other agents, Claude Code included.
 - The desktop app (phase 4) uses the same loop, with a diff viewer for
   approvals.

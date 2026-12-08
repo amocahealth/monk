@@ -27,6 +27,9 @@ pub struct IndexOutcome {
     /// were left out of the graph.
     pub bad_canvases: Vec<(String, String)>,
     pub report: SyncReport,
+    /// Working memory replayed from the agent's logs into a graph that had
+    /// lost it (docs/adr/0013).
+    pub restored: crate::working::Restored,
 }
 
 /// Scan `vault` and bring the graph up to date.
@@ -66,7 +69,9 @@ fn index(
         let synced = sync_vault_with(relate, &scan.notes, &canvases, full);
         match synced {
             Ok(report) => {
+                let restored = crate::working::restore(relate, vault.root())?;
                 return Ok(IndexOutcome {
+                    restored,
                     notes: scan.notes,
                     issues: scan.issues,
                     bad_canvases: bad,
