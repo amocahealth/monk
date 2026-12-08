@@ -30,9 +30,10 @@ my-vault/
 | `[[Note]]` | `LINKS_TO {kind: 'link'}` |
 | `[[Folder/Note]]` | Link by full or partial path |
 | `[[Note#Heading]]` | Link with `heading` |
+| `[[Note#^block-id]]` | Link with `block` (to the note; the block is a `Block` node) |
 | `[[Note\|shown text]]` | Link with `alias`; inside a Markdown table write `[[Note\\|shown text]]` (the `\` escapes the table's `\|`) |
 | `![[Note]]` | `LINKS_TO {kind: 'embed'}` |
-| `![[image.png]]` | Attachment: no edge yet |
+| `![[image.png]]`, `[[report.pdf]]`, `![](img/a.png)` | `LINKS_TO` a `File` node: any file that is not a note. A path relative to the note (`./a.png`, `../img/a.png`) is tried first |
 | `[text](Folder/Note.md)` | Link (relative `.md` paths only; anything with a scheme, such as `https://` or `mailto:`, is skipped). Spaces as `%20` (`[t](My%20Note.md#Some%20Part)`) or inside angle brackets (`[t](<My Note.md#Some Part>)`) |
 | `#tag`, `#area/health` | `TAGGED`; nested tags are kept as written, lower-cased |
 | `#123` | Not a tag (numbers only) |
@@ -43,8 +44,29 @@ my-vault/
 | frontmatter `type: Book` | The note's type: `OF_TYPE` to `(:Type {name: 'Book'})` |
 | any other frontmatter property | A typed value on the note, `p_<name>` (see below) |
 
-Links and tags inside fenced code blocks (```` ``` ```` / `~~~`) and inline
-`` `code` `` are ignored.
+Links and tags inside fenced code blocks (```` ``` ```` / `~~~`), inline
+`` `code` `` and `%%comments%%` (inline or over several lines; an unclosed
+`%%` hides the rest of the note) are ignored.
+
+The note also records, for `.base` views and the graph:
+
+| Syntax | Recorded as |
+|---|---|
+| `text ^block-id` at the end of a line, or `^block-id` alone under a paragraph | A `Block` (`id`, line, text) that `[[Note#^block-id]]` reaches |
+| `> [!tip] Title` | The callout's kind in `callouts` |
+| `[^1]: text` | The footnote's name in `footnotes` |
+| `==text==` | The text in `highlights` |
+
+## Attachments
+
+Every file in the vault that is not a note, a `.base` or a `.canvas` is an
+attachment. `monk attachments` lists them with the notes that use them,
+through a link, an embed or a property whose value is the file's path
+(`cover: Attachments/dune.svg`); `--orphans` shows the unused ones. New
+attachments (pasted in the app) go where Obsidian's "Default location for new
+attachments" says (`attachmentFolderPath` in `.obsidian/app.json`), else
+`[vault] attachments_folder`: `/` is the vault root, `./` the note's folder,
+`./assets` a folder inside it, anything else one folder for the vault.
 
 ## Properties and types
 
@@ -220,7 +242,6 @@ points to a `Missing` node. `monk stats` counts these as `missing_links`.
 
 ## Not yet supported
 
-Block references (`^block-id`), Dataview queries, Canvas files and attachment
-nodes. In `.base` expressions: `file.backlinks`, regular expressions,
+Dataview queries and Canvas files. In `.base` expressions: `file.backlinks`, regular expressions,
 `link()`/`asFile()`/`linksTo()`, `duration()`, `html()`, `image()`,
 `icon()` and `random()`. `replace()` takes plain text, not a pattern. Type definitions do not yet set an icon in the app. See [PLAN.md](../PLAN.md).

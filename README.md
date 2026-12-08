@@ -115,6 +115,12 @@ monk doctor
 | `monk publish [-o DIR] [--all]` | Static site (pages, backlinks, graph, search) from `publish: true` notes |
 | `monk export <NOTE> [--pdf]` | One note as a self-contained HTML page, or a PDF |
 | `monk links <NOTE>` | Outgoing links (including to missing notes) and backlinks |
+| `monk attachments [--orphans]` | Files that are not notes, and which notes use them |
+| `monk mentions <NOTE> [--link [N,...]] [--apply]` | Where other notes name a note without linking it; turn them into links |
+| `monk merge <INTO> <FROM> [--apply]` | Merge one note into another and point its links there |
+| `monk extract <NOTE> <HEADING> [--title T] [--apply]` | Move a heading's section into a new note; its links follow |
+| `monk outline <NOTE>` | A note's headings as a tree |
+| `monk random [--open]` | A random note |
 | `monk map [NOTE]` | Interactive mind map and graph views (offline HTML), or a Mermaid mind map / JSON; filter by `--tag`, `--folder` or a saved `--query` |
 | `monk capture [TEXT]` | Put a thought in the inbox (or today's daily note); reads stdin without TEXT |
 | `monk types` | Note types (defined and in use) and their properties |

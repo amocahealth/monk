@@ -96,12 +96,12 @@ Capture and periodic notes:
 - [x] `monk new --zettel` (timestamped unique notes, `.obsidian/zk-prefixer.json`)
 
 Links and content:
-- [ ] Block references (`[[Note#^id]]`, `^id` anchors) as `Block` nodes
-- [ ] Attachments as `File` nodes (images, PDF, audio, video), attachments-folder setting, orphan report
-- [ ] Callouts, footnotes, highlights; `%%comments%%` hide the links inside them *(partial: rendered by the editor and `monk publish`; the vault parser still indexes links inside `%%…%%`, a bug)*
-- [ ] Unlinked mentions: `monk mentions <note>`, with link patches on request
-- [ ] `monk merge <a> <b>` and `monk extract <note> <heading>` (note composer), links rewritten
-- [ ] `monk outline <note>`, `monk random`
+- [x] Block references (`[[Note#^id]]`, `^id` anchors) as `Block` nodes
+- [x] Attachments as `File` nodes (images, PDF, audio, video), attachments-folder setting, orphan report (`monk attachments --orphans`)
+- [x] Callouts, footnotes, highlights; `%%comments%%` hide the links inside them
+- [x] Unlinked mentions: `monk mentions <note>`, with link patches on request
+- [x] `monk merge <a> <b>` and `monk extract <note> <heading>` (note composer), links rewritten
+- [x] `monk outline <note>`, `monk random`
 
 Search:
 - [ ] Obsidian search operators (`tag:`, `path:`, `file:`, `line:`, `section:`, `task:`, `[prop:value]`, `/regex/`, `-`, `OR`) compiled to Cypher + full-text

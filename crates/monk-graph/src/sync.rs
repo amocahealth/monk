@@ -32,7 +32,7 @@ pub struct SyncReport {
 /// resolution or the projection changes, so that a graph written before is
 /// rewritten in full on its next sync, including notes whose files did not
 /// change. Stored on `(:Meta {key: 'index'})`.
-pub const INDEX_VERSION: i64 = 4;
+pub const INDEX_VERSION: i64 = 5;
 
 /// What the graph already holds about a note.
 struct Known {
@@ -239,6 +239,7 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
                 "alias": l.link.alias,
                 "via": l.link.via,
                 "order": l.link.order,
+                "block": l.link.block,
             })
         };
         let counted = match &l.target {
@@ -252,6 +253,42 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
         match &l.target {
             Target::Note(id) => links.push(row(id.as_str())),
             Target::Missing(name) => missing.push(row(name)),
+        }
+    }
+    // Links to attachments: to the `File` they reach, else `Missing`.
+    let mut files = Vec::new();
+    for n in notes {
+        for l in n
+            .links
+            .iter()
+            .filter(|l| monk_vault::is_attachment(&l.target))
+        {
+            let counted = match &l.file {
+                Some(_) => &mut report.links,
+                None => &mut report.missing_links,
+            };
+            *counted += 1;
+            if !dirty.contains(n.id.as_str()) {
+                continue;
+            }
+            let row = json!({
+                "from": n.id.as_str(),
+                "to": l.file.as_deref().unwrap_or(l.target.as_str()),
+                "kind": l.kind.as_str(),
+                "heading": l.heading,
+                "alias": l.alias,
+                "via": l.via,
+                "order": l.order,
+                "block": l.block,
+            });
+            match &l.file {
+                Some(path) => files.push(json!({
+                    "link": row,
+                    "name": path.rsplit('/').next().unwrap_or(path),
+                    "ext": path.rsplit_once('.').map(|(_, e)| e.to_lowercase()),
+                })),
+                None => missing.push(row),
+            }
         }
     }
     report.tags = notes.iter().map(|n| n.tags.len()).sum();
@@ -276,6 +313,24 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
             n.days
                 .iter()
                 .map(move |d| json!({ "from": n.id.as_str(), "day": d.day, "via": d.via }))
+        })
+        .collect();
+    let blocks: Vec<Value> = notes
+        .iter()
+        .filter(|n| dirty.contains(n.id.as_str()))
+        .flat_map(|n| {
+            n.blocks.iter().map(move |b| {
+                json!({
+                    "note": n.id.as_str(),
+                    "node": {
+                        "id": format!("{}#^{}", n.id.as_str(), b.id),
+                        "note_id": n.id.as_str(),
+                        "block_id": b.id,
+                        "line": b.line,
+                        "text": b.text,
+                    },
+                })
+            })
         })
         .collect();
     let tasks: Vec<Value> = notes
@@ -322,7 +377,7 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
         "UNWIND $renames AS r
              MATCH (n:Note {id: r.from})
              SET n.id = r.to, n.former_ids = r.former_ids",
-        "MATCH (n:Note)-[:HAS_TASK]->(t:Task) WHERE n.id IN $removed DETACH DELETE t",
+        "MATCH (n:Note)-[:HAS_TASK|HAS_BLOCK]->(t) WHERE n.id IN $removed DETACH DELETE t",
         "MATCH (n:Note) WHERE n.id IN $removed DETACH DELETE n",
         // The node's properties are replaced as a whole, so a property
         // removed from the frontmatter leaves the node too; only what the
@@ -332,21 +387,31 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
              WITH n, r, n.former_ids AS former
              SET n = r.node, n.former_ids = former, n.indexed_at = datetime()",
         "MATCH (a:Note)-[e:LINKS_TO|TAGGED|OF_TYPE|ON_DAY]->() WHERE a.id IN $dirty DELETE e",
-        "MATCH (a:Note)-[:HAS_TASK]->(t:Task) WHERE a.id IN $dirty DETACH DELETE t",
+        "MATCH (a:Note)-[:HAS_TASK|HAS_BLOCK]->(t) WHERE a.id IN $dirty DETACH DELETE t",
         "UNWIND $links AS l
              MATCH (a:Note {id: l.from}) MATCH (b:Note {id: l.to})
              CREATE (a)-[:LINKS_TO {kind: l.kind, heading: l.heading, alias: l.alias,
-                                    via: l.via, order: l.order}]->(b)",
+                                    via: l.via, order: l.order, block: l.block}]->(b)",
         "UNWIND $missing AS l
              MATCH (a:Note {id: l.from}) MERGE (m:Missing {name: l.to})
              CREATE (a)-[:LINKS_TO {kind: l.kind, heading: l.heading, alias: l.alias,
-                                    via: l.via, order: l.order}]->(m)",
+                                    via: l.via, order: l.order, block: l.block}]->(m)",
         "UNWIND $types AS t
              MATCH (a:Note {id: t.from}) MERGE (y:Type {name: t.name})
              CREATE (a)-[:OF_TYPE]->(y)",
         "UNWIND $tags AS t
              MATCH (a:Note {id: t.from}) MERGE (g:Tag {name: t.name})
              CREATE (a)-[:TAGGED]->(g)",
+        "UNWIND $files AS f
+             MATCH (a:Note {id: f.link.from}) MERGE (x:File {path: f.link.to})
+             SET x.name = f.name, x.ext = f.ext
+             CREATE (a)-[:LINKS_TO {kind: f.link.kind, heading: f.link.heading,
+                                    alias: f.link.alias, via: f.link.via,
+                                    order: f.link.order}]->(x)",
+        "UNWIND $blocks AS b
+             MATCH (a:Note {id: b.note})
+             CREATE (a)-[:HAS_BLOCK]->(k:Block)
+             SET k = b.node",
         "UNWIND $days AS d
              MATCH (a:Note {id: d.from}) MERGE (x:Date {day: d.day})
              CREATE (a)-[:ON_DAY {via: d.via}]->(x)",
@@ -359,6 +424,7 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
              MATCH (k:Task {id: t.node.id}) MERGE (x:Date {day: t.due})
              CREATE (k)-[:DUE_ON]->(x)",
         "MATCH (m:Missing) WHERE NOT EXISTS { (m)<-[:LINKS_TO]-() } DELETE m",
+        "MATCH (x:File) WHERE NOT EXISTS { (x)<-[:LINKS_TO]-() } DELETE x",
         "MATCH (x:Date) WHERE NOT EXISTS { (x)<-[:ON_DAY|DUE_ON]-() } DELETE x",
         "MATCH (g:Tag) WHERE NOT EXISTS { (g)<-[:TAGGED]-() } DELETE g",
         "MATCH (y:Type) WHERE NOT EXISTS { (y)<-[:OF_TYPE]-() } DELETE y",
@@ -376,6 +442,8 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
             "tags" => tags,
             "types" => types,
             "days" => days,
+            "files" => files,
+            "blocks" => blocks,
             "tasks" => tasks,
             "version" => INDEX_VERSION,
         },
@@ -587,6 +655,9 @@ fn note_row(n: &Note) -> Value {
     node.insert("props_hash".into(), json!(props_hash(n)));
     node.insert("word_count".into(), json!(n.word_count));
     node.insert("base_blocks".into(), json!(n.base_blocks));
+    node.insert("callouts".into(), json!(n.callouts));
+    node.insert("footnotes".into(), json!(n.footnotes));
+    node.insert("highlights".into(), json!(n.highlights));
     node.insert("type".into(), json!(n.note_type));
     for p in &n.props {
         node.insert(format!("{PROP_PREFIX}{}", p.key), property_value(&p.value));
@@ -601,7 +672,10 @@ pub const PROP_PREFIX: &str = "p_";
 /// A digest of what the scan's types made of the note: its type and its
 /// typed properties.
 fn props_hash(n: &Note) -> String {
-    let typed = json!({ "type": n.note_type, "props": n.props, "days": n.days });
+    // What the vault around the note makes of it: types, daily-note
+    // settings, and which attachments its links reach.
+    let files: Vec<&Option<String>> = n.links.iter().map(|l| &l.file).collect();
+    let typed = json!({ "type": n.note_type, "props": n.props, "days": n.days, "files": files });
     blake3::hash(typed.to_string().as_bytes())
         .to_hex()
         .to_string()

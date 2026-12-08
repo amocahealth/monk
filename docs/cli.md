@@ -349,6 +349,48 @@ case-insensitive. The command prints outgoing links (`(missing)` marks targets
 with no note), then links that are property values by property and position
 (`items: 1. Books/Dune` for a collection), then backlinks.
 
+## `monk attachments [--orphans] [-f text|json]`
+
+Every file that is not a note, a `.base` or a `.canvas`, with the notes that
+link, embed or name it in a property (`cover: Attachments/dune.svg`).
+`--orphans` lists only the unused ones. The last line says where new
+attachments go ([vault-format.md](vault-format.md#attachments)).
+
+## `monk mentions <NOTE> [--link [N,...]] [--apply]`
+
+Places where other notes use the note's title or an alias as plain words
+(case-insensitive, whole words; not in links, code, URLs, tags or
+`%%comments%%`), numbered, with the line. `--link` plans turning all of them
+into links, `--link 1,3` only those; `[[Name]]` when the words match the
+name exactly, else `[[Name|words]]`. Writes with `--apply`.
+
+## `monk merge <INTO> <FROM> [--apply]`
+
+Appends FROM's text to INTO (FROM's properties are added where INTO has
+none, and lists such as `tags` are joined), points every link to FROM at
+INTO, keeping `#Heading` and `#^block` parts since that text now lives in
+INTO, and moves FROM to `.trash/`. Shows the new text and every link change;
+writes only with `--apply`. If a note changed since it was read, nothing is
+trashed.
+
+## `monk extract <NOTE> <HEADING> [--title T] [--apply]`
+
+Moves the section under HEADING (to the next heading of the same or a higher
+level) into a new note in the same folder, named T or the heading, and puts
+`[[New note]]` in its place. Links to that heading now go to the new note;
+links to headings and blocks inside the section get the new note's name.
+Refuses if the new note exists. Writes only with `--apply`.
+
+## `monk outline <NOTE> [-f text|json]`
+
+The note's headings, indented by level, with their line numbers; headings in
+code blocks and comments are left out.
+
+## `monk random [--open]`
+
+Prints the path of a random note; `--open` opens it with the system's
+default app.
+
 ## `monk map [NOTE] [-d DEPTH] [--tags] [--tag T] [--folder F] [--query NAME] [-f html|mermaid|json] [-o PATH] [--open]`
 
 Draws your notes as a **mind map** and as a **graph**. With `NOTE`, the map

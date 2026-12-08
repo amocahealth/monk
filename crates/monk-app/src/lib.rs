@@ -551,6 +551,7 @@ impl App {
         let mut note = monk_vault::parse_note(Path::new(path), text);
         note.mtime = Some(Local::now().timestamp_millis());
         self.vault.schema().apply(&mut note);
+        monk_vault::attach(&mut note, &self.vault.file_index());
         let mut notes = self.notes.write().unwrap_or_else(|e| e.into_inner());
         match notes.iter_mut().find(|n| n.path == path) {
             Some(slot) => *slot = note,

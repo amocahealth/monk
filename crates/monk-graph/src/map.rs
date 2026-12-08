@@ -199,7 +199,7 @@ pub fn neighborhood(
         }
         let rows = relate.query(
             concat!(
-                "UNWIND $frontier AS k MATCH (:Note {id: k})-[:LINKS_TO]-(b) RETURN DISTINCT ",
+                "UNWIND $frontier AS k MATCH (:Note {id: k})-[:LINKS_TO]-(b) WHERE b:Note OR b:Missing RETURN DISTINCT ",
                 node_fields!(),
                 " ORDER BY key"
             ),
@@ -293,7 +293,7 @@ fn add_edges_among(
         .collect();
     let rows = relate.query(
         "UNWIND $ids AS id
-         MATCH (a:Note {id: id})-[r:LINKS_TO]->(b)
+         MATCH (a:Note {id: id})-[r:LINKS_TO]->(b) WHERE b:Note OR b:Missing
          RETURN a.id AS from_key, r.kind AS kind,
                 CASE WHEN b:Note THEN b.id ELSE '?' + b.name END AS key",
         &params! { "ids" => ids },

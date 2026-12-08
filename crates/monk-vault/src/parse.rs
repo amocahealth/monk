@@ -23,6 +23,12 @@ pub(crate) static MD_LINK: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// `[text](path.ext)` or `![alt](<path with spaces.png>)`: a Markdown
+/// link or embed of any path; those that are not attachments are skipped.
+static ASSET_LINK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(!?)\[[^\]\n]*\]\((?:<([^<>\n]+)>|([^)\s<>]+))(?:\s+\x22[^\x22]*\x22)?\)").unwrap()
+});
+
 /// Inside a Markdown table a wikilink's `|` is written `\|`
 /// (`[[Note\|alias]]`); the backslash belongs to neither the target nor
 /// the heading.
@@ -151,6 +157,13 @@ pub fn parse_note(rel_path: &Path, text: &str) -> Note {
     let (frontmatter, body) = split_frontmatter(text);
 
     let prose = strip_code(&body);
+    // The file line of the body's first line.
+    let first_line = frontmatter_block(text).map_or(1, |(_, b)| {
+        text[..b.as_ptr() as usize - text.as_ptr() as usize]
+            .matches('\n')
+            .count()
+            + 1
+    });
     let mut tags: BTreeSet<String> = frontmatter_list(&frontmatter, &["tags", "tag"])
         .into_iter()
         .filter_map(|t| normalize_tag(&t))
@@ -185,6 +198,10 @@ pub fn parse_note(rel_path: &Path, text: &str) -> Note {
         props: crate::props::inferred(&frontmatter),
         base_blocks: base_blocks(&body),
         tasks: crate::tasks::parse_tasks(text),
+        blocks: crate::content::blocks(&prose, first_line),
+        callouts: crate::content::callouts(&prose),
+        footnotes: crate::content::footnotes(&prose),
+        highlights: crate::content::highlights(&prose),
         days: Vec::new(),
         frontmatter,
         body,
@@ -319,9 +336,38 @@ pub fn base_blocks(body: &str) -> Vec<String> {
     out
 }
 
-/// Blank out fenced code blocks and inline code, keeping line structure, so
-/// that `[[x]]` or `#x` inside code is never read as a link or tag.
+/// Blank out `%%comments%%` (inline or over several lines; one left open
+/// runs to the end, as in Obsidian), keeping line breaks.
+pub(crate) fn strip_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_comment = false;
+    let mut rest = text;
+    while let Some(at) = rest.find("%%") {
+        let (before, after) = rest.split_at(at);
+        if in_comment {
+            out.extend(before.chars().filter(|&c| c == '\n'));
+        } else {
+            out.push_str(before);
+        }
+        in_comment = !in_comment;
+        rest = &after[2..];
+    }
+    if in_comment {
+        out.extend(rest.chars().filter(|&c| c == '\n'));
+    } else {
+        out.push_str(rest);
+    }
+    out
+}
+
+/// Blank out fenced code blocks, inline code and `%%comments%%`, keeping
+/// line structure, so that `[[x]]` or `#x` inside them is never read as a
+/// link or tag.
 pub(crate) fn strip_code(body: &str) -> String {
+    strip_comments(&strip_fences(body))
+}
+
+fn strip_fences(body: &str) -> String {
     let mut out = String::with_capacity(body.len());
     let mut fence: Option<&str> = None;
     for line in body.lines() {
@@ -382,6 +428,29 @@ fn extract_links(prose: &str, frontmatter: &Value) -> Vec<Link> {
             None,
             None,
         );
+    }
+
+    // Markdown links to attachments: `![alt](img/a.png)`, `[spec](a.pdf)`.
+    for cap in ASSET_LINK.captures_iter(prose) {
+        let (raw, angle) = match cap.get(2) {
+            Some(m) => (m.as_str(), true),
+            None => (cap.get(3).map_or("", |m| m.as_str()), false),
+        };
+        let raw = raw.split('#').next().unwrap_or(raw);
+        let target = if angle {
+            raw.to_owned()
+        } else {
+            percent_decode(raw)
+        };
+        if is_external(&target) || !crate::resolve::is_attachment(&target) {
+            continue;
+        }
+        let kind = if &cap[1] == "!" {
+            LinkKind::Embed
+        } else {
+            LinkKind::Link
+        };
+        push_link(&mut links, &target, None, None, kind, None, None);
     }
 
     // Wikilinks in frontmatter values (`author: "[[Jane]]"`) count too, and
@@ -449,13 +518,20 @@ fn push_link(
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
     };
+    // `[[Note#^id]]` reaches a block, not a heading.
+    let (heading, block) = match heading.map(str::trim) {
+        Some(h) if h.starts_with('^') => (None, clean(Some(&h[1..]))),
+        h => (clean(h), None),
+    };
     links.push(Link {
         target: target.to_owned(),
-        heading: clean(heading),
+        heading,
         alias: clean(alias),
         kind,
         via: via.map(str::to_owned),
         order,
+        block,
+        file: None,
     });
 }
 
@@ -477,6 +553,48 @@ mod tests {
 
     fn parse(text: &str) -> Note {
         parse_note(Path::new("Folder/My Note.md"), text)
+    }
+
+    #[test]
+    fn block_and_attachment_links() {
+        let n = parse_note(
+            Path::new("Notes/a.md"),
+            "[[Dune#^claim-1|the claim]] [[Dune#Plot]] ![](../img/a%20b.png) [spec](<docs/spec v2.pdf#page=3> \"Spec\") [ext](https://x.org/a.png) [n](Other.md)",
+        );
+        let got: Vec<_> = n
+            .links
+            .iter()
+            .map(|l| {
+                (
+                    l.target.as_str(),
+                    l.kind,
+                    l.heading.as_deref(),
+                    l.block.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Dune", monk_core::LinkKind::Link, None, Some("claim-1")),
+                ("Dune", monk_core::LinkKind::Link, Some("Plot"), None),
+                ("Other", monk_core::LinkKind::Link, None, None),
+                ("../img/a b.png", monk_core::LinkKind::Embed, None, None),
+                ("docs/spec v2.pdf", monk_core::LinkKind::Link, None, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn comments_hide_links_and_tags() {
+        let n = parse_note(
+            Path::new("a.md"),
+            "# A\nSee [[Shown]] %%not [[Hidden]] #secret%% and\n%%\n[[Also hidden]]\n- [ ] hidden task\n%%\n`%%` in code [[After code]]\n%% open to the end [[Gone]]",
+        );
+        let targets: Vec<_> = n.links.iter().map(|l| l.target.as_str()).collect();
+        assert_eq!(targets, ["Shown", "After code"]);
+        assert!(n.tags.is_empty());
+        assert!(n.tasks.is_empty());
     }
 
     #[test]

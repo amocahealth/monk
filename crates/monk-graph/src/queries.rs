@@ -7,7 +7,8 @@ use crate::{GraphError, Relate, Row, params};
 /// A note's neighbourhood: what it links to and what links to it.
 #[derive(Debug, Default)]
 pub struct Links {
-    /// `(id or missing name, exists)`
+    /// `(id or missing name, exists)`; a block link is `id#^block`, and
+    /// exists only if the note has that block.
     pub outgoing: Vec<(String, bool)>,
     pub backlinks: Vec<String>,
     /// Links that are a frontmatter property's value, by property and then
@@ -64,8 +65,11 @@ pub fn links(relate: &Relate, id: &str) -> Result<Links, GraphError> {
     let p = params! { "id" => id };
     let outgoing = relate
         .query(
-            "MATCH (:Note {id: $id})-[:LINKS_TO]->(t)
-             RETURN DISTINCT coalesce(t.id, t.name) AS target, t:Note AS exists
+            "MATCH (:Note {id: $id})-[e:LINKS_TO]->(t)
+             OPTIONAL MATCH (t)-[:HAS_BLOCK]->(b:Block {block_id: e.block})
+             RETURN DISTINCT coalesce(t.id, t.path, t.name)
+                      + CASE WHEN e.block IS NULL THEN '' ELSE '#^' + e.block END AS target,
+                    t:File OR (t:Note AND (e.block IS NULL OR b IS NOT NULL)) AS exists
              ORDER BY target",
             &p,
         )?
@@ -84,8 +88,8 @@ pub fn links(relate: &Relate, id: &str) -> Result<Links, GraphError> {
     let by_property = relate
         .query(
             "MATCH (:Note {id: $id})-[e:LINKS_TO]->(t) WHERE e.via IS NOT NULL
-             RETURN e.via AS via, e.order AS ord, coalesce(t.id, t.name) AS target,
-                    t:Note AS exists
+             RETURN e.via AS via, e.order AS ord, coalesce(t.id, t.path, t.name) AS target,
+                    t:Note OR t:File AS exists
              ORDER BY via, ord, target",
             &p,
         )?

@@ -4,8 +4,11 @@
 //! writes is through `edit`: [`Vault::apply_patch`] and [`Vault::apply_op`],
 //! for a [`Patch`] or [`FileOp`] the user has reviewed (docs/adr/0005).
 
+pub mod attachments;
 pub mod base;
+pub mod compose;
 pub mod conflicts;
+pub mod content;
 pub mod diff;
 mod edit;
 pub mod expr;
@@ -13,6 +16,7 @@ mod files;
 mod fix;
 pub mod frontmatter;
 pub mod history;
+pub mod mentions;
 mod parse;
 pub mod periodic;
 pub mod props;
@@ -33,7 +37,7 @@ pub use edit::{Applied, EDITABLE, EditError, FileOp, Patch, Saved, TRASH_DIR, fi
 pub use files::{MovePlan, TrashEntry};
 pub use fix::{FixPlan, FixSkip};
 pub use parse::{base_blocks, parse_note, percent_decode, percent_encode_path};
-pub use resolve::{ResolvedLink, Resolver, Target, link_key, name_keys};
+pub use resolve::{FileIndex, ResolvedLink, Resolver, Target, is_attachment, link_key, name_keys};
 pub use types::{CheckIssue, OBSIDIAN_TYPES, PropDef, Schema, TypeDef};
 pub use watch::{Batch, Debounce, VaultWatcher, WatchError};
 
@@ -59,6 +63,9 @@ pub struct ScanIssue {
 pub struct Scan {
     pub notes: Vec<Note>,
     pub issues: Vec<ScanIssue>,
+    /// Every other file (attachments, `.base`, `.canvas`, …), vault paths
+    /// sorted, hidden files left out.
+    pub files: Vec<String>,
 }
 
 pub struct Vault {
@@ -191,13 +198,22 @@ impl Vault {
             .filter_entry(|e| e.depth() == 0 || !skipped(e));
         for entry in walker {
             let entry = entry?;
-            if !entry.file_type().is_file() || !is_markdown(entry.path()) {
+            if !entry.file_type().is_file() {
                 continue;
             }
             let rel = entry
                 .path()
                 .strip_prefix(&self.root)
                 .expect("walkdir yields paths under the root");
+            if !is_markdown(entry.path()) {
+                if !rel
+                    .components()
+                    .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+                {
+                    scan.files.push(slash(rel));
+                }
+                continue;
+            }
             match fs::read_to_string(entry.path()) {
                 Ok(text) => {
                     let mut note = parse_note(rel, &text);
@@ -211,12 +227,44 @@ impl Vault {
             }
         }
         scan.notes.sort_by(|a, b| a.id.cmp(&b.id));
+        scan.files.sort();
         let schema = self.schema();
+        let files = FileIndex::new(scan.files.iter().cloned());
         for note in &mut scan.notes {
             schema.apply(note);
+            attach(note, &files);
         }
         Ok(scan)
     }
+
+    /// The vault's attachments and other non-note files, for
+    /// [`attach`]ing a note read on its own.
+    pub fn file_index(&self) -> FileIndex {
+        let files = self
+            .files()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|f| !matches!(f.kind, FileKind::Folder | FileKind::Note))
+            .map(|f| f.path);
+        FileIndex::new(files)
+    }
+}
+
+/// Point each of `note`'s links to an attachment at the file it reaches
+/// ([`monk_core::Link::file`]), if any.
+pub fn attach(note: &mut Note, files: &FileIndex) {
+    for l in &mut note.links {
+        if resolve::is_attachment(&l.target) {
+            l.file = files.resolve_from(&l.target, &note.path).map(str::to_owned);
+        }
+    }
+}
+
+fn slash(rel: &Path) -> String {
+    rel.components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// Modification time in milliseconds since the Unix epoch.

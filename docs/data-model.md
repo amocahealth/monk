@@ -16,8 +16,10 @@ the node and whatever is attached to it survive, and the old id goes into
 ## Harness graph: vault projection (today)
 
 ```
-(:Note)-[:LINKS_TO {kind, heading, alias, via, order}]->(:Note)
-(:Note)-[:LINKS_TO {kind, heading, alias, via, order}]->(:Missing)
+(:Note)-[:LINKS_TO {kind, heading, block, alias, via, order}]->(:Note)
+(:Note)-[:LINKS_TO {kind, heading, block, alias, via, order}]->(:Missing)
+(:Note)-[:LINKS_TO {kind, ...}]->(:File)
+(:Note)-[:HAS_BLOCK]->(:Block)
 (:Note)-[:TAGGED]->(:Tag)
 (:Note)-[:OF_TYPE]->(:Type)
 (:Note)-[:ON_DAY {via}]->(:Date)
@@ -36,11 +38,14 @@ the node and whatever is attached to it survive, and the old id goes into
 | `body` | string | Markdown without frontmatter (full-text indexed) |
 | `frontmatter` | string | Frontmatter as a JSON string (nested maps can't be property values) |
 | `hash` | string | BLAKE3 of the file; unchanged hash (and `props_hash`) means the node is skipped on sync |
-| `props_hash` | string | BLAKE3 of the note's type, typed properties and days: changes when `.obsidian/types.json`, `.monk/types/` or the daily-note settings change what an unchanged file means |
+| `props_hash` | string | BLAKE3 of the note's type, typed properties, days and the files its links reach: changes when `.obsidian/types.json`, `.monk/types/`, the daily-note settings or an added or removed attachment change what an unchanged file means |
 | `type` | string | The note type (`type: Book`), spelled as its definition spells it; absent without one |
 | `p_<property>` | as typed | Each frontmatter property but `tags`, `aliases` and `type`, by its type ([vault-format.md](vault-format.md#properties-and-types)): text and link targets as strings, numbers, booleans, dates as `YYYY-MM-DD` and datetimes as `YYYY-MM-DDTHH:MM:SS` strings (they sort and compare as text; `date(n.p_due)` makes a date), lists of strings. A value that does not fit its type is stored as written, and a map or mixed list as JSON text. Gone from the node when gone from the frontmatter |
 | `word_count` | int | Words outside code blocks |
 | `base_blocks` | list<string> | The YAML of each ` ```base ` block in the body, in order: views embedded in the note (`monk base NOTE.md --block N`) |
+| `callouts` | list<string> | The kind of each callout (`> [!tip]`), lower-cased, in order |
+| `footnotes` | list<string> | The names of the footnotes defined (`[^1]:`) |
+| `highlights` | list<string> | The text of each `==highlight==` |
 | `former_ids` | list<string> | Ids the note had before it was renamed, oldest first; never contains the current id. Absent until the first rename |
 | `indexed_at` | datetime | When the node was last written |
 
@@ -52,9 +57,11 @@ the node and whatever is attached to it survive, and the old id goes into
 | `Missing` | `name` (**unique**) | A `[[link]]` target with no note, as written. Shows notes you have linked to but not yet written |
 | `Type` | `name` (**unique**) | A note type in use (`Book`); types defined in `.monk/types/` but used by no note have no node |
 | `Date` | `day` (**unique**) | A day, `YYYY-MM-DD`, that a note or task is on. Gone when nothing is on it |
+| `File` | `path` (**unique**), `name`, `ext` | An attachment that a note links or embeds: any file but a note. Gone when no note links it |
+| `Block` | `id` (**unique**), `note_id`, `block_id`, `line`, `text` | A block with an id (`^edges`) ([vault-format.md](vault-format.md#what-monk-reads)). `id` is `<note id>#^<block id>`; rewritten whenever the note is |
 | `Task` | `id` (**unique**), `note_id`, `ordinal`, `line`, `text`, `status`, `mark`, `due`, `scheduled`, `start`, `done`, `block` | A `- [ ]` item ([vault-format.md](vault-format.md#tasks)). `id` is `<note id>#<ordinal>` (the task's place among the note's tasks, from 1), so it changes when tasks above it come and go; the note's tasks are rewritten whenever the note is. `status` is `todo`, `done`, `in_progress`, `cancelled` or `other`; dates are `YYYY-MM-DD` strings |
 
-Orphaned `Tag`, `Missing`, `Type` and `Date` nodes are deleted at the end of every sync.
+Orphaned `Tag`, `Missing`, `Type`, `Date` and `File` nodes are deleted at the end of every sync.
 
 `(:Meta {key: 'index', version})` records which indexing wrote the graph
 (`INDEX_VERSION`); a sync that finds another version rewrites every note and
@@ -66,6 +73,7 @@ edge.
 |---|---|
 | `kind` | `link` (`[[x]]`, `[t](x.md)`) or `embed` (`![[x]]`) |
 | `heading` | `Goals` in `[[x#Goals]]`, else absent |
+| `block` | `edges` in `[[x#^edges]]`, else absent. The edge goes to the note; `(:Note {id: x})-[:HAS_BLOCK]->(:Block {block_id: 'edges'})` is the block |
 | `alias` | `the plan` in `[[x\|the plan]]`, else absent |
 | `via` | The frontmatter property the link is the value of (`author` for `author: "[[Jane]]"`); absent for links in the body |
 | `order` | The link's position in that property's list, from 0 (a collection's `items`); absent for a single value |
@@ -80,8 +88,9 @@ of the date property or the property whose link names the day
 is `DUE_ON` that day. Because daily-note settings decide `ON_DAY`, the
 note's days count towards `props_hash`.
 
-Embeds of non-Markdown files (`![[diagram.png]]`) are attachments and create no
-edge (attachment nodes are planned).
+A link or embed of a file that is not a note (`![[diagram.png]]`,
+`[report](docs/q3.pdf)`) goes to its `File` node; one to a file that does not
+exist goes to `Missing`, like a note link.
 
 ### Indexes and constraints
 
@@ -94,6 +103,8 @@ edge (attachment nodes are planned).
 | `meta_key` | uniqueness | `Meta.key` |
 | `date_day` | uniqueness | `Date.day` |
 | `task_id` | uniqueness | `Task.id` |
+| `block_id` | uniqueness | `Block.id` |
+| `file_path` | uniqueness | `File.path` |
 | `note_title` | range | `Note.title` |
 | `note_text` | full-text | `Note.title`, `Note.body` |
 

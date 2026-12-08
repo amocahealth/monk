@@ -20,6 +20,7 @@ use walkdir::WalkDir;
 
 use crate::edit::{EditError, FileOp, Patch, TRASH_DIR, hash_bytes, io_err};
 use crate::fix::{FixSkip, Form, rewrite_links};
+use crate::resolve::FileIndex;
 use crate::resolve::is_attachment;
 use crate::{FileKind, Resolver, Target, Vault};
 
@@ -444,46 +445,6 @@ fn is_md(rel: &str) -> bool {
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("md"))
-}
-
-/// Attachment paths, for resolving `![[image.png]]` and `![](img/a.png)`:
-/// the exact path, else the shortest path ending with the target at a
-/// folder boundary; case is ignored.
-struct FileIndex {
-    by_path: HashMap<String, String>,
-    by_suffix: HashMap<String, Vec<String>>,
-}
-
-impl FileIndex {
-    fn new(paths: impl Iterator<Item = String>) -> Self {
-        let mut index = FileIndex {
-            by_path: HashMap::new(),
-            by_suffix: HashMap::new(),
-        };
-        for path in paths {
-            let key = path.to_lowercase();
-            for (i, _) in key.match_indices('/') {
-                index
-                    .by_suffix
-                    .entry(key[i + 1..].to_owned())
-                    .or_default()
-                    .push(path.clone());
-            }
-            index.by_path.insert(key, path);
-        }
-        for paths in index.by_suffix.values_mut() {
-            paths.sort_by_key(|p| (p.len(), p.clone()));
-        }
-        index
-    }
-
-    fn resolve(&self, target: &str) -> Option<&str> {
-        let key = target.trim().trim_start_matches('/').to_lowercase();
-        self.by_path
-            .get(&key)
-            .or_else(|| self.by_suffix.get(&key).and_then(|p| p.first()))
-            .map(String::as_str)
-    }
 }
 
 /// `rel`, or `rel` with ` 1`, ` 2`, ... before the extension, whichever

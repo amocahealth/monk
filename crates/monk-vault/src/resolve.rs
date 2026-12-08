@@ -132,10 +132,83 @@ pub fn link_key(target: &str) -> String {
     }
 }
 
-pub(crate) fn is_attachment(target: &str) -> bool {
+/// Whether a link target names a file that is not a note (it has an
+/// extension other than `.md`).
+pub fn is_attachment(target: &str) -> bool {
     target.rsplit_once('.').is_some_and(|(_, ext)| {
         !ext.eq_ignore_ascii_case("md") && !ext.contains('/') && ext.len() <= 5
     })
+}
+
+/// Attachment paths, for resolving `![[image.png]]` and `![](img/a.png)`:
+/// the exact path, else the shortest path ending with the target at a
+/// folder boundary; case is ignored.
+pub struct FileIndex {
+    by_path: HashMap<String, String>,
+    by_suffix: HashMap<String, Vec<String>>,
+}
+
+impl FileIndex {
+    pub fn new(paths: impl Iterator<Item = String>) -> Self {
+        let mut index = FileIndex {
+            by_path: HashMap::new(),
+            by_suffix: HashMap::new(),
+        };
+        for path in paths {
+            let key = path.to_lowercase();
+            for (i, _) in key.match_indices('/') {
+                index
+                    .by_suffix
+                    .entry(key[i + 1..].to_owned())
+                    .or_default()
+                    .push(path.clone());
+            }
+            index.by_path.insert(key, path);
+        }
+        for paths in index.by_suffix.values_mut() {
+            paths.sort_by_key(|p| (p.len(), p.clone()));
+        }
+        index
+    }
+
+    pub fn resolve(&self, target: &str) -> Option<&str> {
+        let key = target.trim().trim_start_matches('/').to_lowercase();
+        self.by_path
+            .get(&key)
+            .or_else(|| self.by_suffix.get(&key).and_then(|p| p.first()))
+            .map(String::as_str)
+    }
+
+    /// Resolve a link to an attachment written in note `from` (a vault
+    /// path): a Markdown link's path relative to the note's folder first,
+    /// then the path as written from the vault root, then by name.
+    pub fn resolve_from(&self, target: &str, from: &str) -> Option<&str> {
+        let target = target.trim();
+        let folder = from.rsplit_once('/').map_or("", |(f, _)| f);
+        if !target.starts_with('/')
+            && let Some(joined) = join_relative(folder, target)
+            && let Some(found) = self.by_path.get(&joined.to_lowercase())
+        {
+            return Some(found);
+        }
+        self.resolve(target)
+    }
+}
+
+/// `folder/target` with `.` and `..` worked out; `None` if it climbs out
+/// of the vault.
+fn join_relative(folder: &str, target: &str) -> Option<String> {
+    let mut parts: Vec<&str> = folder.split('/').filter(|p| !p.is_empty()).collect();
+    for p in target.split('/') {
+        match p {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            p => parts.push(p),
+        }
+    }
+    Some(parts.join("/"))
 }
 
 #[cfg(test)]
@@ -213,6 +286,32 @@ mod tests {
     #[test]
     fn dotted_names_are_not_attachments() {
         assert!(is_attachment("image.png"));
+        let files = FileIndex::new(
+            ["img/a b.png", "Notes/img/a b.png", "Attachments/cover.svg"]
+                .into_iter()
+                .map(String::from),
+        );
+        assert_eq!(
+            files.resolve_from("img/a b.png", "Notes/x.md"),
+            Some("Notes/img/a b.png")
+        );
+        assert_eq!(
+            files.resolve_from("../img/a b.png", "Notes/x.md"),
+            Some("img/a b.png")
+        );
+        assert_eq!(
+            files.resolve_from("img/a b.png", "x.md"),
+            Some("img/a b.png")
+        );
+        assert_eq!(
+            files.resolve_from("COVER.svg", "Notes/x.md"),
+            Some("Attachments/cover.svg")
+        );
+        assert_eq!(files.resolve_from("../../a.png", "Notes/x.md"), None);
+        assert_eq!(
+            files.resolve_from("./img/a b.png", "x.md"),
+            Some("img/a b.png")
+        );
         assert!(!is_attachment("Note.md"));
         assert!(!is_attachment("v1.2 release notes"));
     }

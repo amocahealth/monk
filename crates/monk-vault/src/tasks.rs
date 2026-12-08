@@ -30,7 +30,15 @@ pub fn parse_tasks(text: &str) -> Vec<Task> {
     });
     let mut out = Vec::new();
     let mut fence: Option<String> = None;
+    let mut in_comment = false;
     for (i, line) in text.lines().enumerate().skip(skip) {
+        // `%%comments%%` hide tasks; a line that starts inside one is not
+        // a task.
+        let commented = in_comment;
+        if fence.is_none() {
+            let code_free = crate::parse::INLINE_CODE.replace_all(line, "");
+            in_comment ^= code_free.matches("%%").count() % 2 == 1;
+        }
         let trimmed = line.trim_start().trim_start_matches(['>', ' ']);
         let first = trimmed.chars().next().filter(|c| *c == '`' || *c == '~');
         let marker: String = first
@@ -48,6 +56,9 @@ pub fn parse_tasks(text: &str) -> Vec<Task> {
                 continue;
             }
             None => {}
+        }
+        if commented {
+            continue;
         }
         let Some(cap) = TASK.captures(line) else {
             continue;

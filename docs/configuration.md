@@ -5,6 +5,9 @@ default, so the file can be empty. Unknown keys are an error, so a typo fails
 loudly. Relative paths are relative to the vault root.
 
 ```toml
+[vault]
+attachments_folder = "/"     # where new attachments go, unless .obsidian/app.json says: / root, ./ note's folder, ./sub, or a folder
+
 [graph]
 relate_bin = "relate"        # name on PATH, or an absolute path
 path = ".monk/graph"         # Relate store directory

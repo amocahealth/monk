@@ -300,3 +300,97 @@ fn days_and_tasks_meet_on_date_nodes() {
     assert_eq!(on("2026-12-08"), Vec::<String>::new());
     assert_eq!(count("MATCH (d:Date) RETURN count(d) AS n"), 1);
 }
+
+#[test]
+fn blocks_and_attachments() {
+    if !relate_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().join("vault");
+    fs::create_dir_all(vault.join("img")).unwrap();
+    fs::write(vault.join("img/cover.png"), "png").unwrap();
+    fs::write(vault.join("spare.pdf"), "pdf").unwrap();
+    fs::write(
+        vault.join("Dune.md"),
+        "A claim. ^claim\n\n> [!note]\n> ==Spice==",
+    )
+    .unwrap();
+    fs::write(
+        vault.join("Essay.md"),
+        "[[Dune#^claim]] [[Dune#^gone]] ![[cover.png]] ![](missing.png) %%[[Hidden]]%%",
+    )
+    .unwrap();
+    let relate = Relate::new("relate", dir.path().join("graph"));
+    let scan = || Vault::open(&vault).unwrap().scan().unwrap();
+    assert_eq!(scan().files, ["img/cover.png", "spare.pdf"]);
+    let r = sync_vault(&relate, &scan().notes).unwrap();
+    assert_eq!((r.links, r.missing_links), (3, 1));
+    let rows = |q: &str| -> Vec<String> {
+        let mut out: Vec<String> = relate
+            .query(q, &monk_graph::Params::new())
+            .unwrap()
+            .iter()
+            .map(|r| r["x"].as_str().unwrap_or("").to_owned())
+            .collect();
+        out.sort();
+        out
+    };
+    assert_eq!(
+        rows(
+            "MATCH (:Note {id: 'Essay'})-[e:LINKS_TO]->(t)
+              RETURN coalesce(t.id, t.path, t.name) + ' ' + coalesce(e.block, '-') AS x"
+        ),
+        [
+            "Dune claim",
+            "Dune gone",
+            "img/cover.png -",
+            "missing.png -"
+        ]
+    );
+    assert_eq!(
+        rows("MATCH (:Note {id: 'Dune'})-[:HAS_BLOCK]->(b:Block) RETURN b.id + ' ' + b.text AS x"),
+        ["Dune#^claim A claim."]
+    );
+    // A link to a block the note lacks.
+    assert_eq!(
+        rows(
+            "MATCH (s:Note)-[e:LINKS_TO]->(n:Note) WHERE e.block IS NOT NULL
+              AND NOT EXISTS { (n)-[:HAS_BLOCK]->(:Block {block_id: e.block}) }
+              RETURN s.id + ' ' + e.block AS x"
+        ),
+        ["Essay gone"]
+    );
+    assert_eq!(
+        queries::links(&relate, "Essay").unwrap().outgoing,
+        [
+            ("Dune#^claim".to_owned(), true),
+            ("Dune#^gone".to_owned(), false),
+            ("img/cover.png".to_owned(), true),
+            ("missing.png".to_owned(), false),
+        ]
+    );
+    assert_eq!(
+        rows("MATCH (n:Note {id: 'Dune'}) RETURN n.callouts[0] + ' ' + n.highlights[0] AS x"),
+        ["note Spice"]
+    );
+
+    // A new file turns a missing embed into a File; removing the embed
+    // removes the File node.
+    fs::write(vault.join("missing.png"), "png").unwrap();
+    sync_vault(&relate, &scan().notes).unwrap();
+    assert_eq!(
+        rows("MATCH (f:File) RETURN f.path AS x"),
+        ["img/cover.png", "missing.png"]
+    );
+    fs::write(vault.join("Essay.md"), "[[Dune#^claim]]").unwrap();
+    sync_vault(&relate, &scan().notes).unwrap();
+    assert_eq!(
+        rows("MATCH (f:File) RETURN f.path AS x"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        rows("MATCH (:Note)-[:HAS_BLOCK]->(b:Block) RETURN b.id AS x"),
+        ["Dune#^claim"]
+    );
+}

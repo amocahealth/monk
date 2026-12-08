@@ -84,6 +84,13 @@ pub struct Link {
     /// `items`); `None` in the body and for a single value.
     #[serde(default)]
     pub order: Option<usize>,
+    /// `id` in `[[Note#^id]]`: a link to a block of the note.
+    #[serde(default)]
+    pub block: Option<String>,
+    /// For a link to an attachment (`![[image.png]]`, `![](img/a.png)`):
+    /// the vault path of the file it reaches, when the scan found one.
+    #[serde(default)]
+    pub file: Option<String>,
 }
 
 /// A parsed Markdown note. The file on disk is the source of truth; this is
@@ -125,11 +132,36 @@ pub struct Note {
     /// The note's tasks (`- [ ] …` list items outside code), in order.
     #[serde(default)]
     pub tasks: Vec<Task>,
+    /// Blocks with an id (`^id` at the end of a paragraph or list item), in
+    /// order.
+    #[serde(default)]
+    pub blocks: Vec<Block>,
+    /// Callout kinds (`> [!note]` → `note`), lower-cased, in order.
+    #[serde(default)]
+    pub callouts: Vec<String>,
+    /// Footnote labels defined (`[^1]: …` → `1`), in order.
+    #[serde(default)]
+    pub footnotes: Vec<String>,
+    /// Highlighted text (`==text==`), in order.
+    #[serde(default)]
+    pub highlights: Vec<String>,
     /// The days the note is on: as a daily note, through a date property,
     /// or a link to a daily note. Filled in by a scan, which knows the
     /// vault's daily-note settings.
     #[serde(default)]
     pub days: Vec<DayRef>,
+}
+
+/// A block a link can reach: `Some text ^abc`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Block {
+    /// `abc`, without the `^`.
+    pub id: String,
+    /// Line in the file, from 1.
+    pub line: usize,
+    /// The block's text: its line without the id, or the line before a
+    /// lone `^id` line (after a table, quote or list).
+    pub text: String,
 }
 
 /// A day a note is on, and how.

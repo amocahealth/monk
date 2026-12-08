@@ -41,6 +41,7 @@ pub struct Config {
     pub history: HistoryConfig,
     pub git: GitConfig,
     pub publish: PublishConfig,
+    pub vault: VaultConfig,
     pub periodic: PeriodicConfig,
     pub tasks: TasksConfig,
     pub zettel: ZettelConfig,
@@ -72,6 +73,16 @@ impl Default for GitConfig {
             auto_push: false,
         }
     }
+}
+
+/// The vault's files.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VaultConfig {
+    /// Where new attachments go, when `.obsidian/app.json` has no
+    /// `attachmentFolderPath`: a folder, `./` (the note's folder) or
+    /// `./sub` (a folder inside it). Empty: the vault root.
+    pub attachments_folder: String,
 }
 
 /// Daily, weekly and monthly notes, when Obsidian's settings

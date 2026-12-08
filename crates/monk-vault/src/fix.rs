@@ -158,6 +158,19 @@ pub(crate) fn rewrite_links(
     text: &str,
     mut new_target: impl FnMut(&str, Form) -> Option<String>,
 ) -> String {
+    rewrite_headed_links(text, |name, _, form| {
+        new_target(name, form).map(|t| (t, None))
+    })
+}
+
+/// [`rewrite_links`], where the callback also sees a note link's heading
+/// (`Plot` in `[[Dune#Plot]]`, `None` for an attachment) and may replace
+/// it: `Some((target, Some(heading)))` writes `target#heading` (an empty
+/// heading drops the `#`), `Some((target, None))` keeps the heading.
+pub(crate) fn rewrite_headed_links(
+    text: &str,
+    mut new_target: impl FnMut(&str, Option<&str>, Form) -> Option<(String, Option<String>)>,
+) -> String {
     let mut out = String::with_capacity(text.len());
     let mut fence: Option<&str> = None;
     let mut in_frontmatter = false;
@@ -196,7 +209,7 @@ pub(crate) fn rewrite_links(
 fn rewrite_line(
     line: &str,
     markdown_links: bool,
-    new_target: &mut impl FnMut(&str, Form) -> Option<String>,
+    new_target: &mut impl FnMut(&str, Option<&str>, Form) -> Option<(String, Option<String>)>,
 ) -> String {
     let code: Vec<Range<usize>> = INLINE_CODE.find_iter(line).map(|m| m.range()).collect();
     let in_code = |r: &Range<usize>| code.iter().any(|c| r.start < c.end && c.start < r.end);
@@ -205,16 +218,30 @@ fn rewrite_line(
     for cap in WIKILINK.captures_iter(line) {
         let (whole, target) = (cap.get(0).unwrap(), cap.get(2).unwrap());
         // `[[Note\|alias]]` in a table: keep the backslash, change the name.
-        let (name, _) = unescape_pipe(
+        let (name, heading) = unescape_pipe(
             target.as_str(),
             cap.get(3).map(|m| m.as_str()),
             cap.get(4).is_some(),
         );
-        let range = target.start()..target.start() + name.len();
-        if !in_code(&whole.range())
-            && let Some(new) = new_target(name.trim(), Form::Wiki)
-        {
-            edits.push((range, new));
+        let name_range = target.start()..target.start() + name.len();
+        if in_code(&whole.range()) {
+            continue;
+        }
+        match new_target(name.trim(), heading.map(str::trim), Form::Wiki) {
+            Some((new, None)) => edits.push((name_range, new)),
+            Some((new, Some(h))) => {
+                let end = match (cap.get(3), heading) {
+                    (Some(m), Some(written)) => m.start() + written.len(),
+                    _ => name_range.end,
+                };
+                let new = if h.is_empty() {
+                    new
+                } else {
+                    format!("{new}#{h}")
+                };
+                edits.push((name_range.start..end, new));
+            }
+            None => {}
         }
     }
     if markdown_links {
@@ -234,13 +261,33 @@ fn rewrite_line(
                 None => ("", raw.as_str()),
             };
             let bare = rest.strip_suffix(".md").unwrap_or(rest);
-            if let Some(new) = new_target(bare, Form::Markdown) {
-                let new = if link.angle {
-                    new
+            let heading = link.heading.map(|h| {
+                if link.angle {
+                    h.as_str().to_owned()
                 } else {
-                    percent_encode_path(&new)
-                };
-                edits.push((link.target.range(), format!("{prefix}{new}")));
+                    percent_decode(h.as_str())
+                }
+            });
+            let encode = |s: &str| {
+                if link.angle {
+                    s.to_owned()
+                } else {
+                    percent_encode_path(s)
+                }
+            };
+            match new_target(bare, heading.as_deref(), Form::Markdown) {
+                Some((new, None)) => {
+                    edits.push((link.target.range(), format!("{prefix}{}", encode(&new))));
+                }
+                Some((new, Some(h))) => {
+                    let end = link.heading.map_or(link.target.end(), |m| m.end());
+                    let mut text = format!("{prefix}{}", encode(&new));
+                    if !h.is_empty() {
+                        text = format!("{text}#{}", encode(&h));
+                    }
+                    edits.push((link.target.start()..end, text));
+                }
+                None => {}
             }
         }
     }
@@ -265,7 +312,7 @@ fn rewrite_line(
                 Some(rest) => ("./", rest),
                 None => ("", raw.as_str()),
             };
-            if let Some(new) = new_target(rest, Form::Asset) {
+            if let Some((new, _)) = new_target(rest, None, Form::Asset) {
                 let new = if angle {
                     new
                 } else {

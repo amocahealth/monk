@@ -49,7 +49,7 @@ each row below names the phase it lands in.
 | Space | A vault (the app switches between vaults) | One harness graph per vault; Neo4j spans vaults |
 | Date object | Any `YYYY-MM-DD` daily note, date property or date link | `(:Date)` node that everything dated points to |
 | Bookmark object (web page) | A note of type `Bookmark` with `url:`, created by the clipper | `(:Note)` with `url` |
-| File / media object | The attachment file itself | `(:File)` node, `EMBEDS`/`LINKS_TO` edges |
+| File / media object | The attachment file itself | `(:File)` node, `LINKS_TO {kind: 'embed'}` or `{kind: 'link'}` edges |
 | Widgets sidebar | App sidebar: favourites, recent, pinned bases | none |
 | Version history | `.monk/history/` snapshots plus optional git | none |
 
@@ -67,13 +67,13 @@ Status: **done**, or the phase it is planned for.
 | Block handles: drag, turn into, duplicate | plugin | ✓ | Block handles over Markdown paragraphs, lists, headings | done |
 | Slash commands | ✓ | ✓ | `/` menu: headings, callouts, tables, embeds, templates | done |
 | `[[` link and `#` tag autocomplete | ✓ | `@` mention | Titles, paths and aliases; tags in use | done |
-| Callouts, highlights, footnotes, comments `%%…%%` | ✓ | partly | Rendered in the app and `monk publish`; the vault parser records them and hides links inside comments | done / 1.5 |
+| Callouts, highlights, footnotes, comments `%%…%%` | ✓ | partly | Rendered in the app and `monk publish`; the vault parser records them (`Note.callouts`, `footnotes`, `highlights`) and hides links and tags inside comments | done |
 | Math (LaTeX) | ✓ | ✓ | Rendered in Rust, bundled (shown as TeX today) | 4 |
 | Mermaid diagrams | ✓ | ✓ | Rendered in Rust, bundled | 4 |
 | Code blocks with highlighting | ✓ | ✓ | Rust-side highlighter (plain code today) | 4 |
 | Table editing | ✓ | ✓ (simple tables) | Markdown table editor | 4 |
 | Vim mode, spell check | ✓ | spell check | OS spell check in the edited block; Vim mode later | done / later |
-| Merge / split notes (note composer) | ✓ | none | `monk merge`, `monk extract`, links rewritten | 1.5 |
+| Merge / split notes (note composer) | ✓ | none | `monk merge`, `monk extract`, links rewritten | done |
 | Move/rename keeps links working | ✓ | ✓ (ids) | Rename detection; `monk mv` moves notes, attachments and folders and fixes links in one reviewed step | done |
 
 ### Linking, graph and discovery
@@ -81,15 +81,15 @@ Status: **done**, or the phase it is planned for.
 | Feature | O | A | Monk | Status |
 |---|---|---|---|---|
 | Wikilinks, heading links, aliases, embeds | ✓ | ✓ | Parsed and resolved like Obsidian | done |
-| Block references `^id` | ✓ | ✓ (blocks) | `Block` nodes, `[[Note#^id]]` | 1.5 |
+| Block references `^id` | ✓ | ✓ (blocks) | `Block` nodes, `[[Note#^id]]` | done |
 | Backlinks and outgoing links | ✓ | ✓ | `monk links`; backlinks pane in the app, outgoing links pane next | done / 4 |
-| Unlinked mentions | ✓ | none | `monk mentions <note>`, optional link patches | 1.5 |
+| Unlinked mentions | ✓ | none | `monk mentions <note>`, optional link patches | done (app pane: 4) |
 | Missing ("wanted") notes | ✓ | none | `Missing` nodes, `monk stats` | done |
 | Graph view, global and local, filters, groups | ✓ | ✓ | `monk map` today; live, Cypher-filtered view in the app | done / 4 |
 | Mind map | plugin | none | `monk map` | done |
 | Hover page preview | ✓ | ✓ | App | 4 |
-| Outline (headings) | ✓ | ✓ (TOC block) | App pane, `monk outline` | 1.5 / 4 |
-| Random note | ✓ | none | `monk random`, app command | 1.5 |
+| Outline (headings) | ✓ | ✓ (TOC block) | App pane, `monk outline` | done / 4 |
+| Random note | ✓ | none | `monk random`, app command | done / 4 |
 | Related notes / link suggestions | plugin | none | Agent `SUGGESTED_LINK` + semantic search | 3 |
 
 ### Structure: properties, types, databases
@@ -137,7 +137,7 @@ Status: **done**, or the phase it is planned for.
 
 | Feature | O | A | Monk | Status |
 |---|---|---|---|---|
-| Attachments (images, PDF, audio, video) | ✓ | ✓ | `File` nodes, attachments folder setting, orphan report | 1.5 |
+| Attachments (images, PDF, audio, video) | ✓ | ✓ | `File` nodes, attachments folder setting, orphan report (`monk attachments`) | done |
 | PDF viewing and highlights | ✓ (+ plugins) | view | App viewer; highlights in a sidecar note | 4 |
 | Canvas / whiteboard | ✓ (JSON Canvas) | none | Read `.canvas` into the graph (1.5); render (1.5); edit in the app (4) | 1.5 / 4 |
 | Freehand drawing | plugin (Excalidraw) | none | Drawing cards in the canvas | 6 |

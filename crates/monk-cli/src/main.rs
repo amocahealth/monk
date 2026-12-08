@@ -1,5 +1,6 @@
 //! `monk`: the command-line front door to a Monk vault.
 
+mod compose;
 mod days;
 mod share;
 mod types;
@@ -111,6 +112,60 @@ enum Cmd {
     },
     /// Show what a note links to and what links back to it.
     Links { note: String },
+    /// List attachments (every file that is not a note) and the notes that
+    /// link or embed them.
+    Attachments {
+        /// Only the ones no note links or embeds.
+        #[arg(long)]
+        orphans: bool,
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
+    },
+    /// List places where other notes name a note (its title or an alias)
+    /// without linking it. With --link, turn them into links.
+    Mentions {
+        note: String,
+        /// Plan links for all mentions, or for the numbered ones
+        /// (`--link 1,3`).
+        #[arg(long, num_args = 0.., value_delimiter = ',', value_name = "N")]
+        link: Option<Vec<usize>>,
+        /// Write the links (needs --link).
+        #[arg(long, requires = "link")]
+        apply: bool,
+    },
+    /// Merge note FROM into note INTO: FROM's text is appended, links to it
+    /// point at INTO, and FROM goes to the trash. Shows the changes; writes
+    /// them only with --apply.
+    Merge {
+        into: String,
+        from: String,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Move a heading's section into a new note in the same folder, leaving
+    /// a link behind; links to the heading follow. Shows the changes;
+    /// writes them only with --apply.
+    Extract {
+        note: String,
+        heading: String,
+        /// Name of the new note (default: the heading).
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Print a note's headings as a tree, with line numbers.
+    Outline {
+        note: String,
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
+    },
+    /// Print the path of a random note.
+    Random {
+        /// Also open it with the system's default app.
+        #[arg(long)]
+        open: bool,
+    },
     /// Draw a mind map / graph of a note's neighbourhood or the whole vault.
     Map {
         /// Note to center on (id, title or file name). Omit for the most
@@ -493,6 +548,19 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             };
             print_base(&r, format)?;
         }
+        Cmd::Attachments { orphans, format } => compose::attachments(root, orphans, format)?,
+        Cmd::Mentions { note, link, apply } => {
+            compose::mentions(root, relate, &note, link.as_deref(), apply)?;
+        }
+        Cmd::Merge { into, from, apply } => compose::merge(root, relate, &into, &from, apply)?,
+        Cmd::Extract {
+            note,
+            heading,
+            title,
+            apply,
+        } => compose::extract(root, relate, &note, &heading, title.as_deref(), apply)?,
+        Cmd::Outline { note, format } => compose::outline(root, &note, format)?,
+        Cmd::Random { open } => compose::random(root, open)?,
         Cmd::App => launch_app(root)?,
         Cmd::Watch { debounce } => watch(root, relate, debounce)?,
         Cmd::Links { note } => {

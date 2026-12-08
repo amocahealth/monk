@@ -1,6 +1,6 @@
 ---
 title: "Phase 6: Links and content (PLAN.md phase 1.5)"
-status: todo
+status: completed
 priority: P1
 effort: "5d"
 dependencies: [2]
@@ -57,6 +57,19 @@ Unlinked mentions, merge/extract, outline and random work from the CLI.
 6. Merge: append b into a, rewrite every link to b to point at a, trash b — one combined preview. Extract: move a heading section into a new note, leave a link, and rewrite `[[note#heading]]` links.
 7. `monk outline` prints the heading tree. `monk random` prints a random note path (`--open` uses the system opener).
 
+## Outcome
+
+- Departure from step 2: a block link stays `LINKS_TO {block}` to the note
+  (not a `Missing` fallback), so backlinks and maps keep counting it; a block
+  the note lacks shows as `(missing)` in `monk links` (`Note#^id`).
+- Extract moves everything up to the next heading of the same or a higher
+  level, footnote definitions included, as Obsidian's note composer does.
+- Attachments count as used when a property's value is their path
+  (`cover: Attachments/dune.svg`), so a `.base` cards view's images are not
+  reported as orphans.
+- Editor and vault parse callouts, footnotes and highlights separately: the
+  editor needs spans and nesting, the vault only what is there (`content.rs`).
+
 ## Tests
 
 - `%%` regression test.
@@ -67,11 +80,11 @@ Unlinked mentions, merge/extract, outline and random work from the CLI.
 
 ## Todo
 
-- [ ] Fix %%comments%% hiding links (regression test)
-- [ ] Block nodes + block links
-- [ ] File nodes + attachments folder + orphan report
-- [ ] Callouts / footnotes / highlights in the vault parser
-- [ ] monk mentions (+ --link patches)
-- [ ] monk merge / monk extract
-- [ ] monk outline / monk random
-- [ ] Docs, parity fix, ticks
+- [x] Fix %%comments%% hiding links (regression test)
+- [x] Block nodes + block links
+- [x] File nodes + attachments folder + orphan report
+- [x] Callouts / footnotes / highlights in the vault parser
+- [x] monk mentions (+ --link patches)
+- [x] monk merge / monk extract
+- [x] monk outline / monk random
+- [x] Docs, parity fix, ticks
