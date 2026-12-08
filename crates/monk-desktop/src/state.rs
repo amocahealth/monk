@@ -39,6 +39,8 @@ pub enum View {
     },
     /// The graph view (its tab is `monk_app::layout::GRAPH_TAB`).
     Graph,
+    /// A `.canvas` board, as last read or saved.
+    Canvas(monk_app::canvas::CanvasDoc),
 }
 
 impl View {
@@ -55,6 +57,7 @@ impl View {
             View::Empty | View::Graph => None,
             View::Note(n) => Some(&n.path),
             View::Base { path, .. } | View::Image { path, .. } | View::Other { path } => Some(path),
+            View::Canvas(doc) => Some(&doc.path),
         }
     }
 }

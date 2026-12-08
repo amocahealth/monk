@@ -522,3 +522,37 @@ pre.diff { font-size: 0.8em; max-height: 40vh; overflow: auto; }
 .gnode text { fill: var(--fg); }
 .gnode.dim { opacity: 0.25; }
 .gnode.hot circle, .gnode:hover circle { stroke: var(--fg); }
+
+/* The canvas editor */
+.canvas-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.canvas-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.canvas-title { font-size: 18px; margin: 0 8px 0 0; }
+.canvas-add-file { width: 200px; font-size: 13px; }
+.canvas-edge-label { width: 160px; font-size: 13px; }
+.canvas-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--bg-side); cursor: grab; outline: none;
+  background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 24px 24px; }
+.canvas-stage.panning { cursor: grabbing; }
+.canvas-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.canvas-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.cedge line { stroke: var(--muted); stroke-width: 2; }
+.cedge polygon { fill: var(--muted); }
+.cedge text { fill: var(--fg); font-size: 13px; paint-order: stroke; stroke: var(--bg-side); stroke-width: 4px; }
+.cedge line.cedge-hit { stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+.cedge.picked line:not(.cedge-hit) { stroke: var(--accent); }
+.cedge.picked polygon { fill: var(--accent); }
+.cnode { position: absolute; display: flex; flex-direction: column; border: 2px solid var(--line); border-radius: 10px; background: var(--bg); overflow: hidden; cursor: move; font-size: 14px; }
+.cnode.group { background: rgba(127, 127, 127, 0.06); border-style: dashed; overflow: visible; }
+.cnode.picked { box-shadow: 0 0 0 2px var(--accent); }
+.cnode-head { padding: 4px 10px; font-weight: 600; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.cnode-body { flex: 1; padding: 6px 12px; overflow: auto; }
+.cnode-body > :first-child { margin-top: 0; }
+.cnode-label { position: absolute; top: -26px; left: 0; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.cnode-image { max-width: 100%; max-height: 100%; display: block; margin: auto; }
+.cnode-write { flex: 1; width: 100%; border: none; resize: none; padding: 6px 12px; font: inherit; background: var(--bg); color: inherit; outline: none; }
+.cnode-resize { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+.cnode.c1 { border-color: #e5484d; } .cedge.c1 line { stroke: #e5484d; } .cedge.c1 polygon { fill: #e5484d; }
+.cnode.c2 { border-color: #f76b15; } .cedge.c2 line { stroke: #f76b15; } .cedge.c2 polygon { fill: #f76b15; }
+.cnode.c3 { border-color: #e2b400; } .cedge.c3 line { stroke: #e2b400; } .cedge.c3 polygon { fill: #e2b400; }
+.cnode.c4 { border-color: #30a46c; } .cedge.c4 line { stroke: #30a46c; } .cedge.c4 polygon { fill: #30a46c; }
+.cnode.c5 { border-color: #00a2c7; } .cedge.c5 line { stroke: #00a2c7; } .cedge.c5 polygon { fill: #00a2c7; }
+.cnode.c6 { border-color: #8e4ec6; } .cedge.c6 line { stroke: #8e4ec6; } .cedge.c6 polygon { fill: #8e4ec6; }

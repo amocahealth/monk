@@ -7,6 +7,7 @@
 //! graph in sync as the single writer while the app runs.
 
 pub mod assets;
+pub mod canvas;
 mod capture;
 pub mod commands;
 pub mod deeplink;

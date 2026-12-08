@@ -1,6 +1,7 @@
 //! The window: layout, shortcuts, and the pieces that float above it
 //! (status bar, quick switcher, new-note prompt, block menu, toasts).
 
+pub mod canvas;
 pub mod editor;
 pub mod graph;
 pub mod layout;
@@ -134,6 +135,7 @@ pub(crate) fn ShownView() -> Element {
         Kind::Base => rsx! { panels::BaseView {} },
         Kind::File => rsx! { panels::FileView {} },
         Kind::Graph => rsx! { graph::GraphView {} },
+        Kind::Canvas => rsx! { canvas::CanvasView {} },
         Kind::Empty => rsx! { EmptyState {} },
     }
 }
@@ -145,6 +147,7 @@ enum Kind {
     Base,
     File,
     Graph,
+    Canvas,
 }
 
 fn ui_view_kind() -> Kind {
@@ -155,6 +158,7 @@ fn ui_view_kind() -> Kind {
         View::Base { .. } => Kind::Base,
         View::Image { .. } | View::Other { .. } => Kind::File,
         View::Graph => Kind::Graph,
+        View::Canvas(_) => Kind::Canvas,
     }
 }
 

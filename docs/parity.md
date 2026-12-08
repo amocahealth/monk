@@ -140,7 +140,7 @@ Status: **done**, or the phase it is planned for.
 |---|---|---|---|---|
 | Attachments (images, PDF, audio, video) | ✓ | ✓ | `File` nodes, attachments folder setting, orphan report (`monk attachments`) | done |
 | PDF viewing and highlights | ✓ (+ plugins) | view | App viewer; highlights in a sidecar note | 4 |
-| Canvas / whiteboard | ✓ (JSON Canvas) | none | `.canvas` in the graph and drawn offline (`monk canvas`); edit in the app (4) | done / 4 |
+| Canvas / whiteboard | ✓ (JSON Canvas) | none | `.canvas` in the graph and drawn offline (`monk canvas`); edited in the app (cards, files, groups, edges, colours) | done |
 | Freehand drawing | plugin (Excalidraw) | none | Drawing cards in the canvas | 6 |
 | Slides from a note | ✓ | none | `---`-separated slides, offline HTML | 6 |
 

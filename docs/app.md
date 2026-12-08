@@ -248,8 +248,21 @@ and recent notes above the file list. Bookmarks live in
   Every edit goes through the same hash-checked save as typing, history included.
   A ` ```base ` block in a note draws the same way.
 - **Images** in the vault open in the window and embed in notes
-  (`![[x.png]]`), as do audio, video and PDFs (see Editing). `.canvas`
-  files are listed but not shown yet.
+  (`![[x.png]]`), as do audio, video and PDFs (see Editing).
+- **Canvases** (`.canvas`, JSON Canvas) open as boards. Drag a card to
+  move it (a group takes the cards inside it along) and its bottom right
+  corner to resize it. Double-click a text card or a group to write in
+  it; Esc drops the change. Double-click a file card's title to open the
+  file in a new tab. **Add card** puts a text card in the middle of the
+  view, and the field next to it adds a note or file. Shift+click picks
+  more than one card: **Connect** joins two (with an arrow), **Group**
+  boxes them. Click a link to pick it and give it a label. **Colour**
+  sets one of the six JSON Canvas colours, Delete removes what is picked.
+  Drag the background to pan, and use the wheel or the buttons to zoom.
+  Every finished change is saved at once through the same hash-checked
+  save as a note (history included); keys Monk does not know stay in the
+  file, so Obsidian reads it as before. If the file changed on disk in
+  the meantime, the board reloads instead of overwriting it.
 - **Links**: a wikilink opens its note. A link to a note that does not exist
   creates it, as in Obsidian. Web links open in the browser.
 
@@ -273,13 +286,12 @@ These are tracked in [PLAN.md](../PLAN.md), phase 4:
 - several vaults in one window (each vault opens a window of its own);
 - `monk://` registration on macOS and Windows (no app bundle or installer yet);
 - a tray icon and a global capture hotkey;
-- the canvas editor in the app;
 - syntax colours inside source mode (code blocks are coloured in live preview).
 
 ## Code
 
 | Crate | Job |
 |---|---|
-| `monk-app` | Vault state behind the window: scan, saves, views, capture, watching, graph sync, the recent-vault list, deep links, settings, embeds, typed property fields, the media asset server |
+| `monk-app` | Vault state behind the window: scan, saves, views (cell edits, board moves), capture, watching, graph sync, the recent-vault list, deep links, settings, embeds, typed property fields, the media asset server, tabs and splits, the graph view's query and layout, canvas edits |
 | `monk-editor` | The editor model: blocks, moves, turn into, live-preview rendering, slash menu, triggers, fuzzy matching, tables, Vim keys, and the bundled renderers (syntect highlighting, math-core MathML, mermaid-rs-renderer SVG). No GUI |
 | `monk-desktop` | The `monk-app` binary: Dioxus components (`ui/`), signals (`state.rs`), actions on them (`actions.rs`), and `bridge.rs`, which holds the app's only two lines of JavaScript |

@@ -17,6 +17,7 @@ use monk_editor::slash::{self, complete_link, insert_snippet};
 use monk_editor::table::Table;
 use monk_editor::vim::{Key as VimKey, Mode as VimMode, Step as VimStep, Vim};
 use monk_editor::{Change, byte_to_utf16, fuzzy::fuzzy_filter};
+use monk_vault::canvas::Canvas;
 use monk_vault::{Applied, FileKind, Saved};
 use serde_json::Map;
 
@@ -119,6 +120,15 @@ fn show(s: &Session, mut ui: Ui, path: &str) {
             path: path.to_owned(),
             view: None,
             result: s.app.base(path, None).map_err(|e| e.to_string()),
+        },
+        "canvas" => match s.app.canvas(path) {
+            Ok(doc) => View::Canvas(doc),
+            Err(e) => {
+                ui.error(e.to_string());
+                View::Other {
+                    path: path.to_owned(),
+                }
+            }
         },
         _ if is_image(path) => View::Image {
             path: path.to_owned(),
@@ -813,6 +823,18 @@ pub fn on_changes(s: &Session, mut ui: Ui, changes: &Changes) {
                 }),
             }
         }
+        "canvas" => {
+            let ours = match &*ui.view.peek() {
+                View::Canvas(doc) => Some(doc.hash.clone()),
+                _ => None,
+            };
+            if let Some(ours) = ours
+                && let Ok(doc) = s.app.canvas(&path)
+                && doc.hash != ours
+            {
+                ui.view.set(View::Canvas(doc));
+            }
+        }
         "base" => {
             let shown = match &*ui.view.peek() {
                 View::Base { view, .. } => Some(view.clone()),
@@ -828,6 +850,40 @@ pub fn on_changes(s: &Session, mut ui: Ui, changes: &Changes) {
         }
         _ => {}
     }
+}
+
+/// Change the open canvas with `edit` (which says whether it changed
+/// anything) and save it, hash-checked. If the file changed on disk in
+/// the meantime, the disk version is loaded instead and nothing is lost
+/// but this edit.
+pub fn canvas_edit(s: &Session, mut ui: Ui, edit: impl FnOnce(&mut Canvas) -> bool) {
+    let View::Canvas(mut doc) = ui.view.peek().clone() else {
+        return;
+    };
+    if !edit(&mut doc.canvas) {
+        return;
+    }
+    match s.app.save_canvas(&doc) {
+        Ok(Saved::Written { hash }) => {
+            doc.hash = hash;
+            ui.view.set(View::Canvas(doc));
+        }
+        Ok(Saved::Conflict { .. }) => {
+            ui.error(format!(
+                "{} changed on disk; reloaded it, try again",
+                doc.path
+            ));
+            show(s, ui, &doc.path);
+        }
+        Err(e) => ui.error(format!("cannot save {}: {e}", doc.path)),
+    }
+}
+
+/// A seed for new canvas ids: the clock, so two edits never share one.
+pub fn id_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64)
 }
 
 /// Tabs of files deleted or moved away close, except the shown one: a

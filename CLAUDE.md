@@ -40,7 +40,7 @@ is missing, say that the graph tests were skipped; don't report them as passing.
 | `monk-embed` | Embeddings: note chunking, the local Model2Vec model (fetched only by `monk model fetch`, checked against pinned digests), a hashed fallback ([ADR 0012](docs/adr/0012-embedding-provider.md)) |
 | `monk-memory` | Long-term memory: promote notes into Neo4j (`relate push` from a staging store), recall read-only over the HTTP Query API ([docs/memory.md](docs/memory.md)) |
 | `monk-cli` | The `monk` binary. Argument parsing and printing only |
-| `monk-app` | The desktop app's core, no GUI: vault state, saves, `.base` views, capture, watching, graph sync (owns a `relate serve`), `init_vault`, recent vaults, `monk://` deep links, settings, embeds and hover previews, typed property fields, the media asset server (`assets.rs`, behind the `monkfile:` protocol) |
+| `monk-app` | The desktop app's core, no GUI: vault state, saves, `.base` views, capture, watching, graph sync (owns a `relate serve`), `init_vault`, recent vaults, `monk://` deep links, settings, embeds and hover previews, typed property fields, the media asset server (`assets.rs`, behind the `monkfile:` protocol), base view edits, tabs and splits (`layout.rs`), the graph view's query, canvas edits |
 | `monk-editor` | The editor model, no GUI: blocks, moves, live-preview rendering, slash menu, fuzzy matching, the table grid, Vim keys, and the bundled renderers (`highlight.rs`, `math.rs`, `mermaid.rs`; ADR 0014) |
 | `monk-desktop` | The `monk-app` binary: Dioxus components that draw state and forward events ([docs/app.md](docs/app.md)) |
 

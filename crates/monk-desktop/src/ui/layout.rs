@@ -201,6 +201,15 @@ fn Preview(path: String) -> Element {
                 }
             }
         }
+        "canvas" => match s.app.canvas(&path) {
+            Ok(doc) => rsx! {
+                div { class: "empty preview",
+                    h1 { class: "note-title", "{title(&path)}" }
+                    "{doc.canvas.nodes.len()} cards, {doc.canvas.edges.len()} links. Click to edit."
+                }
+            },
+            Err(e) => rsx! { div { class: "error-box", "{e}" } },
+        },
         "base" => match s.app.base(&path, None) {
             Ok(r) => rsx! {
                 div { class: "base preview",

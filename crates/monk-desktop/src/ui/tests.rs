@@ -633,3 +633,27 @@ fn the_graph_view_draws_notes_as_svg_without_script() {
     assert!(!html.contains("<script"));
     assert!(!html.contains("https://"));
 }
+
+#[test]
+fn a_canvas_opens_as_an_editable_board() {
+    let vault = example_vault();
+    let html = render(vault.path(), Some("Projects/Monk board.canvas"), false);
+    assert!(html.contains("class=\"canvas-stage\""));
+    // A text card's Markdown, a file card's note, a group's label.
+    assert!(html.contains(">Goal<"), "the text card's heading");
+    assert!(html.contains("class=\"cnode text c4"), "a preset colour");
+    assert!(html.contains(">Monk.md<"), "the file card's name");
+    assert!(
+        html.contains("class=\"cnode-label\">Monk<"),
+        "the group label"
+    );
+    // Edges, with their label and an arrowhead where the file asks.
+    assert!(html.contains(">drives<"));
+    assert_eq!(
+        html.matches("<polygon").count(),
+        3,
+        "every edge ends in an arrow by default"
+    );
+    assert!(html.contains("left: -420px; top: -200px; width: 300px; height: 120px;"));
+    assert!(!html.contains("<script"));
+}

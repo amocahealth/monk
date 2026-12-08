@@ -707,3 +707,39 @@ fn the_graph_view_runs_typed_and_saved_queries_read_only() {
     let again = app.graph_view(&GraphQuery::default()).unwrap();
     assert_eq!(again.nodes.len(), all.nodes.len());
 }
+
+#[test]
+fn canvas_edits_save_hash_checked() {
+    use monk_app::canvas;
+    let (dir, app) = vault();
+    fs::write(
+        dir.path().join("Board.canvas"),
+        "{\"nodes\":[{\"id\":\"a\",\"type\":\"text\",\"x\":0,\"y\":0,\"width\":100,\"height\":50,\"text\":\"A\"}],\"edges\":[]}",
+    )
+    .unwrap();
+    let mut doc = app.canvas("Board.canvas").unwrap();
+    let id = canvas::add_text(&mut doc.canvas, 300.0, 0.0, "B", 7);
+    canvas::connect(&mut doc.canvas, "a", &id, 8).unwrap();
+    assert!(matches!(
+        app.save_canvas(&doc).unwrap(),
+        Saved::Written { .. }
+    ));
+    let back = app.canvas("Board.canvas").unwrap();
+    assert_eq!(back.canvas, doc.canvas);
+    assert!(
+        fs::read_to_string(dir.path().join("Board.canvas"))
+            .unwrap()
+            .contains("\t\"nodes\"")
+    );
+    // The file changed since `doc` was read: not overwritten.
+    canvas::move_node(&mut doc.canvas, "a", 5.0, 5.0);
+    assert!(matches!(
+        app.save_canvas(&doc).unwrap(),
+        Saved::Conflict { .. }
+    ));
+    assert_eq!(app.canvas("Board.canvas").unwrap().canvas, back.canvas);
+    // History has the version before the edit.
+    assert!(!app.versions("Board.canvas").unwrap().is_empty());
+    fs::write(dir.path().join("Bad.canvas"), "not json").unwrap();
+    assert!(app.canvas("Bad.canvas").is_err());
+}
