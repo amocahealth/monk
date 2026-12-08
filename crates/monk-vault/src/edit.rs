@@ -6,6 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::Vault;
+#[cfg(test)]
+use crate::diff::DiffLine;
+use crate::diff::{Hunk, line_diff};
 
 #[derive(Debug, thiserror::Error)]
 pub enum EditError {
@@ -25,14 +28,6 @@ pub enum EditError {
     History(#[from] crate::history::HistoryError),
 }
 
-/// One changed line, 1-based, for showing the user.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LineChange {
-    pub line: usize,
-    pub before: String,
-    pub after: String,
-}
-
 /// A proposed change to one note.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Patch {
@@ -41,7 +36,8 @@ pub struct Patch {
     /// BLAKE3 hex of the text the patch was computed from.
     pub base_hash: String,
     pub new_text: String,
-    pub changes: Vec<LineChange>,
+    /// What changes, for the preview.
+    pub hunks: Vec<Hunk>,
 }
 
 impl Patch {
@@ -50,9 +46,17 @@ impl Patch {
         Patch {
             path: path.to_owned(),
             base_hash: blake3::hash(old_text.as_bytes()).to_hex().to_string(),
-            changes: changed_lines(old_text, &new_text),
+            hunks: line_diff(old_text, &new_text),
             new_text,
         }
+    }
+
+    /// Lines added and lines removed, as `(added, removed)`.
+    pub fn counts(&self) -> (usize, usize) {
+        self.hunks
+            .iter()
+            .map(Hunk::counts)
+            .fold((0, 0), |(a, r), (x, y)| (a + x, r + y))
     }
 }
 
@@ -578,23 +582,6 @@ pub fn file_stem_for(title: &str) -> String {
     }
 }
 
-/// Lines that differ between two texts with the same line structure (the
-/// fixes Monk makes never add or remove lines). Extra lines on either side
-/// are reported too, so nothing is hidden if that ever changes.
-fn changed_lines(old: &str, new: &str) -> Vec<LineChange> {
-    let (a, b): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
-    (0..a.len().max(b.len()))
-        .filter_map(|i| {
-            let (before, after) = (a.get(i).copied(), b.get(i).copied());
-            (before != after).then(|| LineChange {
-                line: i + 1,
-                before: before.unwrap_or_default().to_owned(),
-                after: after.unwrap_or_default().to_owned(),
-            })
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -607,13 +594,13 @@ mod tests {
         fs::write(&file, "one\r\ntwo\r\n").unwrap();
 
         let patch = Patch::new("A.md", "one\r\ntwo\r\n", "one\r\nTWO\r\n".into());
+        assert_eq!(patch.counts(), (1, 1));
         assert_eq!(
-            patch.changes,
-            [LineChange {
-                line: 2,
-                before: "two".into(),
-                after: "TWO".into()
-            }]
+            patch.hunks[0].lines[1..],
+            [
+                DiffLine::Removed("two".into()),
+                DiffLine::Added("TWO".into())
+            ]
         );
         assert_eq!(vault.apply_patch(&patch).unwrap(), Applied::Written);
         assert_eq!(fs::read_to_string(&file).unwrap(), "one\r\nTWO\r\n");

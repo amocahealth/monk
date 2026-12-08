@@ -73,7 +73,7 @@ Writing to the vault:
 - [x] History: snapshots in `.monk/history/` (by `watch` and before every patch, move and trash); `monk history <note>`, `monk restore <note> <version>`; retention in `[history]`
 - [ ] `monk mv` for attachments and folders (links to `![[image.png]]` resolve by file name today; a folder move is many note moves)
 - [ ] History for app saves (`Vault::write_text`), throttled like Obsidian's file recovery *(partial: every save snapshots; throttling missing)*
-- [ ] `monk restore` and patch previews: show a real line diff when lines are added or removed (today the preview compares line by line)
+- [x] `monk restore` and patch previews: show a real line diff when lines are added or removed (unified hunks via `similar`, `monk_vault::diff`)
 
 Properties and types:
 - [ ] Typed properties: text, number, checkbox, date, datetime, list, link; types read from `.obsidian/types.json`; typed values in the graph; link-valued properties as `LINKS_TO {via}`
@@ -220,7 +220,7 @@ own ADR.
 - [x] Export to static HTML and print to PDF (`monk export <note> [--pdf]`, a self-contained page; PDF via a local headless Chromium)
 - [ ] Git in the app: status, a sync button with the pull preview, auto-commit while the app runs, print a note
 - [ ] `monk publish`: `![[Note]]` transclusion, tag pages, rendered math and Mermaid (with phase 4's bundled renderers), `[publish]` include/exclude folders
-- [ ] Pull previews and `--keep both` previews: show a real line diff (same fix as the phase 1.5 history item)
+- [x] Pull previews and `--keep both` previews: show a real line diff (same fix as the phase 1.5 history item)
 - [ ] Git LFS and large attachments: skip or warn when a pull brings files over a size limit
 
 ## Phase 6: Ecosystem and platforms

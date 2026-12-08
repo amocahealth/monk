@@ -754,7 +754,7 @@ fn fix_links(root: &Path, relate: &Relate, apply: bool) -> Result<()> {
     let lines = print_patches(&plan.patches);
     if !apply {
         println!(
-            "{lines} line(s) in {} note(s) would change; run `monk fix-links --apply` to write them",
+            "{lines} in {} note(s) would change; run `monk fix-links --apply` to write them",
             plan.patches.len()
         );
         return Ok(());
@@ -776,16 +776,38 @@ fn fix_links(root: &Path, relate: &Relate, apply: bool) -> Result<()> {
     Ok(())
 }
 
-/// Print each patch's changed lines; returns how many there are.
-fn print_patches(patches: &[Patch]) -> usize {
+/// Print each patch as diff hunks; returns `+added -removed` lines, for
+/// the summary line.
+fn print_patches(patches: &[Patch]) -> String {
     for patch in patches {
         println!("{}", patch.path);
-        for c in &patch.changes {
-            println!("  {:>4} - {}", c.line, c.before);
-            println!("       + {}", c.after);
+        print_hunks(&patch.hunks);
+    }
+    let (a, r) = patches
+        .iter()
+        .map(Patch::counts)
+        .fold((0, 0), |(a, r), (x, y)| (a + x, r + y));
+    format!("+{a} -{r} line(s)")
+}
+
+/// Unified-diff hunks with line numbers: the old number for a removed line,
+/// the new one for added and context lines.
+fn print_hunks(hunks: &[monk_vault::diff::Hunk]) {
+    use monk_vault::diff::DiffLine;
+    for h in hunks {
+        println!(
+            "  @@ -{},{} +{},{} @@",
+            h.old_start, h.old_len, h.new_start, h.new_len
+        );
+        for (n, line) in h.numbered() {
+            let (sign, text) = match line {
+                DiffLine::Context(t) => (' ', t),
+                DiffLine::Removed(t) => ('-', t),
+                DiffLine::Added(t) => ('+', t),
+            };
+            println!("  {n:>5} {sign} {text}");
         }
     }
-    patches.iter().map(|p| p.changes.len()).sum()
 }
 
 /// Re-index after a write. The files are already changed, so a failure here
@@ -833,7 +855,7 @@ fn move_note(root: &Path, relate: &Relate, name: &str, to: &str, apply: bool) ->
     let lines = print_patches(&plan.patches);
     if !apply {
         println!(
-            "{lines} line(s) in {} note(s) would change; run again with --apply to move and write them",
+            "{lines} in {} note(s) would change; run again with --apply to move and write them",
             plan.patches.len()
         );
         return Ok(());
@@ -1083,7 +1105,7 @@ fn restore_version(
         Some(text) => {
             let patch = Patch::new(&path, text, old.clone());
             let lines = print_patches(std::slice::from_ref(&patch));
-            println!("{lines} line(s) would change");
+            println!("{lines} would change");
             Some(patch)
         }
         None => {

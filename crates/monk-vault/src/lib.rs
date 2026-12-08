@@ -6,6 +6,7 @@
 
 pub mod base;
 pub mod conflicts;
+pub mod diff;
 mod edit;
 pub mod expr;
 mod files;
@@ -23,9 +24,7 @@ use monk_core::{MONK_DIR, Note};
 use walkdir::{DirEntry, WalkDir};
 
 pub use conflicts::{ConflictCopy, Keep, Resolution};
-pub use edit::{
-    Applied, EDITABLE, EditError, FileOp, LineChange, Patch, Saved, TRASH_DIR, file_stem_for,
-};
+pub use edit::{Applied, EDITABLE, EditError, FileOp, Patch, Saved, TRASH_DIR, file_stem_for};
 pub use files::{MovePlan, TrashEntry};
 pub use fix::{FixPlan, FixSkip};
 pub use parse::{parse_note, percent_decode, percent_encode_path};

@@ -363,7 +363,7 @@ mod tests {
             "[[Monk]] [[Monk]] [[Monk#Plan|plan]] [m](Archive/Monk.md)\n\
              [[Ideas]] [[Gone]] [[Twice]]\n`[[Projects/Monk]]`\n"
         );
-        assert_eq!(p.changes.len(), 2);
+        assert_eq!(p.hunks.len(), 1);
 
         // Once written, the fixed links resolve and nothing is left to plan.
         vault.apply_patch(p).unwrap();

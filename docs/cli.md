@@ -107,17 +107,25 @@ current note is looked up among former names.
 
 Links still written with a renamed note's old name, such as `[[Second Brain]]`
 after `Concepts/Second Brain.md` became `Archive/Second Brain Method.md`, point
-at nothing. `monk fix-links` indexes, then shows every line it would change:
+at nothing. `monk fix-links` indexes, then shows the change to each note as
+a unified diff (three lines of context, the line number on the left):
 
 ```
 Projects/Monk.md
-    10 - A local-first second brain written in Rust. See [[Second Brain]] for the
-       + A local-first second brain written in Rust. See [[Second Brain Method]] for the
+  @@ -8,5 +8,5 @@
+      8   # Monk
+      9
+     10 - A local-first second brain written in Rust. See [[Second Brain]] for the
+     10 + A local-first second brain written in Rust. See [[Second Brain Method]] for the
+     11   idea behind it.
 Welcome.md
-    11 - - Read about [[Second Brain|the second-brain idea]].
-       + - Read about [[Second Brain Method|the second-brain idea]].
-2 line(s) in 2 note(s) would change; run `monk fix-links --apply` to write them
+  @@ -9,5 +9,5 @@
+     ...
++2 -2 line(s) in 2 note(s) would change; run `monk fix-links --apply` to write them
 ```
+
+Every command that shows a change before writing it (`fix-links`, `mv`,
+`restore`, `git restore`, `git pull`, `conflicts resolve`) uses this form.
 
 Without `--apply` it writes nothing. With `--apply` it writes each note, then
 re-indexes. The rules (see
@@ -150,10 +158,13 @@ missing:
 $ monk mv "Knowledge Graph" Concepts/Graphs
 move Concepts/Knowledge Graph.md -> Concepts/Graphs.md
 Books/Dune.md
-    15 - Ecology as the hidden protagonist. Compare with [[Knowledge Graph]]: everything
-       + Ecology as the hidden protagonist. Compare with [[Graphs]]: everything
+  @@ -12,4 +12,4 @@
+     ...
+     15 - Ecology as the hidden protagonist. Compare with [[Knowledge Graph]]: everything
+     15 + Ecology as the hidden protagonist. Compare with [[Graphs]]: everything
+     16   is connected to everything else.
 ...
-4 line(s) in 3 note(s) would change; run again with --apply to move and write them
++4 -4 line(s) in 3 note(s) would change; run again with --apply to move and write them
 ```
 
 - **Every link keeps reaching the note it reaches now.** Monk resolves every
