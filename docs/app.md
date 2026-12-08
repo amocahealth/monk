@@ -96,8 +96,42 @@ click it for **turn into**, **duplicate**, **move up/down** and **delete**.
 A click on a task's box ticks it. Clicking under the last block starts a new
 one.
 
-The frontmatter is shown as a table of properties above the note. To change
-it, edit the `---` block, which works like any other block.
+**Properties** show above the note, each with a field for its type
+(`.obsidian/types.json`, the note's type definition, else the value): text,
+number, checkbox, date, date and time, a list (`a, b`), or a link
+(`[[Note]]`). Text, list and link fields suggest the values other notes use
+(and note titles for links). A change is written into the note's
+frontmatter on Enter or when the field loses focus, and saved like any
+edit; a value that does not fit the type is refused with a message. *Add a
+property* adds one; **Edit YAML** opens the `---` block as source.
+
+**Tables** are a grid. Click a cell to edit it (Tab moves on, Enter keeps,
+Esc drops the change). The toolbar under the table adds and removes rows
+and columns and steps a column's alignment; **Source** edits the Markdown.
+A table nobody changed is written back byte for byte; a changed one is
+padded so its columns line up.
+
+**Embeds** show what they point to: `![[Note]]` the note's body,
+`![[Note#Heading]]` that section, `![[Note#^id]]` that block (three embeds
+deep at most; embedded tasks cannot be ticked from there). `![[x.png]]`
+shows the image, `![[x.mp3]]` and `![[x.mp4]]` play, and `![[x.pdf]]` (or
+`![[x.pdf#page=3]]`) shows the PDF where the webview can. A ` ```base `
+block shows its views as tables, with the note as `this`. A missing target
+stays a link, marked unresolved.
+
+**Code, math and diagrams** are drawn in Rust: code blocks get syntax
+colours (75 languages), `$...$` and `$$...$$` become MathML, and
+` ```mermaid ` blocks become pictures. TeX with an error shows as its
+source. Block ids (`^id`) are hidden, as in Obsidian.
+
+**Hover** a link for a moment to preview its note; click the preview's title
+to open it.
+
+**Source mode** (Ctrl/Cmd+E, or *Source* beside the title) shows the whole
+note as one text box, saved like any edit. With `[app] vim = true` (or Vim
+keys in Settings), it has Vim's Normal, Insert and Visual modes: counts;
+`h j k l w b e 0 ^ $ gg G`; `d c y` with a motion or doubled; `x X r p P J`;
+`i a I A o O`; `v V`; `u` and `.`. Ctrl/Cmd chords stay the app's.
 
 ## Saving
 
@@ -134,6 +168,7 @@ The status line shows *Edited*, *Saving…* or *Saved*.
 | Ctrl/Cmd+Shift+F | Search panel |
 | Ctrl/Cmd+Shift+O | Other vaults |
 | Ctrl/Cmd+, | Settings |
+| Ctrl/Cmd+E | Source mode on or off |
 | Esc | Close a dialog |
 
 - **Quick capture**: the box under the buttons. Ctrl/Cmd+Enter puts the text
@@ -144,17 +179,23 @@ The status line shows *Edited*, *Saving…* or *Saved*.
 - **`.base` files** open as their views (tabs over a table) and are
   evaluated over the vault ([ADR 0007](adr/0007-base-files-for-database-views.md)).
 - **Images** in the vault open in the window and embed in notes
-  (`![[x.png]]`). Other files (PDF, `.canvas`) are listed but not shown yet.
+  (`![[x.png]]`), as do audio, video and PDFs (see Editing). `.canvas`
+  files are listed but not shown yet.
 - **Links**: a wikilink opens its note. A link to a note that does not exist
   creates it, as in Obsidian. Web links open in the browser.
 
 ## Security
 
 The window's Content Security Policy allows only Dioxus's own script and its
-websocket on `127.0.0.1`, inline styles, and `data:` images. Nothing is
-fetched: no CDN, no fonts, no remote images. Remote images in notes show as
-links. The page cannot navigate away. Note text is always inserted as text,
-never parsed as HTML (a test checks this).
+websocket on `127.0.0.1`, inline styles, `data:` images, and audio, video
+and PDFs from the app's `monkfile:` protocol. That protocol serves only
+files the app shared for an embed, by number (never by path), with byte
+ranges for seeking. Nothing is fetched: no CDN, no fonts, no remote images.
+Remote images in notes show as links. The page cannot navigate away. Note
+text is always inserted as text, never parsed as HTML (a test checks this).
+Math is a tree of MathML elements built in Rust from an allowlist, and
+Mermaid pictures are SVG rebuilt from an allowlist (no script, no links, no
+outside references) and shown as `data:` images.
 
 ## Not there yet
 
@@ -166,13 +207,13 @@ These are tracked in [PLAN.md](../PLAN.md), phase 4:
 - tabs and split panes;
 - the outline, tags and bookmarks panes;
 - editing base cells, and the board, cards and calendar views;
-- the canvas editor, the PDF viewer and the graph view in the app;
-- source-mode syntax highlighting and Vim mode.
+- the canvas editor and the graph view in the app;
+- syntax colours inside source mode (code blocks are coloured in live preview).
 
 ## Code
 
 | Crate | Job |
 |---|---|
-| `monk-app` | Vault state behind the window: scan, saves, views, capture, watching, graph sync, the recent-vault list, deep links, settings |
-| `monk-editor` | The editor model: blocks, moves, turn into, live-preview rendering, slash menu, triggers, fuzzy matching. No GUI |
+| `monk-app` | Vault state behind the window: scan, saves, views, capture, watching, graph sync, the recent-vault list, deep links, settings, embeds, typed property fields, the media asset server |
+| `monk-editor` | The editor model: blocks, moves, turn into, live-preview rendering, slash menu, triggers, fuzzy matching, tables, Vim keys, and the bundled renderers (syntect highlighting, math-core MathML, mermaid-rs-renderer SVG). No GUI |
 | `monk-desktop` | The `monk-app` binary: Dioxus components (`ui/`), signals (`state.rs`), actions on them (`actions.rs`), and `bridge.rs`, which holds the app's only two lines of JavaScript |

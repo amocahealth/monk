@@ -374,6 +374,13 @@ impl Vault {
         fs::read(&path).map_err(|e| io_err(&path, e))
     }
 
+    /// The absolute path of a file inside the vault, with the same checks
+    /// as [`Vault::read_bytes`], for a reader that streams the file (a
+    /// video's byte ranges). Never used to write.
+    pub fn file_path(&self, rel: &str) -> Result<PathBuf, EditError> {
+        self.vault_path(rel, None)
+    }
+
     /// A save the user made (editor, view cell, canvas, capture). Writes only
     /// if the file still has `base_hash`; with `base_hash = None` it creates
     /// the file and fails if one already exists. Atomic either way. The

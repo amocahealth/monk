@@ -448,3 +448,54 @@ fn templates_take_types_prompts_and_unique_names() {
     app.create_typed_note(&z).unwrap();
     assert!(root.join(&z.path).is_file());
 }
+
+#[test]
+fn embeds_show_notes_sections_blocks_and_files() {
+    use monk_app::embed::{Embed, Media};
+    let (dir, app) = vault();
+    let root = dir.path();
+    fs::create_dir_all(root.join("media")).unwrap();
+    fs::write(root.join("media/talk.mp4"), b"video").unwrap();
+    fs::write(
+        root.join("Spice.md"),
+        "# Spice\n\n## Uses\n\nTravel. ^travel\n\n## Risks\n\nAddiction.\n",
+    )
+    .unwrap();
+    app.refresh().unwrap();
+
+    match app.embed("Spice#Uses") {
+        Embed::Note {
+            path, text, line, ..
+        } => {
+            assert_eq!(path, "Spice.md");
+            assert_eq!(line, 3);
+            // Block ids stay in the Markdown; the renderer hides them.
+            assert_eq!(text, "## Uses\n\nTravel. ^travel\n");
+        }
+        other => panic!("{other:?}"),
+    }
+    match app.embed("Spice#^travel") {
+        Embed::Note { text, .. } => assert_eq!(text, "Travel.\n"),
+        other => panic!("{other:?}"),
+    }
+    match app.embed("Dune") {
+        Embed::Note { title, text, .. } => {
+            assert_eq!(title, "Dune");
+            assert!(text.starts_with("# Dune"));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(app.embed("Spice#Nope"), Embed::NoPart { .. }));
+    assert_eq!(app.embed("Nowhere"), Embed::Missing);
+    assert_eq!(
+        app.embed("talk.mp4"),
+        Embed::File {
+            path: "media/talk.mp4".into(),
+            kind: Media::Video
+        }
+    );
+    let abs = app.asset_path("media/talk.mp4").unwrap();
+    assert!(abs.ends_with("media/talk.mp4"));
+    assert!(app.asset_path(".monk/config.toml").is_err());
+    assert!(app.asset_path("../x").is_err());
+}

@@ -6,8 +6,11 @@
 //! through `monk_vault`'s hash-checked paths, and keeps the Relate harness
 //! graph in sync as the single writer while the app runs.
 
+pub mod assets;
 mod capture;
 pub mod deeplink;
+pub mod embed;
+pub mod props;
 pub mod recent;
 pub mod settings;
 mod typed;
@@ -359,6 +362,13 @@ impl App {
         Ok(self.vault.read_bytes(path)?)
     }
 
+    /// The absolute path of a vault file, for the asset server
+    /// ([`assets::Assets::share`]). Refuses paths outside the vault and
+    /// under `.monk/` or `.git/`.
+    pub fn asset_path(&self, path: &str) -> Result<std::path::PathBuf, AppError> {
+        Ok(self.vault.file_path(path)?)
+    }
+
     /// The note a `[[link]]` target points to, as a path.
     pub fn resolve(&self, target: &str) -> Option<String> {
         let notes = self.notes();
@@ -470,6 +480,23 @@ impl App {
             ))
         })?;
         self.run_base(&yaml, view, &note)
+    }
+
+    /// A ` ```base ` block's YAML run with note `path` as `this`, as the
+    /// editor shows it: `path`'s saved version, so `this` matches the file.
+    pub fn base_in(
+        &self,
+        path: &str,
+        yaml: &str,
+        view: Option<&str>,
+    ) -> Result<BaseResult, AppError> {
+        let this = self
+            .notes()
+            .iter()
+            .find(|n| n.path == path)
+            .cloned()
+            .unwrap_or_else(|| monk_vault::parse_note(std::path::Path::new(path), ""));
+        self.run_base(yaml, view, &this)
     }
 
     /// Like [`App::base`] for `.base` text that is not saved yet.

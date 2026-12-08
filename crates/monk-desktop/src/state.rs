@@ -184,6 +184,14 @@ pub struct Completion {
 
 /// Every signal of the window. `Copy`: pass it around freely, and take a
 /// `mut` copy to write.
+/// A hovered link: its target and the pointer's position.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hover {
+    pub target: String,
+    pub x: f64,
+    pub y: f64,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub struct Ui {
     pub files: Signal<Vec<FileEntry>>,
@@ -196,6 +204,20 @@ pub struct Ui {
     pub search: Signal<String>,
     pub edit: Signal<Option<Edit>>,
     pub completion: Signal<Option<Completion>>,
+    /// Whole-note source mode: one textarea instead of blocks (Ctrl+E).
+    pub source: Signal<bool>,
+    /// The Vim keys' state in source mode, and the caret they work from
+    /// (a byte offset in the note).
+    pub vim: Signal<monk_editor::vim::Vim>,
+    pub caret: Signal<usize>,
+    /// Bumped when the source textarea must start over (mode toggled, the
+    /// note reloaded from disk): it is uncontrolled.
+    pub source_gen: Signal<u64>,
+    /// The link whose note previews in a popover, and where.
+    pub hover: Signal<Option<Hover>>,
+    /// Bumped by every hover change; a delayed show or hide runs only if
+    /// it is unchanged.
+    pub hover_gen: Signal<u64>,
     /// Bumped by every edit; a scheduled save runs only if it is unchanged.
     pub save_gen: Signal<u64>,
     /// Bumped whenever the vault changes on disk.
@@ -220,6 +242,12 @@ impl Ui {
             search: use_signal(String::new),
             edit: use_signal(|| None),
             completion: use_signal(|| None),
+            source: use_signal(|| false),
+            vim: use_signal(monk_editor::vim::Vim::new),
+            caret: use_signal(|| 0),
+            source_gen: use_signal(|| 0),
+            hover: use_signal(|| None),
+            hover_gen: use_signal(|| 0),
             save_gen: use_signal(|| 0),
             rev: use_signal(|| 0),
             scope: current_scope_id(),

@@ -42,8 +42,8 @@ steps, and each starts with a scout pass before code.
 | 9 | [Neo4j long-term memory](./phase-09-neo4j-long-term-memory.md) | 2 | Completed |
 | 10 | [Agent core](./phase-10-agent-core.md) | 3 | Completed |
 | 11 | [Semantic search, MCP, evals](./phase-11-agent-search-and-mcp.md) | 3 | Completed |
-| 12 | [App shell and transport](./phase-12-app-shell-and-transport.md) | 4 | Pending |
-| 13 | [App editor](./phase-13-app-editor.md) | 4 | Pending |
+| 12 | [App shell and transport](./phase-12-app-shell-and-transport.md) | 4 | Completed |
+| 13 | [App editor](./phase-13-app-editor.md) | 4 | Completed |
 | 14 | [App navigation and views](./phase-14-app-navigation-and-views.md) | 4 | Pending |
 | 15 | [Tray, agent panel, snippets](./phase-15-app-capture-agent-theming.md) | 4 exit | Pending |
 | 16 | [Git in app, publish, large files](./phase-16-sync-publish-remainder.md) | 5 | Pending |

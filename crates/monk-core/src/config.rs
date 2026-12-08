@@ -367,6 +367,9 @@ pub struct AppConfig {
     /// Global shortcut that will open quick capture (not used yet: bind
     /// `monk capture` to a system shortcut). Empty disables it.
     pub capture_hotkey: String,
+    /// Vim keys (Normal, Insert and Visual modes) in whole-note source
+    /// mode.
+    pub vim: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -385,6 +388,7 @@ impl Default for AppConfig {
             daily_folder: PathBuf::from("Daily"),
             templates: PathBuf::from("Templates"),
             capture_hotkey: "CmdOrCtrl+Alt+Space".into(),
+            vim: false,
         }
     }
 }

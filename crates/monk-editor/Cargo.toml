@@ -9,6 +9,10 @@ repository.workspace = true
 
 [dependencies]
 pulldown-cmark.workspace = true
+syntect.workspace = true
+math-core.workspace = true
+roxmltree.workspace = true
+mermaid-rs-renderer.workspace = true
 
 [lints]
 workspace = true

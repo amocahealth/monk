@@ -5,7 +5,6 @@ use std::fs;
 use std::path::Path;
 
 use super::*;
-use crate::ui::editor::property_rows;
 use monk_app::recent::Recent;
 
 /// Copy `examples/vault` into a fresh folder and make it a Monk vault.
@@ -35,7 +34,13 @@ fn example_vault() -> tempfile::TempDir {
 /// list, the main pane and the dialogs, with `open` opened and its first
 /// block in the editor if `edit`.
 #[component]
-fn Harness(open: Option<String>, edit: bool, modal: Option<String>) -> Element {
+fn Harness(
+    open: Option<String>,
+    edit: bool,
+    modal: Option<String>,
+    #[props(default)] source: bool,
+    #[props(default)] hover: Option<String>,
+) -> Element {
     let s = use_context::<Session>();
     let ui = Ui::provide();
     use_hook(|| {
@@ -44,6 +49,16 @@ fn Harness(open: Option<String>, edit: bool, modal: Option<String>) -> Element {
             Some("vaults") => m.set(Modal::Vaults),
             Some("settings") => m.set(Modal::Settings),
             _ => {}
+        }
+        let mut src = ui.source;
+        src.set(source);
+        if let Some(target) = hover.clone() {
+            let mut h = ui.hover;
+            h.set(Some(crate::state::Hover {
+                target,
+                x: 10.0,
+                y: 20.0,
+            }));
         }
         actions::refresh_lists(&s, ui);
         if let Some(path) = &open {
@@ -58,6 +73,7 @@ fn Harness(open: Option<String>, edit: bool, modal: Option<String>) -> Element {
         panels::Sidebar {}
         MainPane {}
         Modals {}
+        markdown::HoverPreview {}
     }
 }
 
@@ -83,6 +99,8 @@ fn render_with(
         open: open.map(str::to_owned),
         edit,
         modal: modal.map(str::to_owned),
+        source: false,
+        hover: None,
     };
     let mut dom = VirtualDom::new_with_props(Harness, props)
         .with_root_context(session)
@@ -179,19 +197,6 @@ fn block_menu_changes() {
 }
 
 #[test]
-fn property_rows_join_lists() {
-    let source = "---\ntitle: \"Dune\"\ntags:\n  - book\n  - classic\nrating: 5\n---";
-    assert_eq!(
-        property_rows(source),
-        [
-            ("title".to_owned(), "Dune".to_owned()),
-            ("tags".to_owned(), "book, classic".to_owned()),
-            ("rating".to_owned(), "5".to_owned()),
-        ]
-    );
-}
-
-#[test]
 fn the_welcome_screen_lists_recent_vaults_and_says_why() {
     let dir = tempfile::tempdir().unwrap();
     let recent = Recent::new(dir.path().join("cfg"));
@@ -250,4 +255,173 @@ fn settings_show_every_key_with_its_value() {
     assert!(html.contains("type=\"checkbox\""));
     assert!(html.contains("<select"));
     assert!(html.contains("Review changes"));
+}
+
+#[test]
+fn embeds_show_the_note_part_and_media_players() {
+    let vault = example_vault();
+    let root = vault.path();
+    fs::create_dir_all(root.join("media")).unwrap();
+    fs::write(root.join("media/talk.mp4"), b"v").unwrap();
+    fs::write(root.join("media/song.mp3"), b"a").unwrap();
+    fs::write(root.join("media/paper.pdf"), b"%PDF").unwrap();
+    fs::write(
+        root.join("Part.md"),
+        "# Part\n\n## Kept\n\nShown text. ^b1\n\n- [ ] a task\n\n## Other\n\nHidden text.\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("Host.md"),
+        "# Host\n\n![[Part#Kept]]\n\n![[Part#^b1]]\n\n![[talk.mp4]]\n\n![[song.mp3]]\n\n![[paper.pdf#page=2]]\n\n![[Self]]\n\n![[Gone]]\n",
+    )
+    .unwrap();
+    fs::write(root.join("Self.md"), "Me: ![[Self]]\n").unwrap();
+    let html = render(root, Some("Host.md"), false);
+    assert!(html.contains("class=\"embed-note\""));
+    assert!(html.contains("Shown text."));
+    assert!(!html.contains("Hidden text."));
+    assert!(!html.contains("^b1"), "block ids are hidden");
+    // The embedded task cannot be ticked from here.
+    assert!(html.contains("disabled"));
+    assert!(html.contains("<video class=\"embed-video\""));
+    assert!(html.contains("<audio class=\"embed-audio\""));
+    assert!(html.contains("<object class=\"embed-pdf\""));
+    assert!(html.contains("paper.pdf#page=2"));
+    assert!(html.contains("monkfile://localhost/"));
+    // A note that embeds itself stops, and a missing one stays a link.
+    assert_eq!(html.matches("Me: ").count(), 3);
+    assert!(html.contains("wikilink embed unresolved"));
+    assert!(!html.contains("https://"));
+}
+
+#[test]
+fn base_blocks_render_as_tables() {
+    let vault = example_vault();
+    fs::write(
+        vault.path().join("Shelf.md"),
+        "# Shelf\n\n```base\nfilters: file.inFolder(\"Books\")\nviews:\n  - type: table\n    name: All\n  - type: table\n    name: Again\n```\n",
+    )
+    .unwrap();
+    let html = render(vault.path(), Some("Shelf.md"), false);
+    assert!(html.contains("class=\"base base-block\""));
+    assert!(html.contains("Dune"), "a book row");
+    assert!(html.contains(">Again<"), "view tabs");
+    assert!(
+        !html.contains("filters: file.inFolder"),
+        "the YAML is not shown"
+    );
+}
+
+#[test]
+fn properties_get_a_field_for_their_type() {
+    let vault = example_vault();
+    fs::write(
+        vault.path().join("Typed.md"),
+        "---\nrating: 4\ndone: true\nstarted: 2026-12-01\ntags: [a, b]\n---\n# Typed\n",
+    )
+    .unwrap();
+    let html = render(vault.path(), Some("Typed.md"), false);
+    assert!(html.contains("type=\"number\""));
+    assert!(html.contains("type=\"date\""));
+    assert!(html.contains("type=\"checkbox\""));
+    assert!(html.contains("a, b"), "a list as one field");
+    assert!(html.contains("Add a property"));
+    assert!(html.contains("Edit YAML"));
+}
+
+#[test]
+fn tables_show_as_a_grid_with_tools() {
+    let vault = example_vault();
+    fs::write(
+        vault.path().join("Grid.md"),
+        "# Grid\n\n| Name | Score |\n|:-----|------:|\n| **Ann** | 3 |\n",
+    )
+    .unwrap();
+    let html = render(vault.path(), Some("Grid.md"), false);
+    assert!(html.contains("table-grid"));
+    assert!(
+        html.contains("<strong>Ann</strong>"),
+        "cells are rendered Markdown"
+    );
+    assert!(html.contains("text-align: right"));
+    for tool in ["+ Row", "- Row", "+ Column", "- Column", "Align", "Source"] {
+        assert!(html.contains(tool), "{tool}");
+    }
+}
+
+#[test]
+fn source_mode_is_one_textarea_with_vim_status() {
+    let vault = example_vault();
+    fs::write(
+        vault.path().join(".monk/config.toml"),
+        "[graph]\nrelate_bin = \"/nonexistent/relate\"\n[app]\nvim = true\n",
+    )
+    .unwrap();
+    let session = Session::open(vault.path()).unwrap();
+    let props = HarnessProps {
+        open: Some("Projects/Monk.md".into()),
+        edit: false,
+        modal: None,
+        source: true,
+        hover: None,
+    };
+    let mut dom = VirtualDom::new_with_props(Harness, props)
+        .with_root_context(session)
+        .with_root_context(vaults::RecentStore(Recent::new(
+            vault.path().join(".monk/test-config"),
+        )));
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert!(html.contains("class=\"edit source vim-normal\""));
+    assert!(html.contains("-- NORMAL --"));
+    assert!(html.contains("caret-report"));
+    // The whole note, frontmatter included, is source; no blocks render.
+    assert!(html.contains("[[Second Brain]]"));
+    assert!(!html.contains("class=\"block\""));
+}
+
+#[test]
+fn a_hovered_link_previews_its_note() {
+    let vault = example_vault();
+    let session = Session::open(vault.path()).unwrap();
+    let props = HarnessProps {
+        open: Some("Projects/Monk.md".into()),
+        edit: false,
+        modal: None,
+        source: false,
+        hover: Some("Second Brain".into()),
+    };
+    let mut dom = VirtualDom::new_with_props(Harness, props)
+        .with_root_context(session)
+        .with_root_context(vaults::RecentStore(Recent::new(
+            vault.path().join(".monk/test-config"),
+        )));
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert!(
+        html.contains("class=\"hover-target\""),
+        "resolved links can hover"
+    );
+    assert!(html.contains("class=\"hover-preview\""));
+    assert!(html.contains("left: 22px; top: 38px"));
+}
+
+#[test]
+fn code_math_and_mermaid_are_drawn_in_rust() {
+    let vault = example_vault();
+    fs::write(
+        vault.path().join("Render.md"),
+        "# Render\n\n```rust\nfn main() { let x = 42; }\n```\n\nInline $\\frac{a}{b}$ and bad $\\frac{a}$.\n\n```mermaid\nflowchart LR\n  A[Start] --> B[End]\n```\n",
+    )
+    .unwrap();
+    let html = render(vault.path(), Some("Render.md"), false);
+    assert!(html.contains("<span class=\"hl-keyword\">fn</span>"));
+    assert!(html.contains("<mfrac"), "MathML elements");
+    assert!(
+        html.contains("class=\"math error\""),
+        "bad TeX shows as source"
+    );
+    assert!(html.contains("<img class=\"mermaid\" src=\"data:image/svg+xml;base64,"));
+    assert!(!html.contains("https://"));
+    assert!(!html.contains("<script"));
 }

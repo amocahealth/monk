@@ -20,8 +20,9 @@ each row below names the phase it lands in.
 3. **Headless first.** Every feature exists as a library function and a CLI
    command (and later an agent/MCP tool) before it gets a UI. The app is a
    front end on the same core.
-4. **Local means local.** No CDN, no remote fonts, no telemetry; bundled
-   KaTeX/Mermaid/fonts in the app, the same CSP rule `map.html` follows.
+4. **Local means local.** No CDN, no remote fonts, no telemetry; math,
+   Mermaid and highlighting are rendered in Rust inside the app, the same
+   CSP rule `map.html` follows.
 5. **Monk changes your files only through reviewed patches**
    ([ADR 0005](adr/0005-vault-edits-are-reviewed-patches.md)). Typing in the
    app's editor is you writing, not Monk; it still saves atomically and
@@ -63,16 +64,16 @@ Status: **done**, or the phase it is planned for.
 | Feature | O | A | Monk | Status |
 |---|---|---|---|---|
 | Markdown files on disk | ✓ | export only | Native | done |
-| Live-preview and source editor | ✓ | block editor | Live preview at block grain: the edited block is Markdown source ([ADR 0009](adr/0009-dioxus-desktop-app.md)); whole-note source mode later | done / 4 |
+| Live-preview and source editor | ✓ | block editor | Live preview at block grain: the edited block is Markdown source ([ADR 0009](adr/0009-dioxus-desktop-app.md)); whole-note source mode (Ctrl/Cmd+E) | done |
 | Block handles: drag, turn into, duplicate | plugin | ✓ | Block handles over Markdown paragraphs, lists, headings | done |
 | Slash commands | ✓ | ✓ | `/` menu: headings, callouts, tables, embeds, templates | done |
 | `[[` link and `#` tag autocomplete | ✓ | `@` mention | Titles, paths and aliases; tags in use | done |
 | Callouts, highlights, footnotes, comments `%%…%%` | ✓ | partly | Rendered in the app and `monk publish`; the vault parser records them (`Note.callouts`, `footnotes`, `highlights`) and hides links and tags inside comments | done |
-| Math (LaTeX) | ✓ | ✓ | Rendered in Rust, bundled (shown as TeX today) | 4 |
-| Mermaid diagrams | ✓ | ✓ | Rendered in Rust, bundled | 4 |
-| Code blocks with highlighting | ✓ | ✓ | Rust-side highlighter (plain code today) | 4 |
-| Table editing | ✓ | ✓ (simple tables) | Markdown table editor | 4 |
-| Vim mode, spell check | ✓ | spell check | OS spell check in the edited block; Vim mode later | done / later |
+| Math (LaTeX) | ✓ | ✓ | math-core in Rust, drawn as allowlisted MathML elements ([ADR 0014](adr/0014-relate-transport.md)) | done |
+| Mermaid diagrams | ✓ | ✓ | mermaid-rs-renderer in Rust, SVG rebuilt from an allowlist, shown as a `data:` image | done |
+| Code blocks with highlighting | ✓ | ✓ | syntect in Rust (75 languages, no TypeScript or TOML yet), token classes styled by the app | done |
+| Table editing | ✓ | ✓ (simple tables) | Grid editor: cells, rows, columns, alignment; unchanged tables kept byte for byte | done |
+| Vim mode, spell check | ✓ | spell check | OS spell check; Vim keys in source mode, in Rust (`[app] vim`; ADR 0009 allowed a Rust-side return) | done |
 | Merge / split notes (note composer) | ✓ | none | `monk merge`, `monk extract`, links rewritten | done |
 | Move/rename keeps links working | ✓ | ✓ (ids) | Rename detection; `monk mv` moves notes, attachments and folders and fixes links in one reviewed step | done |
 
@@ -80,14 +81,14 @@ Status: **done**, or the phase it is planned for.
 
 | Feature | O | A | Monk | Status |
 |---|---|---|---|---|
-| Wikilinks, heading links, aliases, embeds | ✓ | ✓ | Parsed and resolved like Obsidian | done |
+| Wikilinks, heading links, aliases, embeds | ✓ | ✓ | Parsed and resolved like Obsidian; the app shows note, section, block, image, audio, video and PDF embeds | done |
 | Block references `^id` | ✓ | ✓ (blocks) | `Block` nodes, `[[Note#^id]]` | done |
 | Backlinks and outgoing links | ✓ | ✓ | `monk links`; backlinks pane in the app, outgoing links pane next | done / 4 |
 | Unlinked mentions | ✓ | none | `monk mentions <note>`, optional link patches | done (app pane: 4) |
 | Missing ("wanted") notes | ✓ | none | `Missing` nodes, `monk stats` | done |
 | Graph view, global and local, filters, groups | ✓ | ✓ | `monk map` today; live, Cypher-filtered view in the app | done / 4 |
 | Mind map | plugin | none | `monk map` | done |
-| Hover page preview | ✓ | ✓ | App | 4 |
+| Hover page preview | ✓ | ✓ | App: the note, section or block the link names | done |
 | Outline (headings) | ✓ | ✓ (TOC block) | App pane, `monk outline` | done / 4 |
 | Random note | ✓ | none | `monk random`, app command | done / 4 |
 | Related notes / link suggestions | plugin | none | `SUGGESTED_LINK` from embeddings, reviewed with `monk suggest-links` | done |

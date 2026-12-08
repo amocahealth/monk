@@ -68,6 +68,7 @@ capture = "note"             # note: a new note per capture | daily: a line in t
 daily_folder = "Daily"       # daily notes (unless .obsidian/daily-notes.json says otherwise)
 templates = "Templates"      # offered by the / menu; Daily.md, Weekly.md, Monthly.md are the periodic-note templates
 capture_hotkey = "CmdOrCtrl+Alt+Space"  # not used yet (phase 4); bind `monk capture` to a system shortcut
+vim = false                  # Vim keys in whole-note source mode (Ctrl+E)
 
 [periodic]                   # `monk today/daily/week/month`, when Obsidian's settings don't say
 daily_format = "YYYY-MM-DD"  # file names, in moment.js tokens

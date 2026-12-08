@@ -37,6 +37,11 @@ toml_edit = "0.25"
 walkdir = "2"
 yaml-rust2 = "0.10"
 pulldown-cmark = { version = "0.13", default-features = false }
+# Bundled renderers in the editor (docs/adr/0014-relate-transport.md, "Bundled renderers").
+syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
+math-core = "0.9"
+roxmltree = "0.21"
+mermaid-rs-renderer = { version = "0.3", default-features = false }
 dioxus = { version = "0.7", features = ["desktop"] }
 dioxus-ssr = "0.7"
 tokio = { version = "1", features = ["time", "sync"] }

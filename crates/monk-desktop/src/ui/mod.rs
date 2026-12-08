@@ -91,6 +91,7 @@ pub fn App() -> Element {
             }
             panels::RightPanel {}
             Modals {}
+            markdown::HoverPreview {}
             Toasts {}
         }
     }
@@ -132,6 +133,10 @@ fn shortcut(s: &Session, mut ui: Ui, e: KeyboardEvent) {
         }
         ("s", false) => {
             actions::save_now(s, ui);
+            true
+        }
+        ("e", false) => {
+            actions::toggle_source(ui);
             true
         }
         ("f", true) => {

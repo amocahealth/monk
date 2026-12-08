@@ -62,6 +62,11 @@ pub const SETTINGS: &[Setting] = &[
         "A date format such as %Y-%m-%d.",
     ),
     s(
+        "app.vim",
+        "Vim keys",
+        "Normal, Insert and Visual modes in source mode (Ctrl+E).",
+    ),
+    s(
         "app.templates",
         "Templates folder",
         "Notes here are templates, not content.",

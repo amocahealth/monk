@@ -115,13 +115,22 @@ fn start(args: Vec<String>, recent: &Recent) -> Result<Start, String> {
 /// interpreter (inline, plus `eval` for the caret bridge), which receives
 /// its DOM updates over a websocket on loopback (a random port and a
 /// secret key per window); images are `data:` URLs made by Rust from vault
-/// files. Nothing else loads: no network, no `file:`, no remote fonts.
-pub const CSP: &str = "default-src 'none'; \
-    script-src 'self' 'unsafe-inline' 'unsafe-eval' dioxus:; \
-    style-src 'self' 'unsafe-inline'; \
-    img-src data:; \
-    connect-src 'self' dioxus: ipc: ws://127.0.0.1:*; \
-    base-uri 'none'; form-action 'none'";
+/// files; audio, video and PDFs come from the `monkfile` protocol, which
+/// serves only files the app shared for an embed. Nothing else loads: no
+/// network, no `file:`, no remote fonts.
+pub fn csp() -> String {
+    let files = actions::ASSET_SOURCE;
+    format!(
+        "default-src 'none'; \
+         script-src 'self' 'unsafe-inline' 'unsafe-eval' dioxus:; \
+         style-src 'self' 'unsafe-inline'; \
+         img-src data:; \
+         media-src {files}; \
+         object-src {files}; \
+         connect-src 'self' dioxus: ipc: ws://127.0.0.1:*; \
+         base-uri 'none'; form-action 'none'"
+    )
+}
 
 /// The window and page: CSP, the stylesheet (compiled in), and a
 /// navigation handler that refuses every page change, so a link can never
@@ -130,9 +139,10 @@ pub const CSP: &str = "default-src 'none'; \
 fn desktop_config(title: &str) -> Config {
     let head = format!(
         "<meta charset=\"utf-8\">\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\">\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"{}\">\
          <meta name=\"color-scheme\" content=\"light dark\">\
          <style>{}</style>",
+        csp(),
         include_str!("../assets/monk.css")
     );
     Config::new()
@@ -143,6 +153,17 @@ fn desktop_config(title: &str) -> Config {
                 .with_min_inner_size(LogicalSize::new(720.0, 480.0)),
         )
         .with_custom_head(head)
+        .with_custom_protocol("monkfile", |_, request| {
+            let range = request.headers().get("range").and_then(|v| v.to_str().ok());
+            let reply = actions::ASSETS.serve(request.uri().path(), range);
+            let mut response = dioxus::desktop::wry::http::Response::builder().status(reply.status);
+            for (name, value) in reply.headers {
+                response = response.header(name, value);
+            }
+            response
+                .body(std::borrow::Cow::Owned(reply.body))
+                .unwrap_or_default()
+        })
         .with_disable_context_menu(true)
         .with_navigation_handler(|_| false)
         .with_menu(None)
@@ -194,11 +215,14 @@ mod tests {
     #[test]
     fn the_page_loads_nothing_remote() {
         let css = include_str!("../assets/monk.css");
-        for page in [css, CSP] {
+        // The only http(s) source a page may name is the asset protocol's
+        // host, on the platforms that serve custom protocols over http.
+        let csp = csp().replace(actions::ASSET_ORIGIN, "");
+        for page in [css, csp.as_str()] {
             assert!(!page.contains("http://") && !page.contains("https://"));
             assert!(!page.contains("@import") && !page.contains("url("));
         }
-        assert!(CSP.contains("default-src 'none'"));
+        assert!(csp.contains("default-src 'none'"));
     }
 
     /// The webview may read the page as Latin-1 (the charset meta can come

@@ -4,6 +4,7 @@
 use dioxus::prelude::*;
 use monk_editor::path::base_name;
 use monk_vault::FileKind;
+use monk_vault::base::BaseResult;
 use serde_json::Value;
 
 use crate::actions;
@@ -220,25 +221,74 @@ pub fn BaseView() -> Element {
             for w in r.warnings.iter() {
                 div { class: "warning", "{w}" }
             }
-            table {
-                thead { tr { for c in r.columns.iter() { th { "{c.label}" } } } }
-                tbody {
-                    for row in r.rows.iter() {
-                        {
-                            let s = s.clone();
-                            let p = row.path.clone();
-                            rsx! {
-                                tr { key: "{row.path}", class: "row", onclick: move |_| actions::open(&s, ui, &p),
-                                    for c in r.columns.iter() {
-                                        td { "{cell(row.values.get(&c.key))}" }
-                                    }
+            {base_table(&r, &s, ui)}
+        }
+    }
+}
+
+/// A base result's rows as a table, a row opening its note, and the count.
+pub fn base_table(r: &BaseResult, s: &Session, ui: Ui) -> Element {
+    rsx! {
+        table {
+            thead { tr { for c in r.columns.iter() { th { "{c.label}" } } } }
+            tbody {
+                for row in r.rows.iter() {
+                    {
+                        let s = s.clone();
+                        let p = row.path.clone();
+                        rsx! {
+                            tr { key: "{row.path}", class: "row", onclick: move |_| actions::open(&s, ui, &p),
+                                for c in r.columns.iter() {
+                                    td { "{cell(row.values.get(&c.key))}" }
                                 }
                             }
                         }
                     }
                 }
             }
-            div { class: "muted", "{r.rows.len()} of {r.total} rows" }
+        }
+        div { class: "muted", "{r.rows.len()} of {r.total} rows" }
+    }
+}
+
+/// A ` ```base ` block in a note: its views as tabs over a table, `this`
+/// being the note.
+#[component]
+pub fn BaseBlock(path: String, yaml: String) -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let mut view = use_signal(|| None::<String>);
+    let result = s.app.base_in(&path, &yaml, view().as_deref());
+    let r = match result {
+        Ok(r) => r,
+        Err(e) => return rsx! { div { class: "error-box", "base: {e}" } },
+    };
+    rsx! {
+        div { class: "base base-block",
+            if r.views.len() > 1 {
+                div { class: "tabs",
+                    for (i, v) in r.views.iter().enumerate() {
+                        {
+                            let name = v.name.clone();
+                            rsx! {
+                                button {
+                                    key: "{i}",
+                                    class: if i == r.view { "tab active" } else { "tab" },
+                                    onclick: move |e| {
+                                        e.stop_propagation();
+                                        view.set(Some(name.clone()));
+                                    },
+                                    "{v.name}"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for w in r.warnings.iter() {
+                div { class: "warning", "{w}" }
+            }
+            {base_table(&r, &s, ui)}
         }
     }
 }

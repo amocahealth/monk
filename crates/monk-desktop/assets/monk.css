@@ -15,6 +15,13 @@
   --mark: #fff2a8;
   --radius: 6px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --hl-keyword: #8a3ab9;
+  --hl-string: #2f7d32;
+  --hl-comment: #8a867e;
+  --hl-number: #b35a00;
+  --hl-function: #2b5fb8;
+  --hl-type: #a3460f;
+  --hl-constant: #b35a00;
   --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
 }
 
@@ -31,6 +38,13 @@
     --accent-soft: #34345a;
     --danger: #ff7a73;
     --mark: #6b5d12;
+    --hl-keyword: #c792ea;
+    --hl-string: #a5d6a7;
+    --hl-comment: #7f7b73;
+    --hl-number: #f0a35e;
+    --hl-function: #82aaff;
+    --hl-type: #ffcb8b;
+    --hl-constant: #f0a35e;
   }
 }
 
@@ -156,7 +170,7 @@ kbd {
   font-size: 13px;
   cursor: text;
 }
-.property { display: grid; grid-template-columns: 140px 1fr; gap: 8px; }
+.property { display: grid; grid-template-columns: 140px 5em 1fr; gap: 8px; align-items: center; }
 .property-key { color: var(--muted); }
 
 .block {
@@ -263,6 +277,11 @@ kbd {
 .wikilink.unresolved { opacity: 0.65; text-decoration: underline dashed; }
 .wikilink.embed::before { content: "\21AA  "; }
 .embed-image { max-width: 100%; border-radius: var(--radius); display: block; margin: 0.4em 0; }
+.embed-note { display: block; margin: 0.5em 0; padding: 0.2em 0 0.2em 0.9em; border-left: 3px solid var(--accent); }
+.embed-note .embed-title { display: block; font-size: 0.85em; color: var(--muted); cursor: pointer; }
+.embed-audio { display: block; width: 100%; margin: 0.4em 0; }
+.embed-video { display: block; max-width: 100%; border-radius: var(--radius); margin: 0.4em 0; }
+.embed-pdf { display: block; width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: var(--radius); margin: 0.4em 0; }
 .math { font-family: var(--mono); font-size: 0.92em; }
 .math.display { display: block; text-align: center; margin: 0.5em 0; }
 .footnote { font-size: 13px; color: var(--muted); }
@@ -384,3 +403,34 @@ kbd {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
 }
 .toast.error { background: var(--danger); color: #fff; }
+.property-type { font-size: 0.75em; color: var(--muted); }
+.property-input, .property-key-input { flex: 1; min-width: 0; font: inherit; padding: 0.15em 0.35em; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: inherit; }
+.property-input:hover, .property-input:focus, .property-key-input:focus { border-color: var(--line); background: var(--bg); }
+.property.invalid .property-input { border-color: var(--danger); }
+.property-add { grid-template-columns: 1fr auto; opacity: 0.8; }
+.base-block { margin: 0.5em 0; }
+.table-grid table { border-collapse: collapse; }
+.table-grid th, .table-grid td { border: 1px solid var(--line); padding: 0; min-width: 4em; }
+.table-grid .cell { padding: 0.2em 0.5em; min-height: 1.4em; cursor: text; }
+.table-grid .cell p { margin: 0; }
+.cell-input { width: 100%; font: inherit; border: none; outline: 2px solid var(--accent); background: var(--bg); color: inherit; padding: 0; }
+.table-tools { display: flex; gap: 0.6em; font-size: 0.8em; margin-top: 0.3em; opacity: 0; }
+.table-grid:hover .table-tools, .table-grid:focus-within .table-tools { opacity: 1; }
+.note-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1em; }
+.source-wrap { position: relative; }
+textarea.edit.source { width: 100%; min-height: 70vh; font-family: var(--mono, monospace); line-height: 1.5; }
+textarea.edit.source.vim-normal { caret-color: transparent; }
+.vim-mode { font-family: var(--mono, monospace); font-size: 0.8em; color: var(--muted); margin-top: 0.3em; }
+.source-hint { font-size: 0.8em; }
+.hover-preview { position: fixed; z-index: 40; max-width: 420px; max-height: 360px; overflow: auto; padding: 0.6em 0.9em; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); font-size: 0.9em; }
+.hover-title { font-weight: 600; cursor: pointer; margin-bottom: 0.3em; }
+.hl-keyword { color: var(--hl-keyword); }
+.hl-string { color: var(--hl-string); }
+.hl-comment { color: var(--hl-comment); font-style: italic; }
+.hl-number, .hl-constant { color: var(--hl-number); }
+.hl-function { color: var(--hl-function); }
+.hl-type { color: var(--hl-type); }
+.hl-operator, .hl-punct { color: var(--muted); }
+img.mermaid { display: block; max-width: 100%; margin: 0.5em auto; background: #fff; border-radius: var(--radius); padding: 0.4em; }
+.math.display { display: block; text-align: center; margin: 0.5em 0; }
+.math.error { color: var(--danger); }

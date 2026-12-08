@@ -1,6 +1,6 @@
 ---
 title: "Phase 12: App shell and Relate transport (PLAN.md phase 4, shell)"
-status: todo
+status: completed
 priority: P2
 effort: "5d"
 dependencies: [10]
@@ -65,9 +65,29 @@ deep links.
 
 ## Todo
 
-- [ ] Scout relate transports; ADR 0014
-- [ ] Transport behind Relate; suites green on both
-- [ ] Highlighting, math, Mermaid renderers (bundled)
-- [ ] Vault switcher, settings, onboarding
-- [ ] monk:// deep links
-- [ ] Docs + PLAN.md ticks
+- [x] Scout relate transports; ADR 0014
+- [x] Transport behind Relate; suites green on both
+- [x] Highlighting, math, Mermaid renderers (bundled)
+- [x] Vault switcher, settings, onboarding
+- [x] monk:// deep links
+- [x] Docs + PLAN.md ticks
+
+## Outcome
+
+Built 2026-12-08:
+- Transport: `crates/monk-graph/src/serve.rs`, with ADR 0014 for the transport and the renderers.
+- Vault switcher, settings, onboarding: `monk-app` `recent.rs`, `settings.rs` and `init_vault`; desktop `ui/vaults.rs` and `ui/settings.rs`.
+- Deep links: `monk-app/src/deeplink.rs` and `packaging/linux/monk.desktop`.
+- Renderers in `monk-editor`: `highlight.rs` (syntect), `math.rs` (math-core read back with roxmltree into an allowlisted MathML tree) and `mermaid.rs` (mermaid-rs-renderer plus an SVG allowlist).
+
+Deviations, and why:
+
+- **Mermaid uses mermaid-rs-renderer, not merman.** merman is safer and more
+  complete, but adds 25 MiB, 132 crates and an MPL-2.0 dependency. The
+  fallback is permissive and 4.5 MiB, but needs the SVG allowlist pass
+  because it emits `javascript:` links and remote `url()` for hostile input.
+  Switching later changes only `mermaid.rs`.
+- **The 10k-note full index missed its 5 s target** (6.6 s served, 7.9 s
+  process, on a loaded machine). Edits got 2.2x faster.
+- **`monk://` is registered on Linux only.** macOS and Windows need an app
+  bundle or installer (phase 19).

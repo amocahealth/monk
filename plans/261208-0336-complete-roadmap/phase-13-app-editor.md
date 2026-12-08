@@ -1,6 +1,6 @@
 ---
 title: "Phase 13: App editor completion (PLAN.md phase 4, editor)"
-status: todo
+status: completed
 priority: P2
 effort: "6d"
 dependencies: [3, 4, 6, 12]
@@ -67,12 +67,39 @@ The editor covers the rest of everyday Obsidian writing:
 
 ## Todo
 
-- [ ] Scout render/embeds
-- [ ] Typed property editor + autocomplete
-- [ ] Math / Mermaid / code rendering wired in
-- [ ] Table editor
-- [ ] All embed kinds + base blocks
-- [ ] Whole-note source mode
-- [ ] Vim mode
-- [ ] Hover preview
-- [ ] Docs + PLAN.md ticks
+- [x] Scout render/embeds
+- [x] Typed property editor + autocomplete
+- [x] Math / Mermaid / code rendering wired in
+- [x] Table editor
+- [x] All embed kinds + base blocks
+- [x] Whole-note source mode
+- [x] Vim mode
+- [x] Hover preview
+- [x] Docs + PLAN.md ticks
+
+## Outcome
+
+Built 2026-12-08:
+- Embeds and assets: `monk-app` `embed.rs` (resolver, previews, excerpts) and `assets.rs` (the media server, range-aware, serving only shared files by number), with the desktop `monkfile:` protocol and CSP.
+- Typed property fields and suggestions: `monk-app/src/props.rs`.
+- Grid editor over `monk-editor/src/table.rs`.
+- Vim keys: `monk-editor/src/vim.rs`, wired into the whole-note source mode (Ctrl/Cmd+E, `[app] vim`).
+- Hover popover.
+- ` ```base ` blocks through `App::base_in`.
+- Block ids are hidden in rendering.
+
+Deviations, and why:
+
+- **Property logic is in `monk-app/src/props.rs`, not `monk-editor`.** It
+  needs JSON values, the vault schema and dates, which `monk-editor` does not
+  depend on.
+- **Autocomplete is the input's native suggestion list**, fed from Rust and
+  completed per list item. That keeps the "no JavaScript but bridge.rs"
+  rule.
+- **Vim owns the caret in Normal and Visual mode.** The page reports only
+  clicks and arrow keys through a hidden field, because `eval` results can be
+  lost in Dioxus desktop 0.7.
+- **Not checked by eye:** video and audio seeking over `monkfile:` and the
+  PDF `<object>` in WebKitGTK. The handler's range answers are unit-tested,
+  and the app starts cleanly headless (Xvfb). Where a webview cannot show a
+  PDF inline, the `<object>` falls back to a link.

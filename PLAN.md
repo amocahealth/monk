@@ -184,7 +184,7 @@ Shell:
 - [x] Strict CSP, no network, stylesheet compiled in, navigation refused; note text never parsed as HTML
 - [x] The app keeps the harness graph in sync after every change
 - [x] Move graph sync to a long-lived transport: the app and `monk watch` keep the store open in `relate serve` (HTTP Query API), and other commands write through it (ADR 0014)
-- [ ] Bundled math, Mermaid and syntax highlighting (Rust-side, no CDN)
+- [x] Bundled math, Mermaid and syntax highlighting (Rust-side, no CDN)
 - [x] Vault switcher (recent vaults, each in its own window), settings (reviewed as a diff of `.monk/config.toml`), onboarding (welcome screen, make any folder a vault), `monk://open` deep links (known vaults only; `.desktop` handler on Linux)
 
 Editor:
@@ -192,10 +192,10 @@ Editor:
 - [x] Block handles (drag, turn into, duplicate, move, delete); `/` slash menu with templates
 - [x] `[[` and `#` autocomplete (titles, paths, aliases; tags in use)
 - [x] Render callouts, highlights, footnotes, tasks (tick to toggle), code, tables, image embeds, frontmatter as properties
-- [ ] Property autocomplete and a typed property editor
-- [ ] Render math, Mermaid, highlighted code; table editor; note/heading/block/PDF/audio/video embeds; ` ```base ` blocks
-- [ ] Whole-note source mode; Vim mode (dropped with CodeMirror, ADR 0009)
-- [ ] Hover page preview
+- [x] Property autocomplete and a typed property editor
+- [x] Render math, Mermaid, highlighted code; table editor; note/heading/block/PDF/audio/video embeds; ` ```base ` blocks
+- [x] Whole-note source mode; Vim mode (dropped with CodeMirror, ADR 0009)
+- [x] Hover page preview
 
 Navigation:
 - [x] File explorer, quick switcher (notes and files)

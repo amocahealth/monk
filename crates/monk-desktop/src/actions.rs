@@ -9,9 +9,11 @@ use base64::Engine as _;
 use chrono::Local;
 use dioxus::prelude::*;
 use monk_app::Changes;
-use monk_editor::blocks::frontmatter_end;
+use monk_editor::blocks::{BlockType, blocks_of, frontmatter_end};
 use monk_editor::path::{base_name, ext_of, is_image};
 use monk_editor::slash::{self, complete_link, insert_snippet};
+use monk_editor::table::Table;
+use monk_editor::vim::{Key as VimKey, Mode as VimMode, Step as VimStep, Vim};
 use monk_editor::{Change, byte_to_utf16, fuzzy::fuzzy_filter};
 use monk_vault::{FileKind, Saved};
 use serde_json::Map;
@@ -20,8 +22,8 @@ use crate::bridge;
 use crate::open;
 use crate::session::Session;
 use crate::state::{
-    Completion, CompletionAction, CompletionItem, CompletionKind, Edit, Modal, NoteDoc, Status, Ui,
-    View,
+    Completion, CompletionAction, CompletionItem, CompletionKind, Edit, Hover, Modal, NoteDoc,
+    Status, Ui, View,
 };
 
 /// Quiet time after the last keystroke before a note is saved.
@@ -300,6 +302,202 @@ fn data_url(s: &Session, path: &str) -> Option<String> {
     Some(format!("data:image/{mime};base64,{data}"))
 }
 
+/// How long the pointer rests on a link before its preview shows, and
+/// how long the preview stays after the pointer leaves (to reach it).
+const HOVER_SHOW: Duration = Duration::from_millis(450);
+const HOVER_HIDE: Duration = Duration::from_millis(250);
+
+/// The pointer is on link `target`: preview it if it stays.
+pub fn hover_link(mut ui: Ui, target: &str, x: f64, y: f64) {
+    let generation = *ui.hover_gen.peek() + 1;
+    ui.hover_gen.set(generation);
+    let hover = Hover {
+        target: target.to_owned(),
+        x,
+        y,
+    };
+    ui.spawn(async move {
+        tokio::time::sleep(HOVER_SHOW).await;
+        if *ui.hover_gen.peek() == generation {
+            ui.hover.set(Some(hover));
+        }
+    });
+}
+
+/// The pointer left the link or the preview: hide it unless it comes back.
+pub fn unhover(mut ui: Ui) {
+    let generation = *ui.hover_gen.peek() + 1;
+    ui.hover_gen.set(generation);
+    ui.spawn(async move {
+        tokio::time::sleep(HOVER_HIDE).await;
+        if *ui.hover_gen.peek() == generation && ui.hover.peek().is_some() {
+            ui.hover.set(None);
+        }
+    });
+}
+
+/// The pointer reached the preview: keep it.
+pub fn keep_hover(mut ui: Ui) {
+    ui.hover_gen.with_mut(|g| *g += 1);
+}
+
+/// Turn whole-note source mode on or off. Vim starts over in Normal
+/// mode at the top.
+pub fn toggle_source(mut ui: Ui) {
+    if ui.note().is_none() {
+        return;
+    }
+    end_edit(ui);
+    let on = !*ui.source.peek();
+    ui.source.set(on);
+    ui.source_gen.with_mut(|g| *g += 1);
+    ui.vim.set(Vim::new());
+    ui.caret.set(0);
+}
+
+/// The source textarea changed (typing, or a Vim change written into
+/// it): the note's text follows, and the caret goes after the change.
+pub fn source_input(s: &Session, mut ui: Ui, value: &str) {
+    let Some(note) = ui.note() else { return };
+    if value == note.text {
+        return;
+    }
+    let change = monk_editor::minimal_change(&note.text, value);
+    ui.caret.set(change.from + change.insert.len());
+    change_text(s, ui, &change, true);
+}
+
+/// A caret report from the page (`m:12` after a click, `k:12` after an
+/// arrow key; UTF-16 units). In Normal and Visual mode Vim owns the caret,
+/// so only clicks move it there.
+pub fn caret_report(mut ui: Ui, report: &str) {
+    let Some(note) = ui.note() else { return };
+    let Some((how, at)) = report.split_once(':') else {
+        return;
+    };
+    let Ok(units) = at.parse::<usize>() else {
+        return;
+    };
+    let insert = ui.vim.peek().mode == VimMode::Insert;
+    if how == "m" || insert {
+        ui.caret.set(monk_editor::utf16_to_byte(&note.text, units));
+    }
+}
+
+/// A key in the source textarea with Vim on. Keys Vim takes are kept
+/// from the textarea; in Insert mode everything but Esc passes.
+pub fn vim_key(s: &Session, mut ui: Ui, e: &KeyboardEvent) {
+    let m = e.modifiers();
+    if m.ctrl() || m.meta() || m.alt() {
+        return;
+    }
+    let mode = ui.vim.peek().mode;
+    let key = match e.key() {
+        Key::Character(c) if c.chars().count() == 1 => {
+            VimKey::Char(c.chars().next().unwrap_or(' '))
+        }
+        Key::Escape => VimKey::Esc,
+        Key::Enter => VimKey::Enter,
+        Key::Backspace => VimKey::Backspace,
+        Key::ArrowLeft if mode != VimMode::Insert => VimKey::Char('h'),
+        Key::ArrowRight if mode != VimMode::Insert => VimKey::Char('l'),
+        Key::ArrowUp if mode != VimMode::Insert => VimKey::Char('k'),
+        Key::ArrowDown if mode != VimMode::Insert => VimKey::Char('j'),
+        _ => return,
+    };
+    let Some(note) = ui.note() else { return };
+    let caret = *ui.caret.peek();
+    let step = ui.vim.write().key(&note.text, caret, key);
+    let VimStep::Do { change, caret } = step else {
+        return;
+    };
+    e.prevent_default();
+    let text = match change {
+        Some(c) => {
+            let old16 = (
+                monk_editor::byte_to_utf16(&note.text, c.from),
+                monk_editor::byte_to_utf16(&note.text, c.to),
+            );
+            change_text(s, ui, &c, false);
+            let new = c.apply(&note.text);
+            let caret16 = monk_editor::byte_to_utf16(&new, caret);
+            // The textarea is uncontrolled: write the change into it too.
+            // Its `input` event then finds the text already up to date.
+            bridge::replace_in_editor(old16.0, old16.1, &c.insert, caret16);
+            new
+        }
+        None => note.text,
+    };
+    ui.caret.set(caret);
+    let (from, to) = match ui.vim.peek().mode {
+        VimMode::Visual { anchor, line } => monk_editor::vim::selection(&text, anchor, caret, line),
+        // A block caret: the character under it, selected.
+        VimMode::Normal => monk_editor::vim::selection(&text, caret, caret, false),
+        VimMode::Insert => (caret, caret),
+    };
+    bridge::select_in_editor(
+        monk_editor::byte_to_utf16(&text, from),
+        monk_editor::byte_to_utf16(&text, to),
+    );
+}
+
+/// Change the table block that starts at `from` in the open note with
+/// `edit`, and write it back if anything changed.
+pub fn edit_table(s: &Session, ui: Ui, from: usize, edit: impl FnOnce(&mut Table)) {
+    let Some(note) = ui.note() else { return };
+    let Some(block) = blocks_of(&note.text)
+        .into_iter()
+        .find(|b| b.from == from && b.kind == BlockType::Table)
+    else {
+        return;
+    };
+    let Some(mut table) = Table::parse(block.text(&note.text)) else {
+        return;
+    };
+    edit(&mut table);
+    if let Some(change) = table.change(&block) {
+        apply_change(s, ui, &change);
+    }
+}
+
+/// Set property `key` of the open note: written into its text like any
+/// edit, so the save stays hash-checked and undo sees it.
+pub fn set_property(s: &Session, ui: Ui, key: &str, value: &serde_json::Value) {
+    let Some(note) = ui.note() else { return };
+    let new = monk_app::props::with_property(&note.text, key, value);
+    if new != note.text {
+        end_edit(ui);
+        apply_change(s, ui, &monk_editor::minimal_change(&note.text, &new));
+    }
+}
+
+/// Vault files shared with the page for `<audio>`, `<video>` and
+/// `<object>`, served by the `monkfile` protocol (see `main.rs`).
+pub static ASSETS: std::sync::LazyLock<monk_app::assets::Assets> =
+    std::sync::LazyLock::new(monk_app::assets::Assets::new);
+
+/// Where the webview sends `monkfile` requests: a custom scheme, except on
+/// Windows and Android, where custom protocols are served on a special
+/// http(s) host.
+#[cfg(target_os = "windows")]
+pub const ASSET_ORIGIN: &str = "http://monkfile.localhost";
+#[cfg(target_os = "android")]
+pub const ASSET_ORIGIN: &str = "https://monkfile.localhost";
+#[cfg(not(any(target_os = "windows", target_os = "android")))]
+pub const ASSET_ORIGIN: &str = "monkfile://localhost";
+
+/// [`ASSET_ORIGIN`] as a CSP source.
+#[cfg(any(target_os = "windows", target_os = "android"))]
+pub const ASSET_SOURCE: &str = ASSET_ORIGIN;
+#[cfg(not(any(target_os = "windows", target_os = "android")))]
+pub const ASSET_SOURCE: &str = "monkfile:";
+
+/// A URL the page can play a vault file from.
+pub fn asset_url(s: &Session, path: &str) -> Option<String> {
+    let file = s.app.asset_path(path).ok()?;
+    Some(format!("{ASSET_ORIGIN}{}", ASSETS.share(file)))
+}
+
 /// `title` may name a folder: `Ideas/Rust UI` creates `Rust UI.md` in
 /// `Ideas/`.
 pub fn new_note(s: &Session, ui: Ui, title: &str) {
@@ -363,6 +561,8 @@ pub fn on_changes(s: &Session, mut ui: Ui, changes: &Changes) {
             match (&status, current) {
                 (Status::Saved, Some(doc)) => {
                     ui.edit.set(None);
+                    // A new source textarea for the new text.
+                    ui.source_gen.with_mut(|g| *g += 1);
                     ui.view.set(View::Note(NoteDoc {
                         path: doc.path,
                         text: doc.text,

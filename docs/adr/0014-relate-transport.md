@@ -101,3 +101,42 @@ machine.
   shutdown. Recheck both when upgrading Relate.
 - Windows has no wrapper. There the server is stopped by `Drop` or by
   `kill`. A crash can leave the server running until the next start.
+
+## Bundled renderers
+
+The desktop app also needed math, Mermaid and code highlighting, which
+`docs/parity.md` promised as "rendered in Rust, bundled". The CSP rule
+(nothing remote, no script but Dioxus's) rules out KaTeX, mermaid.js and
+highlight.js in the page. The candidates were measured on 2026-12-08
+(release profile, stripped; "+size" is what one call adds to an empty
+binary):
+
+| Job | Chosen | +size | Why, and what was set aside |
+|---|---|---|---|
+| Highlighting | syntect 5.3, `default-syntaxes` + `regex-fancy` (pure Rust, no onig) | 2.2 MiB | 75 grammars; 16 ms for a 200-line block (53 ms the first time). Output is scopes, mapped to ten token classes, so the app's CSS owns the colours. TypeScript and TOML are missing (`two-face` could add them later) |
+| Math | math-core 0.9, its MathML read back with roxmltree 0.21 | 0.3 MiB | Rendered every test formula and escaped `<`, `\text{<script>}` and bad colours correctly. pulldown-latex wrote `<mo><</mo>`; latex2mathml failed `cases`, `aligned` and `\le` |
+| Mermaid | mermaid-rs-renderer 0.3, no default features | 4.5 MiB | Pure Rust, permissive licences, 33 crates. merman 0.12 was safer and covers 34 diagram families, but adds 25 MiB, 132 crates and an MPL-2.0 dependency; flowmaid is GPL-3.0 |
+
+Decisions:
+
+1. **Nothing a renderer emits reaches the page as markup.** Highlighting is
+   `(class, text)` runs drawn as spans. Math is parsed into a tree that keeps
+   only MathML Core elements and presentation attributes (no `style`,
+   `class`, `id` or `href`; `menclose` and other non-Core elements become
+   `mrow`), drawn as Dioxus elements with text as text.
+2. **Mermaid SVG is rebuilt from an allowlist** of drawing elements before
+   it is shown: no `script`, no `foreignObject`, no `on*` attributes, `<a>`
+   unwrapped, `href` only to `#id`, and `url(...)` only to `#id`, in
+   attributes and in `<style>` (which also loses `@import` and
+   `@font-face`). mermaid-rs-renderer does emit `javascript:` links and
+   remote `url()` fills for hostile input, so this pass is required, not
+   defence in depth. The SVG is then shown as an `<img>` `data:` URL, where
+   an SVG runs nothing.
+3. **Rendering stays off the page and is cached** by source (highlighting
+   128 blocks, diagrams 64), because every keystroke draws the note again.
+   Code blocks over 64 KiB stay plain.
+
+Consequences: the app binary grows by about 7 MiB. mermaid-rs-renderer reads
+the system's fonts once on the first diagram (about 0.2 s), and covers fewer
+diagram types than mermaid.js; switching to merman later changes only
+`monk-editor/src/mermaid.rs` and needs a decision on its size and licence.
