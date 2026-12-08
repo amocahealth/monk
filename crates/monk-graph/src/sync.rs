@@ -17,6 +17,9 @@ pub struct SyncReport {
     /// `(old id, new id)` for notes whose file moved or was renamed. They
     /// are not counted in `added` or `removed`.
     pub renamed: Vec<(String, String)>,
+    /// New ids of the renames in `renamed` whose content also changed
+    /// (matched by similarity, not by hash).
+    pub edited_renames: Vec<String>,
     pub links: usize,
     pub missing_links: usize,
     pub tags: usize,
@@ -28,13 +31,21 @@ struct Known {
     former_ids: Vec<String>,
 }
 
+/// Bodies at least this similar count as the same note edited, when a note
+/// vanished and another appeared. Similarity is the share of word 3-grams
+/// the two bodies have in common, out of the larger one; 0.5 is git's
+/// default for rename detection.
+pub const RENAME_SIMILARITY: f64 = 0.5;
+
 /// Make the graph match `notes`, the full current scan of a vault.
 ///
 /// Note nodes are rewritten only when their file hash changed. A note that
 /// disappeared and a note that appeared with the same content hash are a
 /// **rename**: the node keeps its identity (and everything attached to it
 /// that the vault does not own, such as agent memory) and records the old id
-/// in `former_ids`. Edges are rebuilt from scratch every time, because a new
+/// in `former_ids`. A note edited and moved in one step is a rename too when
+/// its body is at least [`RENAME_SIMILARITY`] alike, it kept its file name
+/// or its folder, and no other candidate is as close. Edges are rebuilt from scratch every time, because a new
 /// note can resolve a link written in an unchanged one. Everything after the
 /// schema step runs in one transaction, so a failed sync leaves the previous
 /// graph intact.
@@ -90,7 +101,11 @@ pub fn sync_vault(relate: &Relate, notes: &[Note]) -> Result<SyncReport, GraphEr
         .filter(|id| !current.contains(id))
         .collect();
 
-    let renames = pair_renames(&existing, &gone, &new_notes);
+    let mut renames = pair_renames(&existing, &gone, &new_notes);
+    let similar = pair_edited_renames(relate, &existing, &gone, &new_notes, &renames)?;
+    report.edited_renames = similar.iter().map(|r| r.to.to_owned()).collect();
+    renames.extend(similar);
+    renames.sort_by(|a, b| a.from.cmp(b.from));
     let renamed_from: HashSet<&str> = renames.iter().map(|r| r.from).collect();
     let removed: Vec<&str> = gone
         .iter()
@@ -180,6 +195,134 @@ struct Rename<'a> {
     former_ids: Vec<String>,
 }
 
+impl<'a> Rename<'a> {
+    fn new(existing: &HashMap<String, Known>, from: &'a str, to: &'a str) -> Self {
+        // History of every name the note had, oldest first, without its
+        // current one (a note can be renamed back).
+        let mut former_ids = existing[from].former_ids.clone();
+        former_ids.push(from.to_owned());
+        let mut seen = HashSet::new();
+        former_ids.retain(|f| f != to && seen.insert(f.clone()));
+        Rename {
+            from,
+            to,
+            former_ids,
+        }
+    }
+}
+
+/// Pair notes that vanished with notes that appeared whose content changed
+/// a little on the way: same file name or same folder, bodies at least
+/// [`RENAME_SIMILARITY`] alike, and each the other's single best match.
+/// Anything ambiguous stays a plain add and remove.
+fn pair_edited_renames<'a>(
+    relate: &Relate,
+    existing: &HashMap<String, Known>,
+    gone: &[&'a str],
+    new_notes: &[&'a Note],
+    exact: &[Rename<'a>],
+) -> Result<Vec<Rename<'a>>, GraphError> {
+    let paired_from: HashSet<&str> = exact.iter().map(|r| r.from).collect();
+    let paired_to: HashSet<&str> = exact.iter().map(|r| r.to).collect();
+    let olds: Vec<&'a str> = gone
+        .iter()
+        .copied()
+        .filter(|id| !paired_from.contains(id))
+        .collect();
+    let news: Vec<&'a Note> = new_notes
+        .iter()
+        .copied()
+        .filter(|n| !paired_to.contains(n.id.as_str()))
+        .collect();
+    if olds.is_empty() || news.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Old bodies are only fetched when there is something to compare.
+    let old_bodies: HashMap<String, HashSet<String>> = relate
+        .query(
+            "MATCH (n:Note) WHERE n.id IN $ids RETURN n.id AS id, n.body AS body",
+            &params! { "ids" => olds },
+        )?
+        .into_iter()
+        .filter_map(|r| {
+            let id = r.get("id")?.as_str()?.to_owned();
+            let body = r.get("body").and_then(Value::as_str).unwrap_or_default();
+            Some((id, shingles(body)))
+        })
+        .collect();
+    let new_shingles: Vec<HashSet<String>> = news.iter().map(|n| shingles(&n.body)).collect();
+
+    // Every eligible pair with its score.
+    let mut scores: Vec<(usize, usize, f64)> = Vec::new();
+    for (i, old) in olds.iter().enumerate() {
+        let Some(a) = old_bodies.get(*old) else {
+            continue;
+        };
+        for (j, new) in news.iter().enumerate() {
+            if !same_name_or_folder(old, new.id.as_str()) {
+                continue;
+            }
+            let score = similarity(a, &new_shingles[j]);
+            if score >= RENAME_SIMILARITY {
+                scores.push((i, j, score));
+            }
+        }
+    }
+    // Keep a pair only if it is the unique best for both sides.
+    let unique_best = |side: &dyn Fn(&(usize, usize, f64)) -> usize, k: usize| {
+        let mut best: Option<(usize, usize, f64)> = None;
+        let mut tied = false;
+        for s in scores.iter().filter(|s| side(s) == k) {
+            match best {
+                Some(b) if s.2 == b.2 => tied = true,
+                Some(b) if s.2 < b.2 => {}
+                _ => {
+                    best = Some(*s);
+                    tied = false;
+                }
+            }
+        }
+        if tied { None } else { best.map(|b| (b.0, b.1)) }
+    };
+    let mut renames = Vec::new();
+    for (i, old) in olds.iter().enumerate() {
+        let Some((_, j)) = unique_best(&|s| s.0, i) else {
+            continue;
+        };
+        if unique_best(&|s| s.1, j) == Some((i, j)) {
+            renames.push(Rename::new(existing, old, news[j].id.as_str()));
+        }
+    }
+    Ok(renames)
+}
+
+/// A move keeps the file name, a rename keeps the folder; changing both
+/// while also editing is too much to guess at.
+fn same_name_or_folder(a: &str, b: &str) -> bool {
+    let split = |id: &str| match id.rsplit_once('/') {
+        Some((dir, name)) => (dir.to_owned(), name.to_lowercase()),
+        None => (String::new(), id.to_lowercase()),
+    };
+    let ((da, na), (db, nb)) = (split(a), split(b));
+    na == nb || da == db
+}
+
+/// Word 3-grams (single words for notes under three words), lowercased.
+fn shingles(text: &str) -> HashSet<String> {
+    let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
+    if words.len() < 3 {
+        return words.into_iter().collect();
+    }
+    words.windows(3).map(|w| w.join(" ")).collect()
+}
+
+fn similarity(a: &HashSet<String>, b: &HashSet<String>) -> f64 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    a.intersection(b).count() as f64 / a.len().max(b.len()) as f64
+}
+
 /// Pair notes that vanished with notes that appeared, by content hash.
 /// Only one-to-one matches count: two identical files appearing (or
 /// vanishing) at once are ambiguous, and are treated as plain adds and
@@ -204,20 +347,7 @@ fn pair_renames<'a>(
         .iter()
         .filter_map(
             |(hash, olds)| match (olds.as_slice(), new_by_hash.get(hash)?.as_slice()) {
-                ([from], [to]) => {
-                    let to = to.id.as_str();
-                    // History of every name the note had, oldest first, without
-                    // its current one (a note can be renamed back).
-                    let mut former_ids = existing[*from].former_ids.clone();
-                    former_ids.push((*from).to_owned());
-                    let mut seen = HashSet::new();
-                    former_ids.retain(|f| f != to && seen.insert(f.clone()));
-                    Some(Rename {
-                        from,
-                        to,
-                        former_ids,
-                    })
-                }
+                ([from], [to]) => Some(Rename::new(existing, from, to.id.as_str())),
                 _ => None,
             },
         )
@@ -239,4 +369,32 @@ fn note_row(n: &Note) -> Value {
         "hash": n.hash,
         "word_count": n.word_count,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shingle_similarity() {
+        let a = shingles("one two three four five six seven eight nine ten");
+        // A sentence added to a short note keeps most of it.
+        let b = shingles("one two three four five six seven eight nine ten and a bit more");
+        assert!(similarity(&a, &b) >= RENAME_SIMILARITY);
+        // A short stub inside a long note is not the same note.
+        let words: String = (0..40).map(|i| format!(" w{i}")).collect();
+        let long = shingles(&format!("one two three four{words}"));
+        assert!(similarity(&shingles("one two three four"), &long) < RENAME_SIMILARITY);
+        let c = shingles("something else entirely written here today");
+        assert!(similarity(&a, &c) < 0.1);
+        assert_eq!(similarity(&shingles(""), &shingles("")), 0.0);
+    }
+
+    #[test]
+    fn name_or_folder_guard() {
+        assert!(same_name_or_folder("Inbox/Idea", "Projects/Idea"));
+        assert!(same_name_or_folder("Projects/Idea", "Projects/Better idea"));
+        assert!(same_name_or_folder("Idea", "idea"));
+        assert!(!same_name_or_folder("Inbox/Idea", "Projects/Plan"));
+    }
 }

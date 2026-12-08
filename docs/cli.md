@@ -79,10 +79,20 @@ attached to it, such as future agent memory), gets the new id, and remembers
 the old one in `former_ids`. `monk index` and `monk watch` print
 `renamed <old> -> <new>`.
 
+A note **edited and moved in one step** is a rename too, printed with
+`(edited)`, when all of these hold:
+
+- it kept its file name (a move) or its folder (a rename);
+- at least half of its body is unchanged: the share of three-word sequences
+  the two versions have in common, out of the longer one (git's default
+  threshold for renames);
+- no other vanished or appeared note is as close a match.
+
 It is not a rename (but one note removed and one added) when:
 
-- the file was edited in the same step as it was moved (the content differs);
-- several vanished or appeared notes share the same content, so the pairing
+- the file changed folder *and* name *and* content in one step;
+- more than half of the body changed, or the body is empty;
+- several vanished or appeared notes match equally well, so the pairing
   would be a guess.
 
 Old names still work in `monk links` and `monk map`: a name that matches no

@@ -39,7 +39,7 @@ Goal: any Obsidian-style vault becomes a queryable graph in one command.
 - [x] `monk map`: mind map views. Offline interactive HTML (radial mind map plus force graph; re-center, depth, search, details panel), Mermaid `mindmap` and JSON; neighbourhood or whole vault, optional tag nodes
 - [x] Map filters: `--tag`, `--folder`, and a saved-query scope for `monk map`
 - [x] Rename detection: same hash with a new path keeps the node (`former_ids`); `index`/`watch` report it; old names still find the note; `monk fix-links [--apply]` rewrites links that use an old name (reviewed, hash-checked patches, ADR 0005)
-- [ ] Rename detection for a note edited and moved in one step (similarity match rather than an exact hash)
+- [x] Rename detection for a note edited and moved in one step (similarity match rather than an exact hash)
 - [ ] `monk fix-links`: Markdown links whose new path contains a space (write `%20` or `<...>`, and teach the parser to read them)
 - [ ] Incremental edge rebuild (only notes whose resolution can change), for vaults over 10k notes
 - [ ] Benchmark on a 10k-note synthetic vault; target: full index under 5 s, no-op re-index under 1 s

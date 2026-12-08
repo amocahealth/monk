@@ -697,7 +697,12 @@ fn print_outcome(o: &IndexOutcome) {
 
 fn print_renames(o: &IndexOutcome) {
     for (from, to) in &o.report.renamed {
-        println!("  renamed {from} -> {to}");
+        let edited = if o.report.edited_renames.contains(to) {
+            " (edited)"
+        } else {
+            ""
+        };
+        println!("  renamed {from} -> {to}{edited}");
     }
 }
 
