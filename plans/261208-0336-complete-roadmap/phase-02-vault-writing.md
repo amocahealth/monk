@@ -1,6 +1,6 @@
 ---
 title: "Phase 2: Vault writing completion (PLAN.md phase 1.5, writing)"
-status: todo
+status: completed
 priority: P1
 effort: "3d"
 dependencies: [1]
@@ -58,8 +58,8 @@ line diff.
 
 ## Todo
 
-- [ ] similar-based unified diff in all previews
-- [ ] Throttled history for app saves + config
-- [ ] mv for attachments
-- [ ] mv for folders
-- [ ] Docs + PLAN.md ticks (phase 1.5 ×3, phase 5 pull-preview item)
+- [x] similar-based unified diff in all previews
+- [x] Throttled history for app saves + config
+- [x] mv for attachments
+- [x] mv for folders
+- [x] Docs + PLAN.md ticks (phase 1.5 ×3, phase 5 pull-preview item)

@@ -147,12 +147,13 @@ re-indexes. The rules (see
 - **Writes are atomic:** a temporary file next to the note, with the note's
   permissions, renamed over it.
 
-## `monk mv <NOTE> <TO> [--apply]`
+## `monk mv <NOTE|PATH> <TO> [--apply]`
 
-Move or rename a note and fix the links to it, in one reviewed step.
-`NOTE` is an id, file name or alias; `TO` is a vault-relative path. A folder
-(`Archive/`, or one that exists) keeps the file name, and `.md` is added if
-missing:
+Move or rename a note, an attachment or a folder and fix the links to it, in
+one reviewed step. The first argument is a note's id, file name or alias, or
+the vault path of any file or folder (`Attachments/cat.png`, `Projects/`);
+`TO` is a vault-relative path. A folder (`Archive/`, or one that exists)
+keeps the name, and a note gets `.md` if it is missing:
 
 ```
 $ monk mv "Knowledge Graph" Concepts/Graphs
@@ -177,10 +178,26 @@ Books/Dune.md
 - Rewrites follow the `fix-links` rules below: only the target changes, the
   shortest name that works, never inside code, Markdown links in the style
   they were written (`%20` or `<...>`).
-- With `--apply`: the file is moved (never over an existing file, and only if
-  it has not changed since it was read), the graph is re-indexed so the note
-  keeps its identity as a rename, then the link fixes are written and the
-  graph is re-indexed again. Folders are not removed when they become empty.
+- **Attachments** resolve like notes: by exact path, else by the shortest
+  path that ends with the link's (`![[cat.png]]`, `![[img/cat.png]]`).
+  Wikilinks get the shortest name that still works; Markdown links
+  (`![](img/cat.png)`, `[pdf](<Files/a b.pdf#page=2>)`) get the full new
+  path. A note keeps its `.md` extension and nothing else can take one.
+- **A folder** moves with everything in it, hidden files included (not
+  `.git`, `.obsidian` and the other folders Monk skips, nor symbolic links,
+  which are reported and left). The destination must not exist yet: folders
+  are not merged. The dry run lists every file.
+- Only links are rewritten. A plain path in a property
+  (`cover: Attachments/dune.svg`), a canvas's file cards and a `.base`
+  filter such as `file.inFolder("Projects")` keep the old path, as in
+  Obsidian.
+- With `--apply`: the files are moved (never over an existing file, and only
+  if they have not changed since they were read), the graph is re-indexed so
+  each note keeps its identity as a rename, then the link fixes are written
+  and the graph is re-indexed again. If a file could not be moved, the link
+  fixes are not written and the command says so. A moved folder is then
+  removed, with its subfolders, where they are empty; moving a single file
+  keeps its folder.
 
 ## `monk rm <NOTE|PATH> [--apply]`
 

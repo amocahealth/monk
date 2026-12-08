@@ -5,8 +5,10 @@
 use std::collections::HashMap;
 use std::fs;
 use std::ops::Range;
+use std::sync::LazyLock;
 
 use monk_core::{Note, NoteId};
+use regex::Regex;
 
 use crate::edit::{EditError, Patch};
 use crate::parse::{
@@ -85,6 +87,7 @@ impl Vault {
                 match form {
                     Form::Wiki => Some(short(id)),
                     Form::Markdown => Some(format!("{}.md", id.as_str())),
+                    Form::Asset => None,
                 }
             });
             if new_text != text {
@@ -136,7 +139,16 @@ pub(crate) enum Form {
     /// is; [`rewrite_links`] encodes it the way the old link was written
     /// (`%20` for spaces, or as it is inside `<...>`).
     Markdown,
+    /// `[text](folder/file.png)` or `![](file.pdf#page=2)`, a Markdown link
+    /// to an attachment: the full path with its extension, replaced by a
+    /// path encoded like the old one.
+    Asset,
 }
+
+/// A Markdown link whose path is not a note: `<path>` (group 1) or a bare,
+/// percent-encoded path (group 2), either with an optional `#fragment`.
+static ASSET_LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[[^\]\n]*\]\((?:<([^<>\n]+)>|([^)\s<>]+))\)").unwrap());
 
 /// Rewrite link targets in a note's full text, leaving every other byte
 /// alone. `new_target(target, form)` returns the replacement, or `None` to
@@ -232,6 +244,37 @@ fn rewrite_line(
             }
         }
     }
+    if markdown_links {
+        for cap in ASSET_LINK.captures_iter(line) {
+            let (written, angle) = match cap.get(1) {
+                Some(m) => (m, true),
+                None => (cap.get(2).unwrap(), false),
+            };
+            let path_len = written.as_str().find('#').unwrap_or(written.len());
+            let range = written.start()..written.start() + path_len;
+            let raw = &line[range.clone()];
+            let raw = if angle {
+                raw.to_owned()
+            } else {
+                percent_decode(raw)
+            };
+            if in_code(&cap.get(0).unwrap().range()) || is_external(&raw) || !is_attachment(&raw) {
+                continue;
+            }
+            let (prefix, rest) = match raw.strip_prefix("./") {
+                Some(rest) => ("./", rest),
+                None => ("", raw.as_str()),
+            };
+            if let Some(new) = new_target(rest, Form::Asset) {
+                let new = if angle {
+                    new
+                } else {
+                    percent_encode_path(&new)
+                };
+                edits.push((range, format!("{prefix}{new}")));
+            }
+        }
+    }
     if edits.is_empty() {
         return line.to_owned();
     }
@@ -263,7 +306,7 @@ mod tests {
         rewrite_links(text, |t, form| {
             t.eq_ignore_ascii_case("old").then(|| match form {
                 Form::Wiki => "New Name".to_owned(),
-                Form::Markdown => "Dir/New.md".to_owned(),
+                Form::Markdown | Form::Asset => "Dir/New.md".to_owned(),
             })
         })
     }
@@ -289,13 +332,33 @@ mod tests {
             rewrite_links(text, |t, form| {
                 (t == "Old Note" || t == "Old").then(|| match form {
                     Form::Wiki => "New Note".to_owned(),
-                    Form::Markdown => "Dir/New Note.md".to_owned(),
+                    Form::Markdown | Form::Asset => "Dir/New Note.md".to_owned(),
                 })
             })
         };
         assert_eq!(
             to_spaced("[a](Old%20Note.md#My%20Part) [b](<Old Note.md#My Part>) [c](Old.md)"),
             "[a](Dir/New%20Note.md#My%20Part) [b](<Dir/New Note.md#My Part>) [c](Dir/New%20Note.md)"
+        );
+    }
+
+    #[test]
+    fn markdown_links_to_attachments() {
+        let moved = |text: &str| {
+            rewrite_links(text, |t, form| {
+                (form == Form::Asset && t.eq_ignore_ascii_case("img/a b.png"))
+                    .then(|| "Assets/a b.png".to_owned())
+            })
+        };
+        assert_eq!(
+            moved(
+                "![](img/a%20b.png) [p](<./img/a b.png>) ![x](img/a%20b.png#c) [n](img/a%20b.md)"
+            ),
+            "![](Assets/a%20b.png) [p](<./Assets/a b.png>) ![x](Assets/a%20b.png#c) [n](img/a%20b.md)"
+        );
+        assert_eq!(
+            moved("`![](img/a%20b.png)` [w](https://x.org/img/a%20b.png)"),
+            "`![](img/a%20b.png)` [w](https://x.org/img/a%20b.png)"
         );
     }
 

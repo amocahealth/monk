@@ -69,12 +69,13 @@ enum Cmd {
     /// Move or rename a note and fix every link to it in one step. Shows the
     /// changes; writes them only with --apply.
     Mv {
-        /// Note to move (id, title, file name or alias).
+        /// What to move: a note (id, title, file name or alias), or the
+        /// vault path of a note, attachment or folder.
         note: String,
         /// New vault-relative path. A folder (ending in `/`, or existing)
-        /// keeps the file name; `.md` is added if missing.
+        /// keeps the name; a note gets `.md` if it is missing.
         to: String,
-        /// Move the note and write the link fixes, then re-index.
+        /// Move the files and write the link fixes, then re-index.
         #[arg(long)]
         apply: bool,
     },
@@ -837,18 +838,35 @@ fn named_note<'a>(notes: &'a [monk_core::Note], name: &str) -> Result<&'a monk_c
 fn move_note(root: &Path, relate: &Relate, name: &str, to: &str, apply: bool) -> Result<()> {
     let vault = Vault::open(root)?;
     let scan = vault.scan()?;
-    let note = named_note(&scan.notes, name)?;
-    let file_name = note.path.rsplit('/').next().unwrap_or(&note.path);
+    let rel = name.trim_start_matches("./").trim_end_matches('/');
+    let (from, folder) = if !rel.is_empty() && root.join(rel).is_dir() {
+        (rel.to_owned(), true)
+    } else if !rel.is_empty() && root.join(rel).is_file() {
+        (rel.to_owned(), false)
+    } else {
+        (named_note(&scan.notes, name)?.path.clone(), false)
+    };
+    let file_name = from.rsplit('/').next().unwrap_or(&from);
     let to = to.trim_start_matches("./");
+    let is_note = from.to_ascii_lowercase().ends_with(".md");
     let dest = if to.ends_with('/') || (!to.is_empty() && root.join(to).is_dir()) {
         format!("{}/{file_name}", to.trim_end_matches('/'))
-    } else if to.to_ascii_lowercase().ends_with(".md") {
-        to.to_owned()
-    } else {
+    } else if is_note && !to.to_ascii_lowercase().ends_with(".md") {
         format!("{to}.md")
+    } else {
+        to.to_owned()
     };
-    let plan = vault.plan_move(&scan.notes, &note.id, &dest)?;
-    println!("move {} -> {dest}", note.path);
+    let plan = vault.plan_path_move(&scan.notes, &from, &dest)?;
+    if folder {
+        println!("move {from}/ -> {dest}/ ({} file(s))", plan.ops.len());
+        for op in &plan.ops {
+            if let FileOp::Move { from, to, .. } = op {
+                println!("  {from} -> {to}");
+            }
+        }
+    } else {
+        println!("move {from} -> {dest}");
+    }
     for s in &plan.skipped {
         eprintln!("warning: skipped {}: {}", s.path, s.reason);
     }
@@ -861,13 +879,33 @@ fn move_note(root: &Path, relate: &Relate, name: &str, to: &str, apply: bool) ->
         return Ok(());
     }
 
-    if let Applied::Skipped(why) = vault.apply_op(&plan.op)? {
-        bail!("not moved: {why}");
+    let mut not_moved = Vec::new();
+    for op in &plan.ops {
+        if let Applied::Skipped(why) = vault.apply_op(op)? {
+            let FileOp::Move { from, .. } = op else {
+                unreachable!("a move plan holds moves")
+            };
+            not_moved.push(format!("{from}: {why}"));
+        }
     }
-    println!("moved {} -> {dest}", note.path);
-    // Index before the link fixes: the moved file still has its old content,
-    // so the graph sees a rename and keeps the note's identity.
+    let moved = plan.ops.len() - not_moved.len();
+    if moved == 0 {
+        bail!("not moved: {}", not_moved.join("; "));
+    }
+    println!("moved {from} -> {dest}");
+    // Index before the link fixes: the moved files still have their old
+    // content, so the graph sees renames and keeps the notes' identity.
     reindex(&vault, relate);
+    if !not_moved.is_empty() {
+        for why in &not_moved {
+            eprintln!("warning: not moved {why}");
+        }
+        bail!(
+            "{moved} of {} file(s) moved; link fixes were not written. \
+             Move the rest with `monk mv`, then run `monk fix-links`",
+            plan.ops.len()
+        );
+    }
     let mut written = 0;
     for patch in &plan.patches {
         match vault.apply_patch(patch)? {
@@ -878,6 +916,14 @@ fn move_note(root: &Path, relate: &Relate, name: &str, to: &str, apply: bool) ->
     if !plan.patches.is_empty() {
         println!("fixed links in {written} of {} note(s)", plan.patches.len());
         reindex(&vault, relate);
+    }
+    if folder {
+        let removed = vault.remove_empty_folders(&from)?;
+        if root.join(&from).exists() {
+            println!("kept {from}/: it still holds files Monk does not move");
+        } else if !removed.is_empty() {
+            println!("removed the empty folder {from}/");
+        }
     }
     Ok(())
 }

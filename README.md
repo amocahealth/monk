@@ -105,7 +105,7 @@ monk doctor
 | `monk index [--full]` | Scan the vault and update the harness graph incrementally (`--full` rewrites everything, e.g. after an upgrade) |
 | `monk watch` | Index, then re-index automatically as you edit notes |
 | `monk fix-links [--apply]` | Show (then, with `--apply`, write) fixes for links that use a renamed note's old name |
-| `monk mv <NOTE> <TO> [--apply]` | Move or rename a note and fix every link to it |
+| `monk mv <NOTE\|PATH> <TO> [--apply]` | Move or rename a note, attachment or folder and fix every link to it |
 | `monk rm <NOTE\|PATH> [--apply]` | Move a note or file to `.trash/` |
 | `monk trash list` / `restore <PATH> [--apply]` | What is in `.trash/`; put a file back |
 | `monk history <NOTE>` | Earlier versions of a note (`.monk/history/`) |

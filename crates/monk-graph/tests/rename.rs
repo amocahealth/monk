@@ -254,7 +254,7 @@ fn a_planned_move_keeps_the_node_and_every_link() {
         .plan_move(&notes, &"Projects/Monk".into(), "Archive/Monk 2026.md")
         .unwrap();
     assert_eq!(
-        vault.apply_op(&plan.op).unwrap(),
+        vault.apply_op(&plan.ops[0]).unwrap(),
         monk_vault::Applied::Written
     );
     let r = sync(&relate, &v);

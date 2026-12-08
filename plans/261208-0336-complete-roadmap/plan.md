@@ -31,8 +31,8 @@ steps, and each starts with a scout pass before code.
 
 | # | Phase | PLAN.md | Status |
 |---|-------|---------|--------|
-| 1 | [Foundation completion](./phase-01-foundation-completion.md) | 1 | Pending |
-| 2 | [Vault writing](./phase-02-vault-writing.md) | 1.5 (+5 diff) | Pending |
+| 1 | [Foundation completion](./phase-01-foundation-completion.md) | 1 | Completed |
+| 2 | [Vault writing](./phase-02-vault-writing.md) | 1.5 (+5 diff) | Completed |
 | 3 | [Properties and types](./phase-03-properties-and-types.md) | 1.5 | Pending |
 | 4 | [Databases](./phase-04-databases.md) | 1.5 | Pending |
 | 5 | [Capture and periodic notes](./phase-05-capture-and-periodic-notes.md) | 1.5 | Pending |

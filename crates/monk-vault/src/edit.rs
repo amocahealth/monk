@@ -141,6 +141,49 @@ impl Vault {
         Ok(Applied::Written)
     }
 
+    /// Remove the folder `rel` and the folders inside it, deepest first,
+    /// where they are empty; a folder that still holds anything stays.
+    /// Nothing is lost, so nothing goes to `.trash/`. Returns the removed
+    /// folders, vault-relative.
+    pub fn remove_empty_folders(&self, rel: &str) -> Result<Vec<String>, EditError> {
+        let rel = rel.trim_matches('/');
+        let root = self.vault_path(rel, None)?;
+        if !root.is_dir() || root.is_symlink() {
+            return Ok(Vec::new());
+        }
+        let mut removed = Vec::new();
+        for entry in walkdir::WalkDir::new(&root)
+            .follow_links(false)
+            .contents_first(true)
+        {
+            let entry = entry.map_err(|e| EditError::Io {
+                path: root.clone(),
+                source: e.into(),
+            })?;
+            if !entry.file_type().is_dir() {
+                continue;
+            }
+            match fs::remove_dir(entry.path()) {
+                Ok(()) => {
+                    let inner = entry
+                        .path()
+                        .strip_prefix(self.root())
+                        .expect("walkdir yields paths under the root");
+                    removed.push(
+                        inner
+                            .components()
+                            .map(|c| c.as_os_str().to_string_lossy())
+                            .collect::<Vec<_>>()
+                            .join("/"),
+                    );
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => {}
+                Err(e) => return Err(io_err(entry.path(), e)),
+            }
+        }
+        Ok(removed)
+    }
+
     /// Carry out a planned [`FileOp`] if, and only if, the source still has
     /// the planned hash and the destination is still free. A move never
     /// replaces a file.

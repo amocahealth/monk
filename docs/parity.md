@@ -74,7 +74,7 @@ Status: **done**, or the phase it is planned for.
 | Table editing | ✓ | ✓ (simple tables) | Markdown table editor | 4 |
 | Vim mode, spell check | ✓ | spell check | OS spell check in the edited block; Vim mode later | done / later |
 | Merge / split notes (note composer) | ✓ | none | `monk merge`, `monk extract`, links rewritten | 1.5 |
-| Move/rename keeps links working | ✓ | ✓ (ids) | Rename detection; `monk mv` moves and fixes links in one reviewed step | done |
+| Move/rename keeps links working | ✓ | ✓ (ids) | Rename detection; `monk mv` moves notes, attachments and folders and fixes links in one reviewed step | done |
 
 ### Linking, graph and discovery
 
