@@ -20,6 +20,8 @@ the node and whatever is attached to it survive, and the old id goes into
 (:Note)-[:LINKS_TO {kind, heading, alias, via, order}]->(:Missing)
 (:Note)-[:TAGGED]->(:Tag)
 (:Note)-[:OF_TYPE]->(:Type)
+(:Note)-[:ON_DAY {via}]->(:Date)
+(:Note)-[:HAS_TASK]->(:Task)-[:DUE_ON]->(:Date)
 ```
 
 ### `Note`
@@ -34,7 +36,7 @@ the node and whatever is attached to it survive, and the old id goes into
 | `body` | string | Markdown without frontmatter (full-text indexed) |
 | `frontmatter` | string | Frontmatter as a JSON string (nested maps can't be property values) |
 | `hash` | string | BLAKE3 of the file; unchanged hash (and `props_hash`) means the node is skipped on sync |
-| `props_hash` | string | BLAKE3 of the note's type and typed properties: changes when `.obsidian/types.json` or `.monk/types/` retype an unchanged file |
+| `props_hash` | string | BLAKE3 of the note's type, typed properties and days: changes when `.obsidian/types.json`, `.monk/types/` or the daily-note settings change what an unchanged file means |
 | `type` | string | The note type (`type: Book`), spelled as its definition spells it; absent without one |
 | `p_<property>` | as typed | Each frontmatter property but `tags`, `aliases` and `type`, by its type ([vault-format.md](vault-format.md#properties-and-types)): text and link targets as strings, numbers, booleans, dates as `YYYY-MM-DD` and datetimes as `YYYY-MM-DDTHH:MM:SS` strings (they sort and compare as text; `date(n.p_due)` makes a date), lists of strings. A value that does not fit its type is stored as written, and a map or mixed list as JSON text. Gone from the node when gone from the frontmatter |
 | `word_count` | int | Words outside code blocks |
@@ -49,8 +51,10 @@ the node and whatever is attached to it survive, and the old id goes into
 | `Tag` | `name` (**unique**) | `project`, `area/health`, … |
 | `Missing` | `name` (**unique**) | A `[[link]]` target with no note, as written. Shows notes you have linked to but not yet written |
 | `Type` | `name` (**unique**) | A note type in use (`Book`); types defined in `.monk/types/` but used by no note have no node |
+| `Date` | `day` (**unique**) | A day, `YYYY-MM-DD`, that a note or task is on. Gone when nothing is on it |
+| `Task` | `id` (**unique**), `note_id`, `ordinal`, `line`, `text`, `status`, `mark`, `due`, `scheduled`, `start`, `done`, `block` | A `- [ ]` item ([vault-format.md](vault-format.md#tasks)). `id` is `<note id>#<ordinal>` (the task's place among the note's tasks, from 1), so it changes when tasks above it come and go; the note's tasks are rewritten whenever the note is. `status` is `todo`, `done`, `in_progress`, `cancelled` or `other`; dates are `YYYY-MM-DD` strings |
 
-Orphaned `Tag`, `Missing` and `Type` nodes are deleted at the end of every sync.
+Orphaned `Tag`, `Missing`, `Type` and `Date` nodes are deleted at the end of every sync.
 
 `(:Meta {key: 'index', version})` records which indexing wrote the graph
 (`INDEX_VERSION`); a sync that finds another version rewrites every note and
@@ -66,6 +70,16 @@ edge.
 | `via` | The frontmatter property the link is the value of (`author` for `author: "[[Jane]]"`); absent for links in the body |
 | `order` | The link's position in that property's list, from 0 (a collection's `items`); absent for a single value |
 
+### `ON_DAY`, `HAS_TASK`, `DUE_ON`
+
+`ON_DAY.via` says how the note is on the day: `daily` (it is that day's
+daily note, by the vault's daily-note folder and format), `link` (a link in
+the body to that day's daily note, or to a plain `YYYY-MM-DD`), or the name
+of the date property or the property whose link names the day
+(`finished`). Each note has one `HAS_TASK` per task; a task with a due date
+is `DUE_ON` that day. Because daily-note settings decide `ON_DAY`, the
+note's days count towards `props_hash`.
+
 Embeds of non-Markdown files (`![[diagram.png]]`) are attachments and create no
 edge (attachment nodes are planned).
 
@@ -78,6 +92,8 @@ edge (attachment nodes are planned).
 | `missing_name` | uniqueness | `Missing.name` |
 | `type_name` | uniqueness | `Type.name` |
 | `meta_key` | uniqueness | `Meta.key` |
+| `date_day` | uniqueness | `Date.day` |
+| `task_id` | uniqueness | `Task.id` |
 | `note_title` | range | `Note.title` |
 | `note_text` | full-text | `Note.title`, `Note.body` |
 

@@ -89,11 +89,11 @@ Databases:
 - [x] Monk view kinds `kanban` and `calendar` (ADR 0007's names) evaluated headless: groups in `groupOrder` and rows by day (drawn in phase 4)
 
 Capture and periodic notes:
-- [ ] Templates folder and variables (`{{title}}`, `{{date:FMT}}`, `{{time}}`, `{{type}}`, prompts) *(partial: `[app] templates`, `{{title}}`, `{{date[:FMT]}}`, `{{time[:FMT]}}` in `monk-app/src/template.rs`; `{{type}}` and prompts missing)*
-- [ ] Daily notes (`monk today`, `monk daily <date>`) using `.obsidian/daily-notes.json` if present; weekly and monthly notes *(partial: `monk daily [DATE]` and the app's Today use `[app] daily_folder`; `daily-notes.json`, `today`, weekly and monthly missing)*
-- [ ] `Date` nodes: daily notes, date properties and date links meet on one node; `monk day <date>`
-- [ ] Tasks: `- [ ]` items as `Task` nodes (status, due via `📅 YYYY-MM-DD` or `due::`), `monk tasks [query]`, `monk done <task>` as a patch *(partial: the app editor renders and toggles tasks; no `Task` nodes or CLI)*
-- [ ] `monk new --zettel` (timestamped unique notes)
+- [x] Templates folder and variables (`{{title}}`, `{{date:FMT}}`, `{{time}}`, `{{type}}`, prompts, weekday placeholders) in `monk_vault::template`
+- [x] Daily notes (`monk today`, `monk daily <date>`) using `.obsidian/daily-notes.json` (and the Periodic Notes plugin) if present; weekly and monthly notes (`monk week`, `monk month`)
+- [x] `Date` nodes: daily notes, date properties and date links meet on one node; `monk day <date>`
+- [x] Tasks: `- [ ]` items as `Task` nodes (status, due via `📅 YYYY-MM-DD` or `due::`), `monk tasks [query]`, `monk done <task>` as a patch
+- [x] `monk new --zettel` (timestamped unique notes, `.obsidian/zk-prefixer.json`)
 
 Links and content:
 - [ ] Block references (`[[Note#^id]]`, `^id` anchors) as `Block` nodes

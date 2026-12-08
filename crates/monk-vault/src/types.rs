@@ -17,7 +17,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-use monk_core::{MONK_DIR, Note, PropType, TypeSource};
+use monk_core::{MONK_DIR, Note, PropType, Property, TypeSource};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -101,6 +101,8 @@ pub struct Schema {
     pub issues: Vec<CheckIssue>,
     /// `types.json`'s text and parsed value, for writing it back.
     types_json: Option<(String, Value)>,
+    /// Daily-note settings, which put notes on days.
+    pub periodic: crate::periodic::Periodic,
 }
 
 #[derive(Deserialize)]
@@ -128,7 +130,11 @@ impl Vault {
     /// The vault's type definitions and property types. Never fails: a file
     /// that cannot be read is an issue, and the rest still apply.
     pub fn schema(&self) -> Schema {
-        let mut schema = Schema::default();
+        let config = monk_core::Config::load(self.root()).unwrap_or_default();
+        let mut schema = Schema {
+            periodic: crate::periodic::Periodic::load(self.root(), &config),
+            ..Schema::default()
+        };
         let json_path = self.root().join(OBSIDIAN_TYPES);
         match fs::read_to_string(&json_path) {
             Ok(text) => match serde_json::from_str::<Value>(&text) {
@@ -284,11 +290,18 @@ impl Schema {
         if let Some(d) = def {
             note.note_type = Some(d.name.clone());
         }
-        let Value::Object(map) = &note.frontmatter else {
-            return;
-        };
-        note.props = map
-            .iter()
+        if let Value::Object(map) = &note.frontmatter {
+            note.props = self.typed_props(map, def);
+        }
+        self.periodic.apply(note);
+    }
+
+    fn typed_props(
+        &self,
+        map: &serde_json::Map<String, Value>,
+        def: Option<&TypeDef>,
+    ) -> Vec<Property> {
+        map.iter()
             .filter(|(k, _)| !OWN_FIELDS.contains(&k.to_ascii_lowercase().as_str()))
             .map(|(key, raw)| {
                 let declared = def.and_then(|d| d.property(key)).and_then(|p| p.ty);
@@ -302,7 +315,7 @@ impl Schema {
                 };
                 typed(key, raw, ty, source)
             })
-            .collect();
+            .collect()
     }
 
     /// The write that records `def`'s property types in

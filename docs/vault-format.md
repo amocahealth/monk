@@ -121,6 +121,61 @@ the app shows it.
   it) puts each note on the day of that property; notes without a date are
   listed apart.
 
+## Templates
+
+Notes in the templates folder (`[app] templates`) are filled in when a note
+is made from them (`monk new`, `monk daily`, the app). Placeholders, as in
+Obsidian's Templates, Daily notes and Periodic Notes:
+
+| Placeholder | Becomes |
+|---|---|
+| `{{title}}` | The new note's name |
+| `{{date}}`, `{{date:FORMAT}}` | The date (`YYYY-MM-DD`); in a periodic note, the first day of its period |
+| `{{time}}`, `{{time:FORMAT}}` | The time (`HH:mm`) |
+| `{{type}}` | The note type, for a note made from a type |
+| `{{prompt:Question}}` | An answer asked for when the note is made (`--var "Question=answer"`) |
+| `{{sunday:FORMAT}}` … `{{saturday:FORMAT}}` | That day of the note's week (weeks start on Sunday) |
+
+FORMAT uses moment.js tokens: `YYYY YY`, `Q`, `MMMM MMM MM M`, `DDDD DDD DD
+D Do`, `dddd ddd dd d E e`, Sunday-first weeks `gggg gg ww w`, ISO weeks
+`GGGG GG WW W`, `HH H hh h mm ss A a`, and `[literal text]`. Other
+`{{…}}` stay as written.
+
+## Periodic notes
+
+Daily, weekly and monthly notes (`monk today`, `daily`, `week`, `month`)
+use Obsidian's settings, so both apps open the same file:
+
+1. `.obsidian/plugins/periodic-notes/data.json` (Periodic Notes), for each
+   period it enables: `folder`, `format`, `template`;
+2. `.obsidian/daily-notes.json` (core Daily notes), for days;
+3. Monk's `[app] daily_folder` and `[periodic]`, with `Daily.md`,
+   `Weekly.md` and `Monthly.md` in the templates folder.
+
+A note whose path matches the daily folder and format is that day's daily
+note. Daily notes, date properties (`finished: 2026-11-28`) and links to a
+daily note (`[[2026-12-07]]`) all put a note on that day: `monk day` lists
+them, and in the graph they meet on one `(:Date)` node.
+
+## Tasks
+
+A list item with a checkbox is a task, also in a quote or a numbered list,
+never inside code. The mark gives its status, and dates are read as the
+Tasks and Dataview plugins write them:
+
+| Written | Meaning |
+|---|---|
+| `- [ ]`, `- [x]`, `- [/]`, `- [-]`, `- [?]` | todo, done, in progress, cancelled, other |
+| `📅 2026-12-10` or `[due:: 2026-12-10]` | Due |
+| `⏳ 2026-12-09` or `[scheduled:: …]` | Scheduled |
+| `🛫 2026-12-08` or `[start:: …]` | Start |
+| `✅ 2026-12-01` or `[completion:: …]` | Done on |
+| `^block-id` at the end | The task's block id |
+
+`monk tasks` lists them, `monk done` marks one done as a reviewed patch.
+Unique notes (`monk new --zettel`) are named `YYYYMMDDHHmm`, as Obsidian's
+unique note creator (`.obsidian/zk-prefixer.json`) names them.
+
 ## Title
 
 1. frontmatter `title`

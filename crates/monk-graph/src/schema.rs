@@ -7,9 +7,15 @@
 //! (:Tag {name})
 //! (:Missing {name})            // a [[link]] target with no note yet
 //! (:Type {name})               // a note type in use (`type: Book`)
+//! (:Date {day})                // a day (`YYYY-MM-DD`) something is on
+//! (:Task {id, note_id, ordinal, line, text, status, mark, due, scheduled,
+//!         start, done, block})
 //! (:Note)-[:LINKS_TO {kind, heading, alias, via, order}]->(:Note|:Missing)
 //! (:Note)-[:TAGGED]->(:Tag)
 //! (:Note)-[:OF_TYPE]->(:Type)
+//! (:Note)-[:ON_DAY {via}]->(:Date)  // daily note, date property, date link
+//! (:Note)-[:HAS_TASK]->(:Task)
+//! (:Task)-[:DUE_ON]->(:Date)
 //! (:Meta {key: 'index', version})  // which indexing wrote the graph
 //! ```
 //!
@@ -24,6 +30,8 @@ pub const STATEMENTS: &[&str] = &[
     "CREATE CONSTRAINT missing_name IF NOT EXISTS FOR (m:Missing) REQUIRE m.name IS UNIQUE",
     "CREATE CONSTRAINT type_name IF NOT EXISTS FOR (y:Type) REQUIRE y.name IS UNIQUE",
     "CREATE CONSTRAINT meta_key IF NOT EXISTS FOR (m:Meta) REQUIRE m.key IS UNIQUE",
+    "CREATE CONSTRAINT date_day IF NOT EXISTS FOR (d:Date) REQUIRE d.day IS UNIQUE",
+    "CREATE CONSTRAINT task_id IF NOT EXISTS FOR (t:Task) REQUIRE t.id IS UNIQUE",
     "CREATE INDEX note_title IF NOT EXISTS FOR (n:Note) ON (n.title)",
     "CREATE FULLTEXT INDEX note_text IF NOT EXISTS FOR (n:Note) ON EACH [n.title, n.body]",
 ];

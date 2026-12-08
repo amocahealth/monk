@@ -108,15 +108,32 @@ pub(crate) fn types(root: &Path, format: ReportFormat) -> Result<()> {
 pub(crate) fn new_note(
     root: &Path,
     relate: &Relate,
-    type_name: &str,
-    title: &str,
+    words: &[String],
+    zettel: bool,
+    vars: &[String],
     apply: bool,
 ) -> Result<()> {
     let app = monk_app::App::open(root)?;
-    let plan = app.plan_typed_note(type_name, title)?;
-    println!("create {} ({})", plan.path, plan.type_name);
+    let (type_name, title) = match (zettel, words) {
+        (true, words) => (None, words.join(" ")),
+        (false, [t, title @ ..]) if !title.is_empty() => (Some(t.as_str()), title.join(" ")),
+        (false, _) => bail!("give a type and a title: monk new Book Dune (or --zettel)"),
+    };
+    let answers = super::days::answers(vars, &app.template_prompts(type_name))?;
+    let plan = match type_name {
+        Some(t) => app.plan_typed_note(t, &title, &answers)?,
+        None => app.plan_zettel(&title, &answers)?,
+    };
+    if plan.type_name.is_empty() {
+        println!("create {}", plan.path);
+    } else {
+        println!("create {} ({})", plan.path, plan.type_name);
+    }
     for line in plan.text.lines() {
         println!("  + {line}");
+    }
+    for q in &plan.unanswered {
+        eprintln!("warning: no answer to {q:?} (give one with --var)");
     }
     if let Some((old, new)) = &plan.types_json {
         println!("{}", monk_vault::OBSIDIAN_TYPES);

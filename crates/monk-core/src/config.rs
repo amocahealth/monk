@@ -41,6 +41,9 @@ pub struct Config {
     pub history: HistoryConfig,
     pub git: GitConfig,
     pub publish: PublishConfig,
+    pub periodic: PeriodicConfig,
+    pub tasks: TasksConfig,
+    pub zettel: ZettelConfig,
     /// Saved read-only Cypher queries by name, e.g. for `monk map --query`.
     /// A query used as a map scope returns note ids in a column `id`.
     pub queries: std::collections::BTreeMap<String, String>,
@@ -67,6 +70,69 @@ impl Default for GitConfig {
             bin: PathBuf::from("git"),
             auto_commit_minutes: 10,
             auto_push: false,
+        }
+    }
+}
+
+/// Daily, weekly and monthly notes, when Obsidian's settings
+/// (`.obsidian/daily-notes.json`, the Periodic Notes plugin) do not set
+/// them. Daily notes go in `[app] daily_folder`. Formats use moment.js
+/// tokens, as in Obsidian.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PeriodicConfig {
+    pub daily_format: String,
+    /// Folder of weekly notes; empty: the daily folder.
+    pub weekly_folder: PathBuf,
+    pub weekly_format: String,
+    /// Folder of monthly notes; empty: the daily folder.
+    pub monthly_folder: PathBuf,
+    pub monthly_format: String,
+}
+
+impl Default for PeriodicConfig {
+    fn default() -> Self {
+        PeriodicConfig {
+            daily_format: "YYYY-MM-DD".into(),
+            weekly_folder: PathBuf::new(),
+            weekly_format: "gggg-[W]ww".into(),
+            monthly_folder: PathBuf::new(),
+            monthly_format: "YYYY-MM".into(),
+        }
+    }
+}
+
+/// `monk done`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TasksConfig {
+    /// Append `✅ YYYY-MM-DD` to a task marked done (the Tasks plugin's
+    /// done date).
+    pub done_date: bool,
+}
+
+impl Default for TasksConfig {
+    fn default() -> Self {
+        TasksConfig { done_date: true }
+    }
+}
+
+/// `monk new --zettel`, when `.obsidian/zk-prefixer.json` (Obsidian's
+/// unique note creator) does not set them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ZettelConfig {
+    /// Folder of new unique notes; empty: the vault root.
+    pub folder: PathBuf,
+    /// The file name's timestamp, in moment.js tokens.
+    pub format: String,
+}
+
+impl Default for ZettelConfig {
+    fn default() -> Self {
+        ZettelConfig {
+            folder: PathBuf::new(),
+            format: "YYYYMMDDHHmm".into(),
         }
     }
 }

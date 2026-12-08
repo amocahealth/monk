@@ -184,6 +184,8 @@ pub fn parse_note(rel_path: &Path, text: &str) -> Note {
         note_type: crate::props::note_type(&frontmatter),
         props: crate::props::inferred(&frontmatter),
         base_blocks: base_blocks(&body),
+        tasks: crate::tasks::parse_tasks(text),
+        days: Vec::new(),
         frontmatter,
         body,
         id,
@@ -211,7 +213,7 @@ pub(crate) fn split_frontmatter(text: &str) -> (Value, String) {
 }
 
 /// The YAML between the delimiters, and the text after the closing line.
-fn frontmatter_block(text: &str) -> Option<(&str, &str)> {
+pub(crate) fn frontmatter_block(text: &str) -> Option<(&str, &str)> {
     let first = text.split_inclusive('\n').next()?;
     if first.trim_end_matches(['\n', '\r']) != "---" {
         return None;

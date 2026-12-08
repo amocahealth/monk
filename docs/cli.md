@@ -441,16 +441,24 @@ Collection (1 note)
   items  link, multiple, required
 ```
 
-## `monk new <TYPE> <TITLE> [--apply]`
+## `monk new <TYPE> <TITLE> [--var NAME=VALUE]... [--apply]` / `monk new --zettel [TITLE]`
 
 Create a note of a type: in the type's `folder`, from its `template` (or
 `Templates/<TYPE>.md` if there is one), with `type:` set and every property
-the type lists (empty). Template variables work as in the app (`{{title}}`,
-`{{date}}`). If the type names property types `.obsidian/types.json` does
-not list, they are added, so Obsidian shows the same types; keys already
-there are never changed. The dry run shows the note and the `types.json`
-diff; `--apply` creates them and re-indexes. An existing note is never
-replaced: the command refuses.
+the type lists (empty). Templates are filled as described in
+[vault-format.md](vault-format.md#templates): `{{title}}`, `{{date}}`,
+`{{type}}`, `{{prompt:Question}}` and the rest. A prompt is answered with
+`--var "Question=answer"`, or asked on the terminal; one left unanswered
+stays empty, with a warning. If the type names property types
+`.obsidian/types.json` does not list, they are added, so Obsidian shows the
+same types; keys already there are never changed. The dry run shows the
+note and the `types.json` diff; `--apply` creates them and re-indexes. An
+existing note is never replaced: the command refuses.
+
+`--zettel` makes a unique note instead, named by the time
+(`202612091430 TITLE.md`): folder, name format and template come from
+Obsidian's unique note creator (`.obsidian/zk-prefixer.json`), else
+`[zettel]`. A name already taken moves on a minute.
 
 ## `monk check [-f text|json]`
 
@@ -469,11 +477,56 @@ It reports unreadable type files, definitions that disagree with
 defines any), missing required properties and values of the wrong type. The
 exit status is 1 when it finds anything, so it can run in CI or a git hook.
 
-## `monk daily [DATE]`
+## `monk today` / `monk daily [DATE]` / `monk week [DATE]` / `monk month [DATE]`
 
-Print the path of today's daily note (or `DATE`'s, `YYYY-MM-DD`), creating it
-first if needed, from `Templates/Daily.md` when that exists. Folders are set
-in `[app]` ([configuration.md](configuration.md)).
+Print the path of the daily, weekly or monthly note holding today (or
+`DATE`), creating it first if needed from its template. Folders, name
+formats and templates follow Obsidian: the Periodic Notes plugin's settings
+for each period it enables, else the core Daily notes settings
+(`.obsidian/daily-notes.json`) for days, else Monk's `[app] daily_folder`,
+`[periodic]` and `Templates/Daily.md`, `Weekly.md`, `Monthly.md`
+([configuration.md](configuration.md)). In the template, `{{date}}` is the
+first day of the period and `{{title}}` the note's name.
+
+```
+$ monk week 2026-12-09
+Daily/2026-W50.md
+```
+
+## `monk day [DATE] [-f text|json]`
+
+What is on a day (`YYYY-MM-DD`, `today`, `tomorrow`, `yesterday`): its
+daily note, notes whose date properties or links name it, and tasks due,
+scheduled, started or done on it.
+
+```
+$ monk day 2026-12-15
+2026-12-15
+  due          Tasks/Write the types guide.md
+  due          Daily/2026-12-07.md:9  [ ] Draft the [[Write the types guide|types guide]] 📅 2026-12-15
+```
+
+## `monk tasks [QUERY] [-f text|json]`
+
+List tasks (`- [ ]` items, see
+[vault-format.md](vault-format.md#tasks)), soonest due first, as
+`PATH:LINE  [mark] text`. QUERY combines:
+
+| Term | Keeps |
+|---|---|
+| `status:open` (default), `status:all`, `status:todo`, `status:done`, `status:in_progress`, `status:cancelled`, `status:other` | Tasks with that status; open is anything not done or cancelled |
+| `due:DATE`, `due:before:DATE`, `due:after:DATE` | Due on, before or after DATE (`YYYY-MM-DD`, `today`, `tomorrow`, `yesterday`) |
+| `due:none`, `due:any` | Without or with a due date |
+| `path:FOLDER` | Tasks in notes under that path |
+| other words | Tasks whose text holds them all (any case) |
+
+## `monk done <TASK> [--apply]`
+
+Mark a task done: `[ ]` becomes `[x]` and, with `[tasks] done_date` (the
+default), `✅ YYYY-MM-DD` is added (before a `^block-id`). TASK is
+`PATH:LINE` or words that match exactly one open task; when several match,
+they are listed. The dry run shows the diff; `--apply` writes it, after a
+history snapshot, only if the note did not change since.
 
 ## `monk base <FILE> [--view NAME] [--block N] [-f table|json|csv]`
 

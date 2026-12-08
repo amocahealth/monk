@@ -14,8 +14,11 @@ mod fix;
 pub mod frontmatter;
 pub mod history;
 mod parse;
+pub mod periodic;
 pub mod props;
 mod resolve;
+pub mod tasks;
+pub mod template;
 pub mod types;
 pub mod watch;
 

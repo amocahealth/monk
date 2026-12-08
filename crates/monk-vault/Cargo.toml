@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 monk-core.workspace = true
 blake3.workspace = true
+chrono.workspace = true
 notify.workspace = true
 regex.workspace = true
 serde.workspace = true

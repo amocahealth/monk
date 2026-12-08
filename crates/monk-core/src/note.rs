@@ -122,4 +122,87 @@ pub struct Note {
     /// embedded in the note.
     #[serde(default)]
     pub base_blocks: Vec<String>,
+    /// The note's tasks (`- [ ] …` list items outside code), in order.
+    #[serde(default)]
+    pub tasks: Vec<Task>,
+    /// The days the note is on: as a daily note, through a date property,
+    /// or a link to a daily note. Filled in by a scan, which knows the
+    /// vault's daily-note settings.
+    #[serde(default)]
+    pub days: Vec<DayRef>,
+}
+
+/// A day a note is on, and how.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct DayRef {
+    /// `YYYY-MM-DD`.
+    pub day: String,
+    /// `daily` (the note is that day's daily note), `link` (a link in the
+    /// body to that day's note), or the property naming the day.
+    pub via: String,
+}
+
+/// A task list item: `- [ ] Call Sam 📅 2026-12-10`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Task {
+    /// Line in the file, from 1.
+    pub line: usize,
+    /// The character between the brackets, as written (` `, `x`, `/`, …).
+    pub mark: String,
+    pub status: TaskStatus,
+    /// The text after the checkbox, as written.
+    pub text: String,
+    /// `📅 YYYY-MM-DD` or `[due:: YYYY-MM-DD]`.
+    pub due: Option<String>,
+    /// `⏳` or `scheduled::`.
+    pub scheduled: Option<String>,
+    /// `🛫` or `start::`.
+    pub start: Option<String>,
+    /// `✅` or `completion::`.
+    pub done: Option<String>,
+    /// The block id (`^id`) at the end, if any.
+    pub block: Option<String>,
+}
+
+/// What a task's mark means (the Tasks plugin's defaults).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskStatus {
+    /// ` `
+    Todo,
+    /// `x` or `X`
+    Done,
+    /// `/`
+    InProgress,
+    /// `-`
+    Cancelled,
+    /// Any other mark.
+    Other,
+}
+
+impl TaskStatus {
+    pub fn of(mark: char) -> TaskStatus {
+        match mark {
+            ' ' => TaskStatus::Todo,
+            'x' | 'X' => TaskStatus::Done,
+            '/' => TaskStatus::InProgress,
+            '-' => TaskStatus::Cancelled,
+            _ => TaskStatus::Other,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TaskStatus::Todo => "todo",
+            TaskStatus::Done => "done",
+            TaskStatus::InProgress => "in_progress",
+            TaskStatus::Cancelled => "cancelled",
+            TaskStatus::Other => "other",
+        }
+    }
+
+    /// Done or cancelled: nothing left to do.
+    pub fn is_closed(self) -> bool {
+        matches!(self, TaskStatus::Done | TaskStatus::Cancelled)
+    }
 }

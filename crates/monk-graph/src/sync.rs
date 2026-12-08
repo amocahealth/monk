@@ -32,7 +32,7 @@ pub struct SyncReport {
 /// resolution or the projection changes, so that a graph written before is
 /// rewritten in full on its next sync, including notes whose files did not
 /// change. Stored on `(:Meta {key: 'index'})`.
-pub const INDEX_VERSION: i64 = 3;
+pub const INDEX_VERSION: i64 = 4;
 
 /// What the graph already holds about a note.
 struct Known {
@@ -269,6 +269,42 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
         .filter(|n| dirty.contains(n.id.as_str()))
         .filter_map(|n| Some(json!({ "from": n.id.as_str(), "name": n.note_type.as_ref()? })))
         .collect();
+    let days: Vec<Value> = notes
+        .iter()
+        .filter(|n| dirty.contains(n.id.as_str()))
+        .flat_map(|n| {
+            n.days
+                .iter()
+                .map(move |d| json!({ "from": n.id.as_str(), "day": d.day, "via": d.via }))
+        })
+        .collect();
+    let tasks: Vec<Value> = notes
+        .iter()
+        .filter(|n| dirty.contains(n.id.as_str()))
+        .flat_map(|n| {
+            n.tasks.iter().enumerate().map(move |(i, t)| {
+                let id = format!("{}#{}", n.id.as_str(), i + 1);
+                json!({
+                    "note": n.id.as_str(),
+                    "due": t.due,
+                    "node": {
+                        "id": id,
+                        "note_id": n.id.as_str(),
+                        "ordinal": i + 1,
+                        "line": t.line,
+                        "text": t.text,
+                        "status": t.status.as_str(),
+                        "mark": t.mark,
+                        "due": t.due,
+                        "scheduled": t.scheduled,
+                        "start": t.start,
+                        "done": t.done,
+                        "block": t.block,
+                    },
+                })
+            })
+        })
+        .collect();
     let mut dirty: Vec<&str> = dirty.into_iter().collect();
     dirty.sort_unstable();
 
@@ -286,6 +322,7 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
         "UNWIND $renames AS r
              MATCH (n:Note {id: r.from})
              SET n.id = r.to, n.former_ids = r.former_ids",
+        "MATCH (n:Note)-[:HAS_TASK]->(t:Task) WHERE n.id IN $removed DETACH DELETE t",
         "MATCH (n:Note) WHERE n.id IN $removed DETACH DELETE n",
         // The node's properties are replaced as a whole, so a property
         // removed from the frontmatter leaves the node too; only what the
@@ -294,7 +331,8 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
              MERGE (n:Note {id: r.id})
              WITH n, r, n.former_ids AS former
              SET n = r.node, n.former_ids = former, n.indexed_at = datetime()",
-        "MATCH (a:Note)-[e:LINKS_TO|TAGGED|OF_TYPE]->() WHERE a.id IN $dirty DELETE e",
+        "MATCH (a:Note)-[e:LINKS_TO|TAGGED|OF_TYPE|ON_DAY]->() WHERE a.id IN $dirty DELETE e",
+        "MATCH (a:Note)-[:HAS_TASK]->(t:Task) WHERE a.id IN $dirty DETACH DELETE t",
         "UNWIND $links AS l
              MATCH (a:Note {id: l.from}) MATCH (b:Note {id: l.to})
              CREATE (a)-[:LINKS_TO {kind: l.kind, heading: l.heading, alias: l.alias,
@@ -309,7 +347,19 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
         "UNWIND $tags AS t
              MATCH (a:Note {id: t.from}) MERGE (g:Tag {name: t.name})
              CREATE (a)-[:TAGGED]->(g)",
+        "UNWIND $days AS d
+             MATCH (a:Note {id: d.from}) MERGE (x:Date {day: d.day})
+             CREATE (a)-[:ON_DAY {via: d.via}]->(x)",
+        "UNWIND $tasks AS t
+             MATCH (a:Note {id: t.note})
+             CREATE (a)-[:HAS_TASK]->(k:Task)
+             SET k = t.node",
+        "UNWIND $tasks AS t
+             WITH t WHERE t.due IS NOT NULL
+             MATCH (k:Task {id: t.node.id}) MERGE (x:Date {day: t.due})
+             CREATE (k)-[:DUE_ON]->(x)",
         "MATCH (m:Missing) WHERE NOT EXISTS { (m)<-[:LINKS_TO]-() } DELETE m",
+        "MATCH (x:Date) WHERE NOT EXISTS { (x)<-[:ON_DAY|DUE_ON]-() } DELETE x",
         "MATCH (g:Tag) WHERE NOT EXISTS { (g)<-[:TAGGED]-() } DELETE g",
         "MATCH (y:Type) WHERE NOT EXISTS { (y)<-[:OF_TYPE]-() } DELETE y",
         "MERGE (m:Meta {key: 'index'}) SET m.version = $version",
@@ -325,6 +375,8 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
             "missing" => missing,
             "tags" => tags,
             "types" => types,
+            "days" => days,
+            "tasks" => tasks,
             "version" => INDEX_VERSION,
         },
     )?;
@@ -549,7 +601,7 @@ pub const PROP_PREFIX: &str = "p_";
 /// A digest of what the scan's types made of the note: its type and its
 /// typed properties.
 fn props_hash(n: &Note) -> String {
-    let typed = json!({ "type": n.note_type, "props": n.props });
+    let typed = json!({ "type": n.note_type, "props": n.props, "days": n.days });
     blake3::hash(typed.to_string().as_bytes())
         .to_hex()
         .to_string()

@@ -201,7 +201,9 @@ fn creates_a_note_from_a_type() {
     )
     .unwrap();
 
-    let plan = app.plan_typed_note("book", "The Dispossessed").unwrap();
+    let plan = app
+        .plan_typed_note("book", "The Dispossessed", &Default::default())
+        .unwrap();
     assert_eq!(plan.type_name, "Book");
     assert_eq!(plan.path, "Books/The Dispossessed.md");
     assert_eq!(
@@ -228,10 +230,14 @@ fn creates_a_note_from_a_type() {
     assert_eq!(author.ty, monk_core::PropType::Link);
 
     // Again: the note exists, so nothing is planned.
-    let err = app.plan_typed_note("Book", "The Dispossessed").unwrap_err();
+    let err = app
+        .plan_typed_note("Book", "The Dispossessed", &Default::default())
+        .unwrap_err();
     assert!(err.to_string().contains("already exists"), "{err}");
     // An undefined type still works: no folder, no template.
-    let plan = app.plan_typed_note("Movie", "Alien").unwrap();
+    let plan = app
+        .plan_typed_note("Movie", "Alien", &Default::default())
+        .unwrap();
     assert_eq!(plan.path, "Alien.md");
     assert_eq!(plan.text, "---\ntype: Movie\n---\n# Alien\n");
     assert_eq!(plan.ops.len(), 1);
@@ -346,4 +352,99 @@ fn the_example_reading_list_matches_obsidian() {
     let by_author = app.base_block("People/Frank Herbert.md", 0, None).unwrap();
     assert_eq!(all_rows(&by_author), ["Dune"]);
     assert!(app.base_block("People/Frank Herbert.md", 1, None).is_err());
+}
+
+#[test]
+fn periodic_notes_follow_obsidian_settings() {
+    let (dir, app) = vault();
+    let root = dir.path();
+    fs::write(
+        root.join("Templates/Weekly.md"),
+        "# {{title}}\nMonday {{monday:D MMM}}, from {{date}}\n",
+    )
+    .unwrap();
+    let week = app
+        .periodic(monk_app::Period::Week, Some("2026-12-09"))
+        .unwrap();
+    assert_eq!(week.path, "Daily/2026-W50.md");
+    assert_eq!(week.text, "# 2026-W50\nMonday 7 Dec, from 2026-12-06\n");
+    let month = app
+        .periodic(monk_app::Period::Month, Some("2026-12-09"))
+        .unwrap();
+    assert_eq!(
+        (month.path.as_str(), month.text.as_str()),
+        ("Daily/2026-12.md", "# 2026-12\n\n")
+    );
+
+    fs::create_dir_all(root.join(".obsidian")).unwrap();
+    fs::write(
+        root.join(".obsidian/daily-notes.json"),
+        r#"{"folder": "Journal", "format": "YYYY/MM/DD", "template": "Templates/Day"}"#,
+    )
+    .unwrap();
+    fs::write(root.join("Templates/Day.md"), "{{date:dddd}} {{title}}\n").unwrap();
+    let day = app.daily(Some("2026-12-09")).unwrap();
+    assert_eq!(day.path, "Journal/2026/12/09.md");
+    assert_eq!(day.text, "Wednesday 09\n");
+    let note = monk_vault::Vault::open(root)
+        .unwrap()
+        .scan()
+        .unwrap()
+        .notes
+        .into_iter()
+        .find(|n| n.path == day.path)
+        .unwrap();
+    assert_eq!(note.days[0].day, "2026-12-09");
+    assert_eq!(note.days[0].via, "daily");
+}
+
+#[test]
+fn templates_take_types_prompts_and_unique_names() {
+    let (dir, app) = vault();
+    let root = dir.path();
+    fs::write(
+        root.join("Templates/Book.md"),
+        "---\nstatus: todo\n---\n# {{title}} ({{type}})\nBy {{prompt:Who wrote it?}}. {{prompt:Why read it?}}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        app.template_prompts(Some("Book")),
+        ["Who wrote it?", "Why read it?"]
+    );
+    let vars = [("Who wrote it?".to_owned(), "Ursula K. Le Guin".to_owned())].into();
+    let plan = app
+        .plan_typed_note("Book", "The Dispossessed", &vars)
+        .unwrap();
+    assert!(
+        plan.text
+            .ends_with("# The Dispossessed (Book)\nBy Ursula K. Le Guin. \n"),
+        "{}",
+        plan.text
+    );
+    assert_eq!(plan.unanswered, ["Why read it?"]);
+
+    let z = app.plan_zettel("Atomic idea", &Default::default()).unwrap();
+    let name = z.path.strip_suffix(" Atomic idea.md").unwrap();
+    assert!(
+        name.len() == 12 && name.chars().all(|c| c.is_ascii_digit()),
+        "{}",
+        z.path
+    );
+    assert_eq!(z.text, "# Atomic idea\n");
+    // A taken name moves on a minute.
+    fs::write(root.join(&z.path), "taken").unwrap();
+    let next = app.plan_zettel("Atomic idea", &Default::default()).unwrap();
+    assert_ne!(next.path, z.path);
+
+    fs::create_dir_all(root.join(".obsidian")).unwrap();
+    fs::write(
+        root.join(".obsidian/zk-prefixer.json"),
+        r#"{"folder": "Zettel", "format": "YYYYMMDD", "template": ""}"#,
+    )
+    .unwrap();
+    let z = app.plan_zettel("", &Default::default()).unwrap();
+    assert!(z.path.starts_with("Zettel/") && z.path.len() == "Zettel/20261209.md".len());
+    assert_eq!(z.text, "");
+    app.create_typed_note(&z).unwrap();
+    assert!(root.join(&z.path).is_file());
 }

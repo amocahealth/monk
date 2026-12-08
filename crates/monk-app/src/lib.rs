@@ -7,7 +7,6 @@
 //! graph in sync as the single writer while the app runs.
 
 mod capture;
-mod template;
 mod typed;
 
 use std::collections::BTreeSet;
@@ -25,7 +24,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub use capture::CaptureOutcome;
-pub use template::render as render_template;
+pub use monk_vault::periodic::Period;
+pub use monk_vault::template::render as render_template;
 pub use typed::NewNotePlan;
 
 #[derive(Debug, thiserror::Error)]
@@ -451,7 +451,9 @@ impl App {
             title.trim()
         };
         let mut text = match template {
-            Some(t) => template::render(&self.vault.read_text(t)?.0, title, &Local::now()),
+            Some(t) => {
+                monk_vault::template::render(&self.vault.read_text(t)?.0, title, &Local::now())
+            }
             None => String::new(),
         };
         for (k, v) in properties {
@@ -484,34 +486,50 @@ impl App {
             .collect()
     }
 
-    /// Open today's (or `date`'s) daily note, creating it if needed from
-    /// `<templates>/Daily.md` when that exists.
+    /// Open today's (or `date`'s) daily note, creating it if needed. See
+    /// [`App::periodic`].
     pub fn daily(&self, date: Option<&str>) -> Result<Doc, AppError> {
-        let date = match date {
+        self.periodic(Period::Day, date)
+    }
+
+    /// Open the daily, weekly or monthly note holding today (or `date`),
+    /// creating it from its template if needed. Folders, name formats and
+    /// templates come from Obsidian's settings when it has them
+    /// ([`monk_vault::periodic`]). In the template, `{{date}}` is the day
+    /// the period starts and `{{title}}` the note's name.
+    pub fn periodic(&self, period: Period, date: Option<&str>) -> Result<Doc, AppError> {
+        let now = Local::now();
+        let day = match date {
             Some(d) => monk_vault::expr::parse_date(d)
                 .map(monk_vault::expr::date_string)
+                .and_then(|d| chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok())
                 .ok_or_else(|| AppError::Invalid(format!("not a date: {d}")))?,
-            None => Local::now().format("%Y-%m-%d").to_string(),
+            None => now.date_naive(),
         };
-        let folder = slash_path(&self.config.app.daily_folder);
-        let path = if folder.is_empty() {
-            format!("{date}.md")
-        } else {
-            format!("{folder}/{date}.md")
-        };
+        let settings = self.vault.schema().periodic;
+        let (path, start) = settings.note_for(period, day);
         if let Ok(doc) = self.read(&path) {
             return Ok(doc);
         }
-        let template = format!("{}/Daily.md", slash_path(&self.config.app.templates));
-        // `{{date}}` in a daily note means that note's day, not today.
-        let now = Local::now();
-        let when = chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d")
-            .ok()
-            .and_then(|d| d.and_time(now.time()).and_local_timezone(Local).single())
+        let when = start
+            .and_time(now.time())
+            .and_local_timezone(Local)
+            .single()
             .unwrap_or(now);
-        let text = match self.vault.read_text(&template) {
-            Ok((t, _)) => template::render(&t, &date, &when),
-            Err(_) => format!("# {date}\n\n"),
+        let title = path
+            .rsplit('/')
+            .next()
+            .and_then(|n| n.strip_suffix(".md"))
+            .unwrap_or(&path)
+            .to_owned();
+        let template = settings
+            .get(period)
+            .template
+            .as_deref()
+            .and_then(|t| self.vault.read_text(t).ok());
+        let text = match template {
+            Some((t, _)) => monk_vault::template::render(&t, &title, &when),
+            None => format!("# {title}\n\n"),
         };
         match self.save(&path, None, &text)? {
             // Created, or someone else created it a moment ago: open it.

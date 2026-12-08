@@ -118,9 +118,12 @@ monk doctor
 | `monk map [NOTE]` | Interactive mind map and graph views (offline HTML), or a Mermaid mind map / JSON; filter by `--tag`, `--folder` or a saved `--query` |
 | `monk capture [TEXT]` | Put a thought in the inbox (or today's daily note); reads stdin without TEXT |
 | `monk types` | Note types (defined and in use) and their properties |
-| `monk new <TYPE> <TITLE> [--apply]` | Create a note from a type: its folder, template and properties |
+| `monk new <TYPE> <TITLE> [--var Q=A] [--apply]` | Create a note from a type: its folder, template (with prompts) and properties; `--zettel` for a timestamped unique note |
 | `monk check` | Notes whose properties do not match their type; exit status 1 if any |
-| `monk daily [DATE]` | Path of today's (or DATE's) daily note, created if needed |
+| `monk today`, `monk daily\|week\|month [DATE]` | Path of the period's note, created if needed, following Obsidian's daily/periodic notes settings |
+| `monk day [DATE]` | What is on a day: daily note, dated notes, tasks |
+| `monk tasks [QUERY]` | Open tasks, soonest due first (`status:`, `due:`, `path:`, words) |
+| `monk done <TASK> [--apply]` | Mark a task done, as a reviewed patch |
 | `monk base <FILE> [--view V] [--block N] [-f table\|json\|csv]` | A `.base` database view, or a note's ` ```base ` block, with summaries and groups |
 | `monk app` | Open the desktop app on the vault ([docs/app.md](docs/app.md)) |
 | `monk search <TEXT>` | Full-text search over titles and bodies |

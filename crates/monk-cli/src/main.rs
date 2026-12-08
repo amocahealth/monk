@@ -1,5 +1,6 @@
 //! `monk`: the command-line front door to a Monk vault.
 
+mod days;
 mod share;
 mod types;
 
@@ -158,15 +159,23 @@ enum Cmd {
     },
     /// Create a note of a type: in the type's folder, from its template,
     /// with `type:` and the type's properties. Property types the vault
-    /// does not know yet are added to `.obsidian/types.json`. Shows the
-    /// note; creates it only with --apply, and never over an existing one.
+    /// does not know yet are added to `.obsidian/types.json`. With
+    /// --zettel, a unique note named by the time instead. Shows the note;
+    /// creates it only with --apply, and never over an existing one.
     New {
-        /// The type, e.g. `Book` (see `monk types`).
-        #[arg(value_name = "TYPE")]
-        type_name: String,
-        /// The note's title, which is also its file name.
-        #[arg(required = true)]
-        title: Vec<String>,
+        /// `TYPE TITLE...`, e.g. `Book Dune` (see `monk types`); with
+        /// --zettel, an optional title.
+        #[arg(value_name = "TYPE TITLE")]
+        words: Vec<String>,
+        /// A unique note, `YYYYMMDDHHmm[ TITLE].md` (Obsidian's unique note
+        /// creator settings, else `[zettel]`).
+        #[arg(long)]
+        zettel: bool,
+        /// Answer a template prompt or fill a `{{NAME}}`: `--var
+        /// "Who wrote it?=Frank Herbert"`. Prompts left are asked on a
+        /// terminal.
+        #[arg(long = "var", value_name = "NAME=VALUE")]
+        vars: Vec<String>,
         #[arg(long)]
         apply: bool,
     },
@@ -177,10 +186,45 @@ enum Cmd {
         #[arg(short, long, value_enum, default_value = "text")]
         format: types::ReportFormat,
     },
-    /// Print today's (or DATE's) daily note path, creating the note if needed.
+    /// Print today's daily note path, creating the note if needed.
+    Today,
+    /// Print today's (or DATE's) daily note path, creating the note if
+    /// needed. Folder, name format and template follow Obsidian's daily
+    /// notes settings when the vault has them.
     Daily {
         /// `YYYY-MM-DD`
         date: Option<String>,
+    },
+    /// Print this week's (or DATE's week's) note path, creating it if needed.
+    Week { date: Option<String> },
+    /// Print this month's (or DATE's month's) note path, creating it if
+    /// needed.
+    Month { date: Option<String> },
+    /// What is on a day: its daily note, notes whose date properties or
+    /// links name it, and tasks with a date on it.
+    Day {
+        /// `YYYY-MM-DD`, `today` (default), `tomorrow` or `yesterday`.
+        date: Option<String>,
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
+    },
+    /// List tasks (`- [ ]` items), soonest due first. QUERY takes
+    /// `status:todo|done|in_progress|cancelled|open|all` (default open),
+    /// `due:DATE`, `due:before:DATE`, `due:after:DATE`, `due:none`,
+    /// `due:any`, `path:FOLDER` and words the task must contain.
+    Tasks {
+        query: Vec<String>,
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
+    },
+    /// Mark a task done (`[x]`, plus `✅ date` with `[tasks] done_date`).
+    /// TASK is `PATH:LINE` or words matching one open task. Shows the
+    /// change; writes it only with --apply.
+    Done {
+        #[arg(required = true)]
+        task: Vec<String>,
+        #[arg(long)]
+        apply: bool,
     },
     /// Show a database view of a `.base` file, or of a ` ```base ` block in
     /// a note, as a table, JSON or CSV.
@@ -418,17 +462,19 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
         }
         Cmd::Types { format } => types::types(root, format)?,
         Cmd::New {
-            type_name,
-            title,
+            words,
+            zettel,
+            vars,
             apply,
-        } => types::new_note(root, relate, &type_name, &title.join(" "), apply)?,
+        } => types::new_note(root, relate, &words, zettel, &vars, apply)?,
         Cmd::Check { format } => types::check(root, format)?,
-        Cmd::Daily { date } => {
-            println!(
-                "{}",
-                monk_app::App::open(root)?.daily(date.as_deref())?.path
-            );
-        }
+        Cmd::Today => days::periodic(root, monk_app::Period::Day, None)?,
+        Cmd::Daily { date } => days::periodic(root, monk_app::Period::Day, date.as_deref())?,
+        Cmd::Week { date } => days::periodic(root, monk_app::Period::Week, date.as_deref())?,
+        Cmd::Month { date } => days::periodic(root, monk_app::Period::Month, date.as_deref())?,
+        Cmd::Day { date, format } => days::day(root, date.as_deref(), format)?,
+        Cmd::Tasks { query, format } => days::tasks(root, &query.join(" "), format)?,
+        Cmd::Done { task, apply } => days::done(root, relate, &task.join(" "), apply)?,
         Cmd::Base {
             file,
             view,

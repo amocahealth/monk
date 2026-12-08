@@ -123,15 +123,15 @@ Status: **done**, or the phase it is planned for.
 
 | Feature | O | A | Monk | Status |
 |---|---|---|---|---|
-| Daily notes, settings from `.obsidian/daily-notes.json` | ✓ | journal | `monk today`, `monk daily <date>` | 1.5 |
-| Weekly / monthly notes | plugin | none | `monk week`, `monk month` | 1.5 |
-| Date pages (everything on a day) | plugin | ✓ | `Date` nodes; `monk day <date>` | 1.5 |
-| Templates with variables | ✓ (+ Templater) | ✓ | `{{title}}`, `{{date:FMT}}`, `{{time}}`, `{{type}}`, prompts | 1.5 |
-| Unique-note / zettel creator | ✓ | none | `monk new --zettel` | 1.5 |
+| Daily notes, settings from `.obsidian/daily-notes.json` | ✓ | journal | `monk today`, `monk daily <date>`; also reads the Periodic Notes plugin | done |
+| Weekly / monthly notes | plugin | none | `monk week`, `monk month` | done |
+| Date pages (everything on a day) | plugin | ✓ | `Date` nodes; `monk day <date>` | done |
+| Templates with variables | ✓ (+ Templater) | ✓ | `{{title}}`, `{{date:FMT}}`, `{{time}}`, `{{type}}`, prompts, weekday placeholders | done |
+| Unique-note / zettel creator | ✓ | none | `monk new --zettel` | done |
 | Quick capture, global hotkey | none | widget | Capture box in the app and `monk capture`; tray + global hotkey next | done / 4 |
 | Web clipper | ✓ | ✓ | Browser extension → local API → `Bookmark` note | 6 |
 | Audio recorder | ✓ | none | App | 6 |
-| Tasks with due dates, queries | plugin (Tasks) | ✓ (Task type) | `- [ ]` → `Task` nodes, `📅`/`due::` dates; `monk tasks`; toggle by patch | 1.5 |
+| Tasks with due dates, queries | plugin (Tasks) | ✓ (Task type) | `- [ ]` → `Task` nodes, `📅`/`due::` dates; `monk tasks`; `monk done` patch | done |
 
 ### Files, media and canvas
 

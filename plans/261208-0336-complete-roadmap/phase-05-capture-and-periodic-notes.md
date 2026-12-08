@@ -1,6 +1,6 @@
 ---
 title: "Phase 5: Templates, periodic notes, dates, tasks, zettel (PLAN.md phase 1.5)"
-status: todo
+status: completed
 priority: P1
 effort: "4d"
 dependencies: [3]
@@ -67,9 +67,9 @@ headless:
 
 ## Todo
 
-- [ ] Move template.rs to monk-vault; {{type}}; prompts
-- [ ] Periodic settings + today/daily/week/month
-- [ ] Date nodes + monk day
-- [ ] Task nodes + monk tasks + monk done
-- [ ] monk new --zettel
-- [ ] Example vault daily + tasks; docs; ticks
+- [x] Move template.rs to monk-vault; {{type}}; prompts
+- [x] Periodic settings + today/daily/week/month
+- [x] Date nodes + monk day
+- [x] Task nodes + monk tasks + monk done
+- [x] monk new --zettel
+- [x] Example vault daily + tasks; docs; ticks

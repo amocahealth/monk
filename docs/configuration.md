@@ -37,9 +37,23 @@ out = ".monk/site"           # under .monk/ or outside the vault; replaced on ea
 [app]                        # the desktop app, `monk capture` and `monk daily`
 inbox = "Inbox"              # where captures go as new notes
 capture = "note"             # note: a new note per capture | daily: a line in today's daily note
-daily_folder = "Daily"       # daily notes, YYYY-MM-DD.md
-templates = "Templates"      # offered by the / menu; Daily.md is the daily-note template
+daily_folder = "Daily"       # daily notes (unless .obsidian/daily-notes.json says otherwise)
+templates = "Templates"      # offered by the / menu; Daily.md, Weekly.md, Monthly.md are the periodic-note templates
 capture_hotkey = "CmdOrCtrl+Alt+Space"  # not used yet (phase 4); bind `monk capture` to a system shortcut
+
+[periodic]                   # `monk today/daily/week/month`, when Obsidian's settings don't say
+daily_format = "YYYY-MM-DD"  # file names, in moment.js tokens
+weekly_folder = ""           # empty: the daily folder
+weekly_format = "gggg-[W]ww" # Sunday-first weeks; GGGG-[W]WW for ISO (Monday-first) weeks
+monthly_folder = ""          # empty: the daily folder
+monthly_format = "YYYY-MM"
+
+[tasks]                      # `monk done`
+done_date = true             # add `✅ YYYY-MM-DD` to a task marked done
+
+[zettel]                     # `monk new --zettel`, unless .obsidian/zk-prefixer.json says otherwise
+folder = ""                  # empty: the vault root
+format = "YYYYMMDDHHmm"
 
 [queries]                    # saved read-only Cypher, by name
 reading = "MATCH (n:Note)-[:TAGGED]->(:Tag {name: 'book'}) RETURN n.id AS id"  # `monk map --query reading`

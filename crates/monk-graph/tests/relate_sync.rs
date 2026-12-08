@@ -231,3 +231,72 @@ fn base_blocks_are_stored_on_their_note() {
         serde_json::json!(["filters: 'file.hasLink(this.file)'\n"])
     );
 }
+
+#[test]
+fn days_and_tasks_meet_on_date_nodes() {
+    if !relate_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().join("vault");
+    fs::create_dir_all(vault.join("Daily")).unwrap();
+    fs::write(
+        vault.join("Daily/2026-12-07.md"),
+        "# Monday\n- [ ] Call Sam 📅 2026-12-08\n",
+    )
+    .unwrap();
+    fs::write(
+        vault.join("Dune.md"),
+        "---\nfinished: 2026-12-07\n---\nRead on [[2026-12-08]].\n- [x] Review ✅ 2026-12-07\n",
+    )
+    .unwrap();
+    let relate = Relate::new("relate", dir.path().join("graph"));
+    let scan = || Vault::open(&vault).unwrap().scan().unwrap().notes;
+    sync_vault(&relate, &scan()).unwrap();
+    let on = |day: &str| -> Vec<String> {
+        let mut out: Vec<String> = relate
+            .query(
+                "MATCH (d:Date {day: $day})<-[r]-(x)
+                 RETURN coalesce(x.id, '') AS id, type(r) AS rel, coalesce(r.via, '') AS via",
+                &monk_graph::params! { "day" => day },
+            )
+            .unwrap()
+            .iter()
+            .map(|r| {
+                format!(
+                    "{} {} {}",
+                    r["rel"].as_str().unwrap(),
+                    r["via"].as_str().unwrap(),
+                    r["id"].as_str().unwrap()
+                )
+            })
+            .collect();
+        out.sort();
+        out
+    };
+    assert_eq!(
+        on("2026-12-07"),
+        ["ON_DAY daily Daily/2026-12-07", "ON_DAY finished Dune"]
+    );
+    assert_eq!(
+        on("2026-12-08"),
+        ["DUE_ON  Daily/2026-12-07#1", "ON_DAY link Dune"]
+    );
+    let count = |q: &str| relate.query(q, &monk_graph::Params::new()).unwrap()[0]["n"].clone();
+    assert_eq!(count("MATCH (t:Task) RETURN count(t) AS n"), 2);
+    assert_eq!(
+        count(
+            "MATCH (:Note {id: 'Dune'})-[:HAS_TASK]->(t:Task {status: 'done'}) RETURN count(t) AS n"
+        ),
+        1
+    );
+
+    // Editing a note replaces its tasks; deleting it removes them and the
+    // days only it was on.
+    fs::write(vault.join("Daily/2026-12-07.md"), "# Monday\n").unwrap();
+    fs::remove_file(vault.join("Dune.md")).unwrap();
+    sync_vault(&relate, &scan()).unwrap();
+    assert_eq!(count("MATCH (t:Task) RETURN count(t) AS n"), 0);
+    assert_eq!(on("2026-12-08"), Vec::<String>::new());
+    assert_eq!(count("MATCH (d:Date) RETURN count(d) AS n"), 1);
+}

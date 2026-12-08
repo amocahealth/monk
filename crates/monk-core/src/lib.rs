@@ -9,9 +9,10 @@ pub mod note;
 pub mod property;
 
 pub use config::{
-    AppConfig, CaptureMode, Config, ConfigError, GitConfig, PublishConfig, find_vault_root,
+    AppConfig, CaptureMode, Config, ConfigError, GitConfig, PeriodicConfig, PublishConfig,
+    TasksConfig, ZettelConfig, find_vault_root,
 };
-pub use note::{Link, LinkKind, Note, NoteId};
+pub use note::{DayRef, Link, LinkKind, Note, NoteId, Task, TaskStatus};
 pub use property::{PropType, Property, TypeSource};
 
 /// Directory inside a vault that holds Monk's own state.
