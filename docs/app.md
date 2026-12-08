@@ -209,8 +209,16 @@ and recent notes above the file list. Bookmarks live in
   as `[app] capture` says (see [configuration.md](configuration.md)).
   Outside the app, `monk capture` does the same; bind it to a system
   shortcut.
-- **`.base` files** open as their views (tabs over a table) and are
-  evaluated over the vault ([ADR 0007](adr/0007-base-files-for-database-views.md)).
+- **`.base` files** open as their views, a tab per view, evaluated over
+  the vault ([ADR 0007](adr/0007-base-files-for-database-views.md)). Each
+  view type draws its own way: `table` (click a property cell to edit it;
+  Enter or leaving the cell writes the note's frontmatter, Esc drops the
+  change), `cards` (a grid, with the view's `image` property as the cover),
+  `list`, `kanban` (a column per `groupBy` value; drag a card to another
+  column and only that property changes) and `calendar` (a month of the
+  view's `date` property, Monday first, with undated notes under it).
+  Every edit goes through the same hash-checked save as typing, history included.
+  A ` ```base ` block in a note draws the same way.
 - **Images** in the vault open in the window and embed in notes
   (`![[x.png]]`), as do audio, video and PDFs (see Editing). `.canvas`
   files are listed but not shown yet.
@@ -238,7 +246,6 @@ These are tracked in [PLAN.md](../PLAN.md), phase 4:
 - `monk://` registration on macOS and Windows (no app bundle or installer yet);
 - a tray icon and a global capture hotkey;
 - tabs and split panes;
-- editing base cells, and the board, cards and calendar views;
 - the canvas editor and the graph view in the app;
 - syntax colours inside source mode (code blocks are coloured in live preview).
 

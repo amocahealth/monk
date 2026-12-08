@@ -8,6 +8,7 @@ pub mod panels;
 pub mod panes;
 pub mod settings;
 pub mod vaults;
+pub mod views;
 
 use std::time::{Duration, Instant};
 

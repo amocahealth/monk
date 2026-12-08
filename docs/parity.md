@@ -100,8 +100,8 @@ Status: **done**, or the phase it is planned for.
 | Typed properties (text, number, checkbox, date, list, link) | ✓ | ✓ | Typed values in the graph (`p_<name>`); types from `.obsidian/types.json`, the type definition, else the value | done |
 | Object types with property schema | none | ✓ | `type:` + `.monk/types/*.toml`; `monk types`; `monk check` reports mismatches | done |
 | Create from a type, with its template | none | ✓ | `monk new <type> "<title>"` | done |
-| Database views: table, cards/gallery, list | Bases | Sets | `.base` files evaluated over the vault ([ADR 0007](adr/0007-base-files-for-database-views.md)); `monk base <file>` prints table/JSON/CSV | 1.5 / 4 |
-| Kanban board, calendar views | Bases (kanban, 1.14), plugins | ✓ | Base view types `kanban` and `calendar`: groups and days evaluated, `monk base` prints them; drawn in the app in phase 4 | done / 4 |
+| Database views: table, cards/gallery, list | Bases | Sets | `.base` files evaluated over the vault ([ADR 0007](adr/0007-base-files-for-database-views.md)); `monk base <file>` prints table/JSON/CSV; the app draws each view and edits cells | done |
+| Kanban board, calendar views | Bases (kanban, 1.14), plugins | ✓ | Base view types `kanban` and `calendar`: groups and days evaluated, `monk base` prints them; the app draws the board (drag to regroup) and a month calendar | done |
 | Formulas and summaries in views | Bases | none | Formulas, Obsidian's built-in summaries and summary formulas, evaluated in Rust (ADR 0007) | done |
 | Editing cells writes back | Bases | ✓ | Cell edit = frontmatter patch | 4 |
 | Inline database in a note | Bases (` ```base `) | inline set | ` ```base ` blocks indexed on the note and run with `this` = the note (`monk base NOTE.md --block N`); rendered in notes in phase 4 | done / 4 |

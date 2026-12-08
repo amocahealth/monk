@@ -4,13 +4,11 @@
 use dioxus::prelude::*;
 use monk_editor::path::base_name;
 use monk_vault::FileKind;
-use monk_vault::base::BaseResult;
-use serde_json::Value;
 
 use crate::actions;
 use crate::session::Session;
 use crate::state::{Modal, Panel, Ui, View};
-use crate::ui::panes;
+use crate::ui::{panes, views};
 
 #[component]
 pub fn Sidebar() -> Element {
@@ -228,33 +226,8 @@ pub fn BaseView() -> Element {
             for w in r.warnings.iter() {
                 div { class: "warning", "{w}" }
             }
-            {base_table(&r, &s, ui)}
+            {views::base_body(&r, &s, ui)}
         }
-    }
-}
-
-/// A base result's rows as a table, a row opening its note, and the count.
-pub fn base_table(r: &BaseResult, s: &Session, ui: Ui) -> Element {
-    rsx! {
-        table {
-            thead { tr { for c in r.columns.iter() { th { "{c.label}" } } } }
-            tbody {
-                for row in r.rows.iter() {
-                    {
-                        let s = s.clone();
-                        let p = row.path.clone();
-                        rsx! {
-                            tr { key: "{row.path}", class: "row", onclick: move |_| actions::open(&s, ui, &p),
-                                for c in r.columns.iter() {
-                                    td { "{cell(row.values.get(&c.key))}" }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        div { class: "muted", "{r.rows.len()} of {r.total} rows" }
     }
 }
 
@@ -264,6 +237,7 @@ pub fn base_table(r: &BaseResult, s: &Session, ui: Ui) -> Element {
 pub fn BaseBlock(path: String, yaml: String) -> Element {
     let s = use_context::<Session>();
     let ui = use_context::<Ui>();
+    let _ = ui.rev.read();
     let mut view = use_signal(|| None::<String>);
     let result = s.app.base_in(&path, &yaml, view().as_deref());
     let r = match result {
@@ -295,22 +269,8 @@ pub fn BaseBlock(path: String, yaml: String) -> Element {
             for w in r.warnings.iter() {
                 div { class: "warning", "{w}" }
             }
-            {base_table(&r, &s, ui)}
+            {views::base_body(&r, &s, ui)}
         }
-    }
-}
-
-fn cell(v: Option<&Value>) -> String {
-    match v {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Bool(b)) => if *b { "✓" } else { "" }.to_owned(),
-        Some(Value::Array(a)) => a
-            .iter()
-            .map(|x| cell(Some(x)))
-            .collect::<Vec<_>>()
-            .join(", "),
-        Some(other) => other.to_string(),
     }
 }
 

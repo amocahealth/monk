@@ -305,6 +305,43 @@ fn data_url(s: &Session, path: &str) -> Option<String> {
     Some(format!("data:image/{mime};base64,{data}"))
 }
 
+/// After a view edit: the open base runs again, and embedded base blocks
+/// draw again.
+fn after_view_edit(s: &Session, mut ui: Ui) {
+    refresh_lists(s, ui);
+    ui.rev.with_mut(|r| *r += 1);
+    let shown = match &*ui.view.peek() {
+        View::Base { view, .. } => Some(view.clone()),
+        _ => None,
+    };
+    if let Some(view) = shown {
+        let path = ui.view.peek().path().map(str::to_owned).unwrap_or_default();
+        let result = s
+            .app
+            .base(&path, view.as_deref())
+            .map_err(|e| e.to_string());
+        ui.view.set(View::Base { path, view, result });
+    }
+}
+
+/// A base cell edited: `text` written to property `column` of `path`.
+pub fn base_cell(s: &Session, ui: Ui, path: &str, column: &str, text: &str) {
+    match s.app.set_cell(path, column, text) {
+        Ok(Saved::Written { .. }) => after_view_edit(s, ui),
+        Ok(_) => ui.error(format!("{path} changed meanwhile; try again")),
+        Err(e) => ui.error(e.to_string()),
+    }
+}
+
+/// A board card dropped on the column for `value`.
+pub fn move_card(s: &Session, ui: Ui, path: &str, group_by: &str, value: &serde_json::Value) {
+    match s.app.move_card(path, group_by, value) {
+        Ok(Saved::Written { .. }) => after_view_edit(s, ui),
+        Ok(_) => ui.error(format!("{path} changed meanwhile; try again")),
+        Err(e) => ui.error(e.to_string()),
+    }
+}
+
 /// The chord a key event is, for `monk_app::commands`.
 pub fn chord_of(e: &KeyboardEvent) -> Option<Chord> {
     let m = e.modifiers();

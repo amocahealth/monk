@@ -445,3 +445,31 @@ pre.diff { font-size: 0.8em; max-height: 40vh; overflow: auto; }
 .diff-del { color: var(--danger); }
 .diff-add { color: var(--hl-string); }
 .diff-ctx { color: var(--muted); }
+
+/* Base views: editable cells, cards, list, board, calendar. */
+.cell.editable { cursor: text; min-height: 1.2em; border-radius: 3px; }
+.cell.editable:hover { outline: 1px solid var(--line); }
+.open-cell { cursor: pointer; color: var(--accent); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-top: 10px; }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); cursor: pointer; font-size: 14px; }
+.card:hover { background: var(--bg-hover); }
+.card-cover { display: block; width: 100%; max-height: 160px; object-fit: cover; border-radius: 5px; margin-bottom: 6px; }
+.card-title { font-weight: 600; }
+.card-field { font-size: 13px; margin-top: 2px; }
+.base-list { list-style: none; padding: 0; margin: 10px 0; font-size: 14px; }
+.base-list li { padding: 5px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.base-list li:hover { background: var(--bg-hover); }
+.board { display: flex; gap: 12px; overflow-x: auto; margin-top: 10px; align-items: flex-start; }
+.board-column { flex: 0 0 220px; background: var(--bg-hover); border-radius: 8px; padding: 8px; min-height: 80px; display: flex; flex-direction: column; gap: 6px; }
+.board-title { font-weight: 600; font-size: 13px; text-transform: capitalize; }
+.board .card[draggable] { cursor: grab; }
+.calendar { margin-top: 10px; }
+.calendar-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.calendar-title { font-weight: 600; min-width: 10em; text-align: center; }
+.base table.calendar-grid { table-layout: fixed; }
+.calendar-grid td { vertical-align: top; height: 72px; border: 1px solid var(--line); padding: 3px 4px; }
+.calendar-grid td.off { background: var(--bg-hover); }
+.calendar-grid td.today { outline: 2px solid var(--accent); outline-offset: -2px; }
+.day-number { font-size: 12px; color: var(--muted); }
+.day-item { font-size: 12px; cursor: pointer; border-radius: 3px; padding: 1px 3px; background: var(--bg-hover); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day-item:hover { color: var(--accent); }

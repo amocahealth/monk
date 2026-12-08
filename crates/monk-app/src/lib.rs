@@ -16,6 +16,7 @@ pub mod props;
 pub mod recent;
 pub mod settings;
 mod typed;
+pub mod views;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

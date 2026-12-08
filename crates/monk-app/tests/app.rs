@@ -557,3 +557,39 @@ fn panes_links_mentions_versions_bookmarks_and_recent() {
             .is_some_and(|p| p != "Spice.md")
     );
 }
+
+#[test]
+fn a_board_drag_changes_exactly_one_key() {
+    let (dir, app) = vault();
+    let root = dir.path();
+    fs::write(
+        root.join("Books/Dune.md"),
+        "---\nstatus: todo\nrating: 5\ntags: [scifi]\n---\n# Dune\nSee [[Arrakis]].\n",
+    )
+    .unwrap();
+    app.refresh().unwrap();
+    let before = fs::read_to_string(root.join("Books/Dune.md")).unwrap();
+    app.move_card("Books/Dune.md", "note.status", &json!("done"))
+        .unwrap();
+    let after = fs::read_to_string(root.join("Books/Dune.md")).unwrap();
+    let changed: Vec<(&str, &str)> = before
+        .lines()
+        .zip(after.lines())
+        .filter(|(a, b)| a != b)
+        .collect();
+    assert_eq!(changed, [("status: todo", "status: done")]);
+    assert_eq!(before.lines().count(), after.lines().count());
+
+    // A cell edit reads the text as the property's type.
+    app.set_cell("Books/Dune.md", "note.rating", "4").unwrap();
+    assert!(
+        fs::read_to_string(root.join("Books/Dune.md"))
+            .unwrap()
+            .contains("rating: 4\n")
+    );
+    assert!(
+        app.set_cell("Books/Dune.md", "note.rating", "four")
+            .is_err()
+    );
+    assert!(app.set_cell("Books/Dune.md", "file.name", "x").is_err());
+}

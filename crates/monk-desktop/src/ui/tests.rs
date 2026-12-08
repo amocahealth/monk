@@ -325,6 +325,55 @@ fn base_blocks_render_as_tables() {
 }
 
 #[test]
+fn each_base_view_type_draws_its_own_layout() {
+    let vault = example_vault();
+    let block = |kind: &str, extra: &str| {
+        format!(
+            "```base\nfilters:\n  and:\n    - file.inFolder(\"Books\")\nviews:\n  - type: {kind}\n    name: V\n{extra}```\n"
+        )
+    };
+    let cases = [
+        ("table", "", "class=\"cell editable\""),
+        ("cards", "    image: note.cover\n", "class=\"cards\""),
+        ("list", "", "class=\"base-list\""),
+        (
+            "kanban",
+            "    groupBy:\n      property: note.status\n",
+            "class=\"board\"",
+        ),
+        (
+            "calendar",
+            "    date: note.finished\n",
+            "class=\"calendar\"",
+        ),
+    ];
+    for (kind, extra, marker) in cases {
+        fs::write(
+            vault.path().join("Views.md"),
+            format!("# Views\n\n{}", block(kind, extra)),
+        )
+        .unwrap();
+        let html = render(vault.path(), Some("Views.md"), false);
+        assert!(html.contains(marker), "{kind}: {marker}");
+        assert!(html.contains("Dune"), "{kind}: a book");
+        match kind {
+            "cards" => assert!(html.contains("class=\"card-cover\""), "a cover image"),
+            "kanban" => {
+                for column in ["done", "reading", "todo"] {
+                    assert!(html.contains(&format!(">{column} <")), "column {column}");
+                }
+                assert!(html.contains("draggable=\"true\""));
+            }
+            "calendar" => {
+                assert!(html.contains("class=\"calendar-grid\""));
+                assert!(html.contains("No date:"), "undated books listed");
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
 fn properties_get_a_field_for_their_type() {
     let vault = example_vault();
     fs::write(
