@@ -52,17 +52,24 @@ cargo test --release -p monk-graph --test bench_10k -- --ignored --nocapture
 
 `MONK_BENCH_NOTES` changes the size and `MONK_BENCH_DIR` keeps the vault and
 store for profiling. Targets: a full index under 5 s, a no-op re-index under
-1 s. Measured 2026-12-08 (Linux, 12 cores, Relate 1.5.0, release build):
+1 s. Measured 2026-12-08 (Linux, 12 cores, Relate 1.5.0, release build),
+with typed properties and the index-version check:
 
 | Step | Time |
 |---|---|
-| Scan only | 0.27 s |
-| Full index into an empty store | 3.75 s |
-| No-op re-index | 0.49 s |
-| One note edited | 0.84 s |
+| Scan only | 0.28 s |
+| Full index into an empty store | 4.33 s |
+| No-op re-index | 0.57 s |
+| One note edited | 1.01 s |
 
 Each `relate` process costs about 0.15 s to open a 10k-note store, so a sync
 makes at most two: one read and one transaction.
+
+`INDEX_VERSION` in `crates/monk-graph/src/sync.rs` marks what a sync writes.
+**Bump it** whenever parsing, link resolution or the graph projection
+changes: every graph indexed before is then rewritten in full on its next
+sync (`monk index`, `monk watch` and the app alike), so notes whose files did
+not change pick up the new reading too.
 
 ## Conventions
 

@@ -20,9 +20,12 @@ Scans the vault and syncs the harness graph. Notes whose files haven't changed
 have changed: for notes that changed, and for notes linking to a name (path,
 file name or alias) that a new, removed, renamed or re-aliased note has or had.
 `--full` rewrites every note and every link and tag, also for files that did
-not change: run it after upgrading Monk, since a newer version may read the
-same file differently. The sync is one transaction, and a sync with nothing
-to change writes nothing.
+not change. A graph indexed by a version of Monk that reads files
+differently is rewritten like that on its own, by any sync (the CLI,
+`monk watch` or the app), and says so. The sync is one transaction, and a
+sync with nothing to change writes nothing. Syncs from several processes take
+turns through `.monk/sync.lock`, so one never writes an older scan over a
+newer one.
 
 ```
 indexed 5 notes: 1 added, 1 updated, 2 unchanged, 0 removed, 1 renamed
@@ -96,7 +99,13 @@ A note **edited and moved in one step** is a rename too, printed with
 It is not a rename (but one note removed and one added) when:
 
 - the file changed folder *and* name *and* content in one step;
-- more than half of the body changed, or the body is empty;
+- more than half of the body changed;
+- either version has fewer than 8 three-word sequences of its own, not
+  counting text it shares with other notes in the new note's folder: a
+  short note, or one that is mostly a template (daily notes), says too
+  little to tell it apart from another;
+- one sync sees more than 250,000 candidate pairs (a checkout replacing a
+  whole folder): then only identical content counts;
 - several vanished or appeared notes match equally well, so the pairing
   would be a guess.
 

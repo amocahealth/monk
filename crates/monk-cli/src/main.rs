@@ -746,6 +746,9 @@ fn print_outcome(o: &IndexOutcome) {
         r.removed,
         r.renamed.len()
     );
+    if r.rebuilt && r.unchanged + r.updated + r.removed + r.renamed.len() > 0 {
+        println!("rewrote every note and link: the graph was indexed by another version of Monk");
+    }
     print_renames(o);
 }
 
@@ -1353,7 +1356,7 @@ fn init(path: &Path) -> Result<()> {
     if !ignore.exists() {
         fs::write(
             ignore,
-            "graph/\nviews/\nhistory/\nsite/\nexports/\napp.lock\ntrash.jsonl\n*.env\n",
+            "graph/\nviews/\nhistory/\nsite/\nexports/\napp.lock\nsync.lock\ntrash.jsonl\n*.env\n",
         )?;
     }
     let has_notes = fs::read_dir(path)?

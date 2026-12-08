@@ -57,6 +57,7 @@ fn index(
 ) -> Result<IndexOutcome, IndexError> {
     let mut attempt = 0;
     loop {
+        let lock = crate::sync_lock(vault.root());
         let scan = vault.scan()?;
         let synced = if full {
             sync_vault_full(relate, &scan.notes)
@@ -72,6 +73,7 @@ fn index(
                 });
             }
             Err(e) if e.is_retryable() && attempt < retries => {
+                drop(lock);
                 attempt += 1;
                 thread::sleep(Duration::from_millis(250 * u64::from(attempt)));
             }

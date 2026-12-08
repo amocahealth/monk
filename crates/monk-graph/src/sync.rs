@@ -23,7 +23,16 @@ pub struct SyncReport {
     pub links: usize,
     pub missing_links: usize,
     pub tags: usize,
+    /// The graph was written by another version of Monk's indexing (or is
+    /// new), so every note and edge was rewritten.
+    pub rebuilt: bool,
 }
+
+/// The version of what a sync writes. Bump it whenever parsing, link
+/// resolution or the projection changes, so that a graph written before is
+/// rewritten in full on its next sync, including notes whose files did not
+/// change. Stored on `(:Meta {key: 'index'})`.
+pub const INDEX_VERSION: i64 = 2;
 
 /// What the graph already holds about a note.
 struct Known {
@@ -40,6 +49,17 @@ struct Known {
 /// the two bodies have in common, out of the larger one; 0.5 is git's
 /// default for rename detection.
 pub const RENAME_SIMILARITY: f64 = 0.5;
+
+/// Word 3-grams each side needs, beyond the text it shares with the other
+/// notes in the new note's folder (a template's headings), for a
+/// similarity rename: a short note, or one that is mostly template, says
+/// too little to tell it from another.
+const MIN_SHINGLES: usize = 8;
+
+/// With more candidate pairs than this (a checkout that replaces a whole
+/// folder), similarity pairing is skipped; renames by identical content
+/// still count.
+const MAX_PAIRS: usize = 250_000;
 
 /// Make the graph match `notes`, the full current scan of a vault.
 ///
@@ -68,12 +88,20 @@ pub fn sync_vault_full(relate: &Relate, notes: &[Note]) -> Result<SyncReport, Gr
 }
 
 fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, GraphError> {
-    let existing: HashMap<String, Known> = relate
-        .query(
-            "MATCH (n:Note) RETURN n.id AS id, n.hash AS hash, n.props_hash AS props_hash,
-                    n.former_ids AS former_ids, n.aliases AS aliases",
-            &params! {},
-        )?
+    let rows = relate.query(
+        "OPTIONAL MATCH (m:Meta {key: 'index'}) WITH m.version AS version
+         OPTIONAL MATCH (n:Note)
+         RETURN version, n.id AS id, n.hash AS hash, n.props_hash AS props_hash,
+                n.former_ids AS former_ids, n.aliases AS aliases",
+        &params! {},
+    )?;
+    let version = rows
+        .first()
+        .and_then(|r| r.get("version"))
+        .and_then(Value::as_i64);
+    let stale = version != Some(INDEX_VERSION);
+    let full = full || stale;
+    let existing: HashMap<String, Known> = rows
         .into_iter()
         .filter_map(|r| {
             let id = r.get("id")?.as_str()?.to_owned();
@@ -107,7 +135,10 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
         })
         .collect();
 
-    let mut report = SyncReport::default();
+    let mut report = SyncReport {
+        rebuilt: stale,
+        ..SyncReport::default()
+    };
     let mut upserts = Vec::new();
     let mut new_notes = Vec::new();
     // Notes whose edges are rebuilt, and link keys whose resolution may
@@ -133,8 +164,13 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
                 report.updated += 1;
                 upserts.push(note_row(n));
                 dirty.insert(n.id.as_str());
-                let old: HashSet<String> = k.aliases.iter().map(|a| link_key(a)).collect();
-                let new: HashSet<String> = n.aliases.iter().map(|a| link_key(a)).collect();
+                let keys = |aliases: &[String]| -> HashSet<String> {
+                    aliases
+                        .iter()
+                        .flat_map(|a| [link_key(a), a.to_lowercase()])
+                        .collect()
+                };
+                let (old, new) = (keys(&k.aliases), keys(&n.aliases));
                 changed_keys.extend(old.symmetric_difference(&new).cloned());
             }
             None => {
@@ -151,7 +187,7 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
         .collect();
 
     let mut renames = pair_renames(&existing, &gone, &new_notes);
-    let similar = pair_edited_renames(relate, &existing, &gone, &new_notes, &renames)?;
+    let similar = pair_edited_renames(relate, &existing, notes, &gone, &new_notes, &renames)?;
     report.edited_renames = similar.iter().map(|r| r.to.to_owned()).collect();
     renames.extend(similar);
     renames.sort_by(|a, b| a.from.cmp(b.from));
@@ -236,7 +272,12 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
     let mut dirty: Vec<&str> = dirty.into_iter().collect();
     dirty.sort_unstable();
 
-    if upserts.is_empty() && rename_rows.is_empty() && removed.is_empty() && dirty.is_empty() {
+    if !stale
+        && upserts.is_empty()
+        && rename_rows.is_empty()
+        && removed.is_empty()
+        && dirty.is_empty()
+    {
         return Ok(report);
     }
     let mut statements: Vec<&str> = schema::STATEMENTS.to_vec();
@@ -271,6 +312,7 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
         "MATCH (m:Missing) WHERE NOT EXISTS { (m)<-[:LINKS_TO]-() } DELETE m",
         "MATCH (g:Tag) WHERE NOT EXISTS { (g)<-[:TAGGED]-() } DELETE g",
         "MATCH (y:Type) WHERE NOT EXISTS { (y)<-[:OF_TYPE]-() } DELETE y",
+        "MERGE (m:Meta {key: 'index'}) SET m.version = $version",
     ]);
     relate.transaction(
         &statements,
@@ -283,6 +325,7 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
             "missing" => missing,
             "tags" => tags,
             "types" => types,
+            "version" => INDEX_VERSION,
         },
     )?;
     Ok(report)
@@ -317,6 +360,7 @@ impl<'a> Rename<'a> {
 fn pair_edited_renames<'a>(
     relate: &Relate,
     existing: &HashMap<String, Known>,
+    notes: &[Note],
     gone: &[&'a str],
     new_notes: &[&'a Note],
     exact: &[Rename<'a>],
@@ -333,7 +377,7 @@ fn pair_edited_renames<'a>(
         .copied()
         .filter(|n| !paired_to.contains(n.id.as_str()))
         .collect();
-    if olds.is_empty() || news.is_empty() {
+    if olds.is_empty() || news.is_empty() || olds.len() * news.len() > MAX_PAIRS {
         return Ok(Vec::new());
     }
     // Old bodies are only fetched when there is something to compare.
@@ -351,6 +395,21 @@ fn pair_edited_renames<'a>(
         .collect();
     let new_shingles: Vec<HashSet<String>> = news.iter().map(|n| shingles(&n.body)).collect();
 
+    // In how many current notes of each candidate's folder a 3-gram
+    // occurs: what a new note shares with its siblings is template text.
+    let folder = |id: &str| id.rsplit_once('/').map_or("", |(d, _)| d).to_owned();
+    let wanted: HashSet<String> = news.iter().map(|n| folder(n.id.as_str())).collect();
+    let mut in_folder: HashMap<String, HashMap<String, usize>> = HashMap::new();
+    for n in notes {
+        let f = folder(n.id.as_str());
+        if wanted.contains(&f) {
+            let counts = in_folder.entry(f).or_default();
+            for sh in shingles(&n.body) {
+                *counts.entry(sh).or_default() += 1;
+            }
+        }
+    }
+
     // Every eligible pair with its score.
     let mut scores: Vec<(usize, usize, f64)> = Vec::new();
     for (i, old) in olds.iter().enumerate() {
@@ -361,7 +420,17 @@ fn pair_edited_renames<'a>(
             if !same_name_or_folder(old, new.id.as_str()) {
                 continue;
             }
-            let score = similarity(a, &new_shingles[j]);
+            let b = &new_shingles[j];
+            let counts = &in_folder[&folder(new.id.as_str())];
+            // Occurs in a sibling: present in the folder beyond this note.
+            let shared =
+                |sh: &String| counts.get(sh).copied().unwrap_or(0) > usize::from(b.contains(sh));
+            let a: HashSet<String> = a.iter().filter(|sh| !shared(sh)).cloned().collect();
+            let b: HashSet<String> = b.iter().filter(|sh| !shared(sh)).cloned().collect();
+            if a.len() < MIN_SHINGLES || b.len() < MIN_SHINGLES {
+                continue;
+            }
+            let score = similarity(&a, &b);
             if score >= RENAME_SIMILARITY {
                 scores.push((i, j, score));
             }
@@ -409,9 +478,6 @@ fn same_name_or_folder(a: &str, b: &str) -> bool {
 /// Word 3-grams (single words for notes under three words), lowercased.
 fn shingles(text: &str) -> HashSet<String> {
     let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
-    if words.len() < 3 {
-        return words.into_iter().collect();
-    }
     words.windows(3).map(|w| w.join(" ")).collect()
 }
 

@@ -40,19 +40,32 @@ pub(crate) fn unescape_pipe<'t>(
     }
 }
 
-/// A link to something outside the vault: `https://…`, `mailto:…`,
-/// `obsidian://…`. A scheme is letters (then letters, digits, `+-.`) and a
-/// `:` before any `/`.
+/// A link to something outside the vault: `https://…`, `obsidian://…`,
+/// `mailto:…`. A scheme is a letter, then letters, digits or `+-.`, and a
+/// `:`; it is external when `//` follows, or for the schemes used without
+/// it. Anything else with a colon is a path (`Q1:Plan.md`, `Re: budget.md`
+/// on file systems that allow `:`). Check the decoded target.
 pub(crate) fn is_external(target: &str) -> bool {
-    let Some((scheme, _)) = target.split_once(':') else {
+    const OPAQUE: &[&str] = &[
+        "mailto",
+        "tel",
+        "sms",
+        "data",
+        "javascript",
+        "urn",
+        "news",
+        "geo",
+        "magnet",
+    ];
+    let Some((scheme, rest)) = target.split_once(':') else {
         return false;
     };
-    scheme.len() > 1
-        && !scheme.contains('/')
+    let valid = scheme.len() > 1
         && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
         && scheme
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+    valid && (rest.starts_with("//") || OPAQUE.iter().any(|o| o.eq_ignore_ascii_case(scheme)))
 }
 
 /// The parts of one [`MD_LINK`] match.
@@ -88,6 +101,7 @@ pub fn percent_decode(s: &str) -> String {
     while i < bytes.len() {
         if bytes[i] == b'%'
             && let Some(hex) = s.get(i + 1..i + 3)
+            && hex.bytes().all(|b| b.is_ascii_hexdigit())
             && let Ok(b) = u8::from_str_radix(hex, 16)
         {
             out.push(b);
@@ -113,6 +127,7 @@ pub fn percent_encode_path(s: &str) -> String {
             '<' => out.push_str("%3C"),
             '>' => out.push_str("%3E"),
             '%' => out.push_str("%25"),
+            '#' => out.push_str("%23"),
             c => out.push(c),
         }
     }
@@ -291,9 +306,6 @@ fn extract_links(prose: &str, frontmatter: &Value) -> Vec<Link> {
     wikilinks_in(prose, None, None, &mut links);
     for cap in MD_LINK.captures_iter(prose) {
         let l = md_link(&cap);
-        if is_external(l.target.as_str()) {
-            continue;
-        }
         let (target, heading) = if l.angle {
             (
                 l.target.as_str().to_owned(),
@@ -305,6 +317,9 @@ fn extract_links(prose: &str, frontmatter: &Value) -> Vec<Link> {
                 l.heading.map(|h| percent_decode(h.as_str())),
             )
         };
+        if is_external(&target) {
+            continue;
+        }
         let target = target.trim_start_matches("./");
         let target = target.strip_suffix(".md").unwrap_or(target);
         push_link(
@@ -474,6 +489,11 @@ mod tests {
             ]
         );
         assert!(!is_external("Notes/a.md") && !is_external("C:x.md"));
+        assert!(!is_external("Q1:Plan.md") && !is_external("Re: budget.md"));
+        assert!(is_external("MAILTO:a@b.c") && is_external("zotero://select"));
+        let n = parse("[a](Q1:Plan.md) [b](<Re: budget.md>) [c](Q2%3APlan.md) [d](tel:123.md)");
+        let targets: Vec<_> = n.links.iter().map(|l| l.target.as_str()).collect();
+        assert_eq!(targets, ["Q1:Plan", "Re: budget", "Q2:Plan"]);
     }
 
     #[test]
@@ -481,7 +501,8 @@ mod tests {
         assert_eq!(percent_decode("My%20Note%C3%A9.md"), "My Noteé.md");
         assert_eq!(percent_decode("100%"), "100%");
         assert_eq!(percent_decode("bad%zz"), "bad%zz");
-        let path = "A (draft) <x> 50%.md";
+        assert_eq!(percent_decode("a%+5b"), "a%+5b");
+        let path = "A (draft) <x> 50% C#.md";
         assert_eq!(percent_decode(&percent_encode_path(path)), path);
         assert_eq!(percent_encode_path("My Note.md"), "My%20Note.md");
     }

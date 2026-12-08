@@ -41,13 +41,25 @@ pub struct Resolver<'a> {
 /// file name, and its aliases. A link whose key is not among them never
 /// resolves to the note.
 pub fn name_keys<'a>(id: &str, aliases: impl IntoIterator<Item = &'a String>) -> Vec<String> {
-    let id = link_key(id);
-    let mut keys: Vec<String> = id
-        .match_indices('/')
-        .map(|(i, _)| id[i + 1..].to_owned())
-        .collect();
-    keys.push(id);
-    keys.extend(aliases.into_iter().map(|a| link_key(a)));
+    // The resolver's tables hold the plain lower-cased names, and a link's
+    // key drops one `.md`: give both forms (`notes.md` for a note named
+    // `notes.md.md`, `spec.md` and `spec` for an alias `spec.md`).
+    let mut keys = Vec::new();
+    let mut add = |name: String| {
+        for k in [link_key(&name), name] {
+            if !keys.contains(&k) {
+                keys.push(k);
+            }
+        }
+    };
+    let id = id.to_lowercase();
+    for (i, _) in id.match_indices('/') {
+        add(id[i + 1..].to_owned());
+    }
+    add(id);
+    for a in aliases {
+        add(a.to_lowercase());
+    }
     keys
 }
 

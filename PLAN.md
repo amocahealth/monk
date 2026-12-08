@@ -43,7 +43,7 @@ Goal: any Obsidian-style vault becomes a queryable graph in one command.
 - [x] `monk fix-links`: Markdown links whose new path contains a space (write `%20` or `<...>`, and teach the parser to read them)
 - [x] Incremental edge rebuild (only notes whose resolution can change), for vaults over 10k notes
 - [ ] Ambiguous link names (two notes with the same file name): Monk picks the shortest path, then the first alphabetically; check Obsidian's tie-break (it may prefer the linking note's folder) and match it
-- [x] Benchmark on a 10k-note synthetic vault; target: full index under 5 s, no-op re-index under 1 s (3.75 s and 0.49 s, [development.md](docs/development.md#benchmark))
+- [x] Benchmark on a 10k-note synthetic vault; target: full index under 5 s, no-op re-index under 1 s (4.33 s and 0.57 s, [development.md](docs/development.md#benchmark))
 
 **Exit criteria:** index a real 1k+-note Obsidian vault without errors, and
 `monk links`/`search` answers match what Obsidian shows.

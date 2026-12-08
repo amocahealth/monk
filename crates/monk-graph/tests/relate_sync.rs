@@ -100,3 +100,104 @@ fn read_only_handle_rejects_writes() {
     assert!(ro.query("RETURN 1 AS one", &Default::default()).is_ok());
     assert!(ro.query("CREATE (:X)", &Default::default()).is_err());
 }
+
+fn edges(relate: &Relate) -> Vec<String> {
+    let mut out: Vec<String> = relate
+        .query(
+            "MATCH (a:Note)-[:LINKS_TO]->(b) RETURN a.id AS a, coalesce(b.id, '?' + b.name) AS b",
+            &monk_graph::Params::new(),
+        )
+        .unwrap()
+        .iter()
+        .map(|r| {
+            format!(
+                "{} -> {}",
+                r["a"].as_str().unwrap(),
+                r["b"].as_str().unwrap()
+            )
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn a_graph_from_another_index_version_is_rebuilt() {
+    if !relate_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().join("vault");
+    fs::create_dir_all(&vault).unwrap();
+    fs::write(vault.join("A.md"), "[[B]]").unwrap();
+    fs::write(vault.join("B.md"), "b").unwrap();
+    let relate = Relate::new("relate", dir.path().join("graph"));
+    let scan = || Vault::open(&vault).unwrap().scan().unwrap().notes;
+    assert!(sync_vault(&relate, &scan()).unwrap().rebuilt, "a new store");
+    assert!(!sync_vault(&relate, &scan()).unwrap().rebuilt);
+
+    // An older Monk read A differently; A's file has not changed since.
+    relate
+        .query(
+            "MATCH (a:Note {id: 'A'})-[e:LINKS_TO]->() DELETE e
+             WITH count(*) AS gone MATCH (m:Meta {key: 'index'}) SET m.version = 1",
+            &monk_graph::Params::new(),
+        )
+        .unwrap();
+    assert!(edges(&relate).is_empty());
+    let r = sync_vault(&relate, &scan()).unwrap();
+    assert!(r.rebuilt);
+    assert_eq!((r.unchanged, r.added), (2, 0));
+    assert_eq!(edges(&relate), ["A -> B"]);
+}
+
+#[test]
+fn an_empty_vault_still_gets_its_indexes() {
+    if !relate_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let relate = Relate::new("relate", dir.path().join("graph"));
+    sync_vault(&relate, &[]).unwrap();
+    assert!(queries::search(&relate, "anything", 5).unwrap().is_empty());
+}
+
+#[test]
+fn names_with_md_inside_are_tracked_incrementally() {
+    if !relate_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().join("vault");
+    fs::create_dir_all(&vault).unwrap();
+    fs::write(vault.join("A.md"), "[[notes.md.md]] [[spec.md.md]]").unwrap();
+    fs::write(vault.join("notes.md.md"), "n").unwrap();
+    fs::write(vault.join("B.md"), "---\naliases: [spec.md]\n---\nb").unwrap();
+    let relate = Relate::new("relate", dir.path().join("graph"));
+    let scan = || Vault::open(&vault).unwrap().scan().unwrap().notes;
+    sync_vault(&relate, &scan()).unwrap();
+    assert_eq!(edges(&relate), ["A -> B", "A -> notes.md"]);
+
+    fs::remove_file(vault.join("notes.md.md")).unwrap();
+    fs::write(vault.join("B.md"), "b").unwrap();
+    sync_vault(&relate, &scan()).unwrap();
+    let incremental = edges(&relate);
+    monk_graph::sync_vault_full(&relate, &scan()).unwrap();
+    assert_eq!(incremental, edges(&relate));
+    assert_eq!(incremental, ["A -> ?notes.md.md", "A -> ?spec.md.md"]);
+}
+
+#[test]
+fn the_sync_lock_is_kept_out_of_git() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join(".monk")).unwrap();
+    fs::write(dir.path().join(".monk/.gitignore"), "graph/").unwrap();
+    let lock = monk_graph::sync_lock(dir.path());
+    assert!(lock.is_some());
+    drop(lock);
+    let _again = monk_graph::sync_lock(dir.path()).unwrap();
+    assert_eq!(
+        fs::read_to_string(dir.path().join(".monk/.gitignore")).unwrap(),
+        "graph/\nsync.lock\n"
+    );
+}

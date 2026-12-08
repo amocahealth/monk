@@ -164,6 +164,8 @@ impl App {
 
     fn sync_graph(&self) {
         let Some(relate) = &self.relate else { return };
+        // One sync at a time across processes (the CLI, `monk watch`).
+        let _lock = monk_graph::sync_lock(&self.root);
         let notes = self.notes().clone();
         for attempt in 1..=3u64 {
             match sync_vault(relate, &notes) {

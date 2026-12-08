@@ -196,6 +196,11 @@ impl Vault {
             if to == from {
                 return Err(EditError::Refused(format!("{from} is already at {to}")));
             }
+            if to.contains(['#', '^', '[', ']', '|']) {
+                return Err(EditError::Refused(format!(
+                    "cannot move to {to}: links cannot reach a name with # ^ [ ] or |"
+                )));
+            }
             let case_only = to.eq_ignore_ascii_case(from);
             if (to_path.exists() || to_path.is_symlink()) && !case_only {
                 return Err(EditError::Refused(format!("{to} already exists")));
@@ -817,6 +822,8 @@ mod tests {
         assert!(moves(&[("b.png", "x.png"), ("c.png", "X.png")]).contains("two files"));
         assert!(moves(&[("b.png", "c.png")]).contains("already exists"));
         assert!(moves(&[("nope.png", "x.png")]).contains("not a file"));
+        assert!(moves(&[("A.md", "C# notes.md")]).contains("links cannot reach"));
+        assert!(moves(&[("b.png", "x[1].png")]).contains("links cannot reach"));
     }
 
     #[test]

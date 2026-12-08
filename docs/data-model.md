@@ -51,6 +51,10 @@ the node and whatever is attached to it survive, and the old id goes into
 
 Orphaned `Tag`, `Missing` and `Type` nodes are deleted at the end of every sync.
 
+`(:Meta {key: 'index', version})` records which indexing wrote the graph
+(`INDEX_VERSION`); a sync that finds another version rewrites every note and
+edge.
+
 ### `LINKS_TO`
 
 | Property | Values |
@@ -72,6 +76,7 @@ edge (attachment nodes are planned).
 | `tag_name` | uniqueness | `Tag.name` |
 | `missing_name` | uniqueness | `Missing.name` |
 | `type_name` | uniqueness | `Type.name` |
+| `meta_key` | uniqueness | `Meta.key` |
 | `note_title` | range | `Note.title` |
 | `note_text` | full-text | `Note.title`, `Note.body` |
 

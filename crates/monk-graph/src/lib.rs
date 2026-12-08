@@ -19,9 +19,47 @@ mod sync;
 
 pub use index::{IndexError, IndexOutcome, index_vault, index_vault_full};
 pub use relate::{Params, Relate, Row};
-pub use sync::{PROP_PREFIX, RENAME_SIMILARITY, SyncReport, sync_vault, sync_vault_full};
+pub use sync::{
+    INDEX_VERSION, PROP_PREFIX, RENAME_SIMILARITY, SyncReport, sync_vault, sync_vault_full,
+};
 
-use std::path::PathBuf;
+use std::fs::{self, File, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+/// The file [`sync_lock`] locks, in `.monk/`.
+pub const SYNC_LOCK: &str = "sync.lock";
+
+/// Take the vault's sync lock, `.monk/sync.lock`, waiting for another
+/// process to finish its sync first; it is released when the file is
+/// dropped. Hold it from the scan to the end of the write, so a sync never
+/// writes an older scan over a newer one. Best effort: `None` when the
+/// file cannot be opened or locked (a read-only vault, a file system
+/// without locks), and the sync goes ahead unguarded.
+pub fn sync_lock(vault_root: &Path) -> Option<File> {
+    let dir = vault_root.join(monk_core::MONK_DIR);
+    // Vaults set up before the lock existed: keep it out of git.
+    let ignore = dir.join(".gitignore");
+    if let Ok(text) = fs::read_to_string(&ignore)
+        && !text.lines().any(|l| l.trim() == SYNC_LOCK)
+        && let Ok(mut f) = OpenOptions::new().append(true).open(&ignore)
+    {
+        let sep = if text.ends_with('\n') || text.is_empty() {
+            ""
+        } else {
+            "\n"
+        };
+        let _ = writeln!(f, "{sep}{SYNC_LOCK}");
+    }
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(SYNC_LOCK))
+        .ok()?;
+    file.lock().ok()?;
+    Some(file)
+}
 
 use serde_json::Value;
 

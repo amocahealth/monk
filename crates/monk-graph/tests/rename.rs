@@ -240,6 +240,45 @@ fn two_equally_similar_candidates_are_not_guessed_at() {
     assert_eq!((r.added, r.removed), (2, 1));
 }
 
+#[test]
+fn template_notes_and_short_notes_are_not_renames() {
+    if !relate_available() {
+        return;
+    }
+    let (_dir, v, relate) = setup();
+    // Daily notes from one template: the headings are shared, the day's
+    // lines are not.
+    let daily = |date: &str, lines: &str| {
+        format!(
+            "---\ndate: {date}\n---\n# {date}\n\n## Tasks\n- [ ] review the inbox and plan the day ahead\n\n## Notes\n{lines}\n\n## Log\nWhat went well today, and what to change tomorrow morning.\n"
+        )
+    };
+    fs::create_dir_all(v.join("Daily")).unwrap();
+    fs::write(
+        v.join("Daily/2026-12-06.md"),
+        daily("2026-12-06", "Met Ana about the garden."),
+    )
+    .unwrap();
+    fs::write(
+        v.join("Daily/2026-12-07.md"),
+        daily("2026-12-07", "Fixed the bike."),
+    )
+    .unwrap();
+    fs::write(v.join("Hello world.md"), "hello world").unwrap();
+    sync(&relate, &v);
+    fs::remove_file(v.join("Daily/2026-12-07.md")).unwrap();
+    fs::write(
+        v.join("Daily/2026-12-08.md"),
+        daily("2026-12-08", "Read in the park."),
+    )
+    .unwrap();
+    fs::remove_file(v.join("Hello world.md")).unwrap();
+    fs::write(v.join("Hello there.md"), "hello there").unwrap();
+    let r = sync(&relate, &v);
+    assert!(r.renamed.is_empty(), "{:?}", r.renamed);
+    assert_eq!((r.added, r.removed), (2, 2));
+}
+
 /// `monk mv`'s order: move, sync (a rename, so the node is kept), fix the
 /// links, sync again. No link is left pointing at a missing note.
 #[test]

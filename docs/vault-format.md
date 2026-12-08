@@ -10,11 +10,12 @@ my-vault/
 ├── .monk/
 │   ├── config.toml      # Monk settings (safe to commit)
 │   ├── types/           # note type definitions, Book.toml, ... (safe to commit)
-│   ├── .gitignore       # ignores graph/, views/, history/, trash.jsonl and *.env
+│   ├── .gitignore       # ignores graph/, views/, history/, the lock files, trash.jsonl and *.env
 │   ├── graph/           # Relate harness graph (derived, git-ignored)
 │   ├── views/           # maps written by `monk map` (git-ignored)
 │   ├── history/         # earlier note versions (git-ignored, ADR 0008)
 │   ├── trash.jsonl      # where trashed files came from (git-ignored)
+│   ├── sync.lock        # taken while a sync writes the graph (git-ignored)
 │   └── neo4j.env        # Neo4j credentials (git-ignored, optional)
 ├── .trash/              # deleted files, as in Obsidian (`monk rm`)
 ├── Welcome.md
