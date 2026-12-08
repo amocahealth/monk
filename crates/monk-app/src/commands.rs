@@ -58,6 +58,7 @@ pub const COMMANDS: &[Command] = &[
     c("workspace.manage", "Save or load a workspace", ""),
     c("graph.open", "Open the graph view", "Mod+G"),
     c("snippets.reload", "Reload CSS snippets", ""),
+    c("agent.open", "Ask the agent", "Mod+Shift+A"),
 ];
 
 pub fn find(id: &str) -> Option<&'static Command> {

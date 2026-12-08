@@ -177,6 +177,7 @@ The status line shows *Edited*, *Saving…* or *Saved*.
 | Ctrl/Cmd+Tab, Ctrl/Cmd+Shift+Tab | Next, previous tab |
 | Ctrl/Cmd+\\ | Split right |
 | Ctrl/Cmd+G | Graph view, in a new tab |
+| Ctrl/Cmd+Shift+A | Agent panel |
 | Esc | Close a dialog |
 
 These are defaults. `[app.hotkeys]` in `.monk/config.toml` changes them, by
@@ -223,7 +224,7 @@ click opens the note (Ctrl/Cmd+click: in a new tab). The positions are
 computed in Rust (`monk_view::layout`), so the page runs no script for it.
 Without `relate` on PATH the view says so.
 
-**The right panel** has eight panes for the open note:
+**The right panel** has nine panes for the open note:
 - **Backlinks.**
 - **Links**: outgoing, including links in properties, and ones to notes not
   created yet.
@@ -235,6 +236,20 @@ Without `relate` on PATH the view says so.
   change, then **Restore this version**. That writes a hash-checked patch,
   and the current text is saved to the history first.
 - **Search.**
+- **Agent**: ask Claude about the vault (see below).
+
+**The agent panel** (Ctrl/Cmd+Shift+A) is the same agent as `monk ask`,
+with the same tools and limits ([agent.md](agent.md)). Type a question and
+press Enter (Shift+Enter for a new line). The answer streams in as it is
+written, with the tools it called and, folded away, its thinking. When the
+agent wants to change a note it stops and shows the change as a diff:
+**Approve** writes it (a hash-checked patch, history included), **Edit**
+lets you change the text first, and **Reject** sends your reason back to
+the agent. Every decision is logged to `.monk/agent/approvals.jsonl`, as
+with `monk ask`. Writes that MCP clients queued (`monk mcp`) show up as a
+count; **Review** goes through them the same way. **New** starts a
+new session. The panel needs credentials: run `ant auth login`, or set
+`ANTHROPIC_API_KEY`; without them it says so and sends nothing.
 
 The sidebar shows bookmarked notes, pinned bases (bookmarked `.base` files)
 and recent notes above the file list. Bookmarks live in

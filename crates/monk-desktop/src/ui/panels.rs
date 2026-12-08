@@ -105,6 +105,7 @@ pub fn RightPanel() -> Element {
                 Panel::Bookmarks => rsx! { panes::Bookmarks {} },
                 Panel::History => rsx! { panes::History {} },
                 Panel::Search => rsx! { Search { s: s.clone() } },
+                Panel::Agent => rsx! { crate::ui::agent::AgentPanel {} },
             }
         }
     }

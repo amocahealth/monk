@@ -1,6 +1,7 @@
 //! The window: layout, shortcuts, and the pieces that float above it
 //! (status bar, quick switcher, new-note prompt, block menu, toasts).
 
+pub mod agent;
 pub mod canvas;
 pub mod editor;
 pub mod graph;

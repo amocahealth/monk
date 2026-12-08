@@ -577,3 +577,24 @@ pre.diff { font-size: 0.8em; max-height: 40vh; overflow: auto; }
 .snippets-title { font-weight: 600; }
 .snippet { font-size: 14px; }
 .snippet-problem { color: var(--danger); font-size: 12px; }
+
+/* The agent panel */
+.agent { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.agent-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.agent-queue { background: var(--accent-soft); border-radius: 6px; padding: 6px 8px; font-size: 13px; }
+.agent-log { display: flex; flex-direction: column; gap: 8px; }
+.agent-you { align-self: flex-end; background: var(--accent-soft); border-radius: 10px 10px 2px 10px; padding: 6px 10px; max-width: 90%; white-space: pre-wrap; }
+.agent-answer { overflow-wrap: anywhere; }
+.agent-answer > :first-child { margin-top: 0; }
+.agent-thinking { color: var(--muted); font-size: 12px; }
+.agent-thinking summary { cursor: pointer; }
+.agent-tool { font-family: var(--mono, monospace); font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-notice { font-size: 12px; color: var(--muted); }
+.agent-notice.error { color: var(--danger); }
+.agent-ask { display: flex; flex-direction: column; gap: 6px; }
+.agent-ask textarea { min-height: 64px; resize: vertical; font: inherit; }
+.proposal { border: 1px solid var(--accent); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.proposal-target { font-family: var(--mono, monospace); font-size: 12px; overflow-wrap: anywhere; }
+.proposal .diff { max-height: 260px; overflow: auto; font-size: 12px; margin: 0; }
+.proposal-edit { min-height: 140px; font-family: var(--mono, monospace); font-size: 12px; }
+.proposal-reason { font-size: 13px; }

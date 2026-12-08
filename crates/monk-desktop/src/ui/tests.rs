@@ -716,3 +716,29 @@ fn css_snippets_are_listed_and_the_ones_on_styled_in() {
     assert!(html.contains(" red") && html.contains(" remote"));
     assert!(html.contains("refused: it loads a URL"));
 }
+
+#[test]
+fn the_agent_panel_asks_and_offers_the_mcp_queue() {
+    let vault = example_vault();
+    let agent = crate::state::Panel::ALL
+        .iter()
+        .position(|(p, _)| *p == crate::state::Panel::Agent)
+        .unwrap();
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let modal = format!("panel:{agent}");
+    let html = render_with(vault.path(), None, false, Some(&modal), &recent);
+    assert!(html.contains("Ask about your notes"));
+    assert!(html.contains("aria-label=\"Question for the agent\""));
+    assert!(html.contains("writes only what you approve"));
+    assert!(!html.contains("queued by MCP clients"));
+
+    monk_agent::pending::save(
+        vault.path(),
+        "create_note",
+        &serde_json::json!({"path": "X.md", "content": "x", "reason": "r"}),
+        "an editor",
+    )
+    .unwrap();
+    let html = render_with(vault.path(), None, false, Some(&modal), &recent);
+    assert!(html.contains("1 write queued by MCP clients."), "the queue");
+}

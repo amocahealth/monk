@@ -215,7 +215,7 @@ Views:
 Capture and agent:
 - [x] Quick capture box in the app and `monk capture` (inbox note or daily note)
 - [ ] Tray icon and global capture hotkey (`[app] capture_hotkey`)
-- [ ] Agent side panel with a streaming answer, citations and a diff-approval queue
+- [x] Agent side panel with a streaming answer, citations and a diff-approval queue
 - [x] Light/dark theme from the system
 - [x] CSS snippets in `.monk/snippets/`
 

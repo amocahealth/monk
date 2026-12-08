@@ -25,6 +25,7 @@ tokio.workspace = true
 
 [dev-dependencies]
 dioxus-ssr.workspace = true
+monk-agent.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -9,6 +9,7 @@
 pub mod assets;
 pub mod canvas;
 mod capture;
+pub mod chat;
 pub mod commands;
 pub mod deeplink;
 pub mod embed;

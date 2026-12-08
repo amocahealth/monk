@@ -124,10 +124,11 @@ pub enum Panel {
     Bookmarks,
     History,
     Search,
+    Agent,
 }
 
 impl Panel {
-    pub const ALL: [(Panel, &'static str); 8] = [
+    pub const ALL: [(Panel, &'static str); 9] = [
         (Panel::Backlinks, "Backlinks"),
         (Panel::Outgoing, "Links"),
         (Panel::Mentions, "Mentions"),
@@ -136,6 +137,7 @@ impl Panel {
         (Panel::Bookmarks, "Bookmarks"),
         (Panel::History, "History"),
         (Panel::Search, "Search"),
+        (Panel::Agent, "Agent"),
     ];
 }
 
@@ -270,6 +272,10 @@ pub struct Ui {
     pub rev: Signal<u64>,
     /// The CSS of the snippets that are on (`monk_app::snippets`).
     pub css: Signal<String>,
+    /// The agent panel's conversation and waiting proposals.
+    pub chat: Signal<monk_app::chat::ChatLog>,
+    /// The agent's worker, started by the first question or review.
+    pub chat_handle: Signal<Option<std::rc::Rc<monk_app::chat::ChatHandle>>>,
     /// The window's root component: background tasks belong to it, so they
     /// outlive the component that started them (a save after the editor
     /// closed) and never outlive the signals they use.
@@ -300,6 +306,8 @@ impl Ui {
             save_gen: use_signal(|| 0),
             rev: use_signal(|| 0),
             css: use_signal(String::new),
+            chat: use_signal(monk_app::chat::ChatLog::default),
+            chat_handle: use_signal(|| None),
             scope: current_scope_id(),
         };
         use_context_provider(|| ui)
