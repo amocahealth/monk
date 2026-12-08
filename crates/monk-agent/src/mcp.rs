@@ -57,8 +57,9 @@ impl Server {
 
     /// Serve until `input` ends.
     pub fn run(&mut self, input: impl BufRead, mut output: impl Write) -> Result<(), AgentError> {
-        for line in input.lines() {
-            let line = line?;
+        for line in input.split(b'\n') {
+            // A line that is not UTF-8 is a parse error, not the end.
+            let line = String::from_utf8_lossy(&line?).into_owned();
             if line.trim().is_empty() {
                 continue;
             }
@@ -92,16 +93,15 @@ impl Server {
             ));
         };
         let id = obj.get("id").cloned();
-        let method = obj
-            .get("method")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
         let Some(id) = id else {
             return None; // a notification (initialized, cancelled): nothing to say
         };
-        if method.is_empty() {
-            return None; // a response to nothing we asked
-        }
+        let method = match obj.get("method") {
+            Some(Value::String(m)) => m.as_str(),
+            // A response to nothing we asked.
+            None if obj.contains_key("result") || obj.contains_key("error") => return None,
+            _ => return Some(error(id, -32600, "a request needs a string `method`", None)),
+        };
         let params = obj
             .get("params")
             .and_then(Value::as_object)
@@ -118,6 +118,10 @@ impl Server {
         method: &str,
         params: &Map<String, Value>,
     ) -> Result<Value, (i64, String, Option<Value>)> {
+        // Legacy clients may ping before the handshake.
+        if method == "ping" && params.get("_meta").is_none() && self.legacy.is_none() {
+            return Ok(json!({}));
+        }
         if method == "initialize" {
             let asked = params
                 .get("protocolVersion")

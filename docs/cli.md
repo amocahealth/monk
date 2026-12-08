@@ -737,7 +737,12 @@ that adds `- [[Welcome]]` under `## Related` in the first note (the heading
 is made at the end when missing); with `--apply` it is written as a reviewed
 patch (history first) and the suggestion is marked `applied`. `--dismiss 1`
 marks a pair `dismissed`: it is never suggested again. Numbers refer to the
-last listing.
+last listing and keep naming the same pairs until the next one, however many
+you pick or dismiss in between. A number already settled is refused. A pair
+the note has linked since the listing is marked `applied` with no edit. A
+patch skipped because the note changed leaves its pairs open. A note whose
+name holds `#`, `|`, `^`, `[` or `]` is linked with a Markdown link
+(`[Title](path.md)`), because a wikilink cannot hold those characters.
 
 ## `monk model fetch` / `monk model status`
 
@@ -846,8 +851,9 @@ terminal.
 ## `monk eval [--set FILE] [--only ID]`
 
 Asks the agent a fixed set of questions, each in a fresh session, and scores
-the answers: a case passes when the answer mentions every required term and
-cites (as a `[[link]]` or a path) at least one expected note. The built-in
+the answers: a case passes when the answer mentions every required term (as
+a word, so "notes" does not mention "not") and cites at least one expected
+note, as a `[[link]]` or its whole path. The built-in
 set has 16 questions about `examples/vault`, so run it on a copy:
 
 ```
@@ -859,7 +865,9 @@ saved .monk/agent/evals/20261208T070707Z.json
 
 A failing case prints `FAIL`, the terms it missed, whether it cited none of
 the expected notes, and the start of the answer. The score is the mean of
-the share of expected notes cited and the share of terms mentioned.
+the share of expected notes cited and the share of terms mentioned. A case
+whose API call fails scores 0 with the error, and the run goes on. Missing
+credentials stop it.
 
 Every proposed write is rejected. Needs Claude credentials, like `monk ask`.
 Run it before and after changing the prompt, the tools or `[agent] model`.

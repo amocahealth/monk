@@ -6,6 +6,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
@@ -31,11 +33,20 @@ fn dir(root: &Path) -> PathBuf {
     root.join(AGENT_DIR).join("pending")
 }
 
-/// Queue a write tool call. Returns its id.
+/// Queue a write tool call. Returns its id, which sorts in the order the
+/// calls came: the time in nanoseconds, then a digest that keeps two calls
+/// in the same instant apart.
 pub fn save(root: &Path, tool: &str, input: &Value, client: &str) -> Result<String, AgentError> {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
     let at = approval::now();
-    let digest = blake3::hash(format!("{at}\0{tool}\0{input}").as_bytes()).to_hex();
-    let id = format!("p-{}", &digest[..10]);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let digest =
+        blake3::hash(format!("{nanos}\0{seq}\0{pid}\0{tool}\0{input}").as_bytes()).to_hex();
+    let id = format!("p-{nanos:016x}-{}", &digest[..6]);
     let d = dir(root);
     fs::create_dir_all(&d)?;
     let body = json!({"id": id, "tool": tool, "input": input, "at": at, "client": client});
@@ -68,7 +79,7 @@ pub fn list(root: &Path) -> Result<Vec<Pending>, AgentError> {
             client: s("client"),
         });
     }
-    out.sort_by(|a, b| (&a.at, &a.id).cmp(&(&b.at, &b.id)));
+    out.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(out)
 }
 
@@ -119,6 +130,20 @@ pub fn review(
             Outcome::Failed(why) => Reviewed::Stale(why),
             Outcome::Done(_) => Reviewed::Stale(format!("{} is not a write", p.tool)),
         };
+        if let Reviewed::Stale(why) = &reviewed {
+            // Dropped without a decision: the log says so.
+            approval::log(
+                &root,
+                &json!({
+                    "at": approval::now(),
+                    "session": format!("mcp:{}", p.id),
+                    "tool": p.tool,
+                    "target": p.input.get("path").or_else(|| p.input.get("note")),
+                    "decision": "dropped",
+                    "reason": why,
+                }),
+            )?;
+        }
         remove(&root, &p.id)?;
         out.push((p, reviewed));
     }

@@ -160,13 +160,13 @@ Code: `crates/monk-graph/src/semantic.rs`.
 
 | Label | Key | Properties |
 |---|---|---|
-| `Chunk` | `id` (`<note id>#<ordinal>`) | `note_id`, `ordinal`, `heading`, `text`, `line` (from 1, in the body), `hash` (BLAKE3 of the model name and the embedded text), `embedding` (unit vector) |
+| `Chunk` | `id` (`<note id>#<ordinal>`) | `note_id`, `ordinal`, `heading`, `text`, `line` (the chunk's first line in the file, from 1; kept current when lines above it change), `hash` (BLAKE3 of the model name and the embedded text), `embedding` (unit vector) |
 | `Meta {key: 'embed'}` | `key` | `model`, `dim`: what the chunks were embedded with |
 
 | Relationship | Meaning |
 |---|---|
 | `(:Note)-[:HAS_CHUNK]->(:Chunk)` | The note's text, cut by heading and paragraph |
-| `(:Note)-[:SUGGESTED_LINK {score, status}]->(:Note)` | `monk suggest-links`: alike, not linked. `status`: `open`, `applied`, `dismissed`; only `open` ones are recomputed |
+| `(:Note)-[:SUGGESTED_LINK {score, status, rank}]->(:Note)` | `monk suggest-links`: alike, not linked. `status`: `open`, `applied`, `dismissed`; only `open` ones are recomputed. `rank`: its number in the last listing (from 1), cleared from settled edges at the next one |
 
 | Index | Kind | On |
 |---|---|---|

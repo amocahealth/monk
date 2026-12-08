@@ -128,9 +128,27 @@ fn chunks_sync_search_and_suggest() {
             .any(|x| [x.from.as_str(), x.to.as_str()] == ["Baking", "Bread"]),
         "linked notes are not suggested"
     );
+    // Numbers are ranks: settling one does not move the others.
+    assert_eq!(
+        s.iter().map(|x| x.rank).collect::<Vec<_>>(),
+        (1..=s.len()).collect::<Vec<_>>()
+    );
+    let second = s.get(1).cloned();
     // A dismissed pair is not suggested again.
     semantic::settle_suggestions(&relate, &[("Arrakis".into(), "Dune".into())], "dismissed")
         .unwrap();
+    let first = semantic::suggestion(&relate, 1).unwrap().unwrap();
+    assert_eq!(
+        (first.from.as_str(), first.status.as_str()),
+        ("Arrakis", "dismissed")
+    );
+    assert_eq!(semantic::suggestion(&relate, 2).unwrap(), second);
+    assert!(
+        semantic::suggestions(&relate)
+            .unwrap()
+            .iter()
+            .all(|x| x.rank != 1)
+    );
     semantic::suggest_links(&relate, 0.6, 3).unwrap();
     assert!(
         !semantic::suggestions(&relate)
@@ -138,6 +156,28 @@ fn chunks_sync_search_and_suggest() {
             .iter()
             .any(|x| x.from == "Arrakis" && x.to == "Dune")
     );
+
+    // Lines are file lines, and follow an edit above an unchanged chunk.
+    let line = |id: &str| {
+        relate
+            .query(
+                "MATCH (c:Chunk {id: $id}) RETURN c.line AS n",
+                &params! {"id" => id},
+            )
+            .unwrap()[0]["n"]
+            .as_u64()
+            .unwrap()
+    };
+    let fremen = line("Dune#1");
+    w(
+        "Dune.md",
+        "---\ntags: [book]\n---\n# Dune\nArrakis is a desert planet where the spice melange is mined.\n\n## Fremen\nThe Fremen ride giant sandworms.\n",
+    );
+    let notes = index_vault(&vault, &relate, 0).unwrap().notes;
+    let r = semantic::sync_chunks(&relate, &notes, &emb, 1200).unwrap();
+    assert_eq!((r.embedded, r.removed), (0, 0), "{r:?}");
+    assert_eq!(line("Dune#1"), fremen + 3);
+    assert_eq!(line("Dune#0"), 5, "the line after `# Dune`");
 
     // A new model rebuilds every chunk.
     let r = semantic::sync_chunks(&relate, &notes, &other, 1200).unwrap();

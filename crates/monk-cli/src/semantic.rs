@@ -20,6 +20,19 @@ pub(crate) fn open(root: &Path, cfg: &Config) -> Result<Box<dyn Embedder>, Embed
     monk_embed::open(&cfg.embed, root)
 }
 
+/// For a process that runs for long (`monk watch`, `monk mcp`): reopen the
+/// embedder when `[embed]` changed since it was loaded. With the old model
+/// it would rebuild every chunk each time another command used the new one.
+pub(crate) fn reload(root: &Path, cfg: &mut Config, embedder: &mut Option<Box<dyn Embedder>>) {
+    let Ok(fresh) = Config::load(root) else {
+        return;
+    };
+    if fresh.embed != cfg.embed {
+        *embedder = open(root, &fresh).ok();
+        cfg.embed = fresh.embed;
+    }
+}
+
 /// Embed what changed in `notes`. Skipped quietly when semantic search is
 /// off or the model is not downloaded; other problems are warnings, so an
 /// index never fails because of embeddings.
@@ -214,13 +227,10 @@ pub(crate) fn suggest_links(root: &Path, relate: &Relate, a: SuggestArgs) -> Res
     let min = a.min_score.unwrap_or(cfg.embed.suggest_min_score);
     let n = semantic::suggest_links(relate, min, a.per_note)?;
     let list = semantic::suggestions(relate)?;
-    for (i, s) in list.iter().take(a.limit).enumerate() {
+    for s in list.iter().take(a.limit) {
         println!(
             "{:>3}. {:.2}  {} → {}",
-            i + 1,
-            s.score,
-            s.from_title,
-            s.to_title
+            s.rank, s.score, s.from_title, s.to_title
         );
     }
     match n {
@@ -237,19 +247,35 @@ pub(crate) fn suggest_links(root: &Path, relate: &Relate, a: SuggestArgs) -> Res
     Ok(())
 }
 
-/// `--pick` and `--dismiss` act on the numbers of the last listing.
+/// `--pick` and `--dismiss` act on the numbers of the last listing. They
+/// keep naming the same pairs until `monk suggest-links` lists again.
 fn settle(root: &Path, relate: &Relate, a: &SuggestArgs) -> Result<()> {
-    let list = semantic::suggestions(relate)?;
-    let get = |n: usize| {
-        n.checked_sub(1)
-            .and_then(|i| list.get(i))
-            .with_context(|| format!("no suggestion {n}: run `monk suggest-links` to list them"))
+    let get = |n: usize| -> Result<semantic::Suggestion> {
+        let s = semantic::suggestion(relate, n)?
+            .with_context(|| format!("no suggestion {n}: run `monk suggest-links` to list them"))?;
+        if s.status != "open" {
+            bail!(
+                "suggestion {n} ({} → {}) is already {}",
+                s.from_title,
+                s.to_title,
+                s.status
+            );
+        }
+        Ok(s)
     };
+    let unique = |v: &[usize]| {
+        let mut v = v.to_vec();
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    if let Some(n) = a.pick.iter().find(|n| a.dismiss.contains(n)) {
+        bail!("suggestion {n} is both picked and dismissed");
+    }
     if !a.dismiss.is_empty() {
-        let pairs = a
-            .dismiss
-            .iter()
-            .map(|&n| get(n).map(|s| (s.from.clone(), s.to.clone())))
+        let pairs = unique(&a.dismiss)
+            .into_iter()
+            .map(|n| get(n).map(|s| (s.from, s.to)))
             .collect::<Result<Vec<_>>>()?;
         semantic::settle_suggestions(relate, &pairs, "dismissed")?;
         println!("dismissed {} suggestion(s)", pairs.len());
@@ -257,28 +283,58 @@ fn settle(root: &Path, relate: &Relate, a: &SuggestArgs) -> Result<()> {
     if a.pick.is_empty() {
         return Ok(());
     }
+    let picked = unique(&a.pick)
+        .into_iter()
+        .map(get)
+        .collect::<Result<Vec<_>>>()?;
     let vault = Vault::open(root)?;
     let notes = vault.scan()?.notes;
     let resolver = Resolver::new(&notes);
-    // One patch per note, however many links it gains.
-    let mut texts: Vec<(String, String, String)> = Vec::new(); // path, old, new
-    let mut pairs = Vec::new();
-    for &n in &a.pick {
-        let s = get(n)?;
-        let link = link_text(&resolver, &s.to);
-        let (old, _) = vault.read_text(&s.from_path)?;
-        match texts.iter_mut().find(|t| t.0 == s.from_path) {
-            Some(t) => t.2 = monk_vault::content::add_related_link(&t.2, &link),
-            None => {
-                let new = monk_vault::content::add_related_link(&old, &link);
-                texts.push((s.from_path.clone(), old, new));
-            }
-        }
-        pairs.push((s.from.clone(), s.to.clone()));
+    // One patch per note, however many links it gains, and the pairs that
+    // patch settles.
+    struct Edit {
+        path: String,
+        old: String,
+        new: String,
+        pairs: Vec<(String, String)>,
     }
-    let patches: Vec<Patch> = texts
-        .into_iter()
-        .map(|(path, old, new)| Patch::new(&path, &old, new))
+    let mut edits: Vec<Edit> = Vec::new();
+    for s in picked {
+        let pair = (s.from.clone(), s.to.clone());
+        let note = notes.iter().find(|n| n.id.as_str() == s.from);
+        // Linked since the listing: nothing to add, nothing left to suggest.
+        if note.is_some_and(|n| {
+            n.links.iter().any(
+                |l| matches!(resolver.resolve(&l.target), Target::Note(t) if t.as_str() == s.to),
+            )
+        }) {
+            println!("{} already links to {}", s.from_title, s.to_title);
+            semantic::settle_suggestions(relate, &[pair], "applied")?;
+            continue;
+        }
+        let link = link_text(&resolver, &s.to, &s.to_title, &s.to_path);
+        let i = match edits.iter().position(|e| e.path == s.from_path) {
+            Some(i) => i,
+            None => {
+                let (old, _) = vault.read_text(&s.from_path)?;
+                edits.push(Edit {
+                    path: s.from_path.clone(),
+                    new: old.clone(),
+                    old,
+                    pairs: Vec::new(),
+                });
+                edits.len() - 1
+            }
+        };
+        edits[i].new = monk_vault::content::add_related_link(&edits[i].new, &link);
+        edits[i].pairs.push(pair);
+    }
+    if edits.is_empty() {
+        return Ok(());
+    }
+    let patches: Vec<Patch> = edits
+        .iter()
+        .map(|e| Patch::new(&e.path, &e.old, e.new.clone()))
         .collect();
     let lines = crate::print_patches(&patches);
     if !a.apply {
@@ -289,23 +345,66 @@ fn settle(root: &Path, relate: &Relate, a: &SuggestArgs) -> Result<()> {
         return Ok(());
     }
     let mut written = 0;
-    for p in &patches {
+    for (p, e) in patches.iter().zip(&edits) {
         match vault.apply_patch(p)? {
-            Applied::Written => written += 1,
+            Applied::Written => {
+                written += 1;
+                semantic::settle_suggestions(relate, &e.pairs, "applied")?;
+            }
+            // Still open: the next listing offers it again.
             Applied::Skipped(why) => eprintln!("warning: skipped {}: {why}", p.path),
         }
     }
-    semantic::settle_suggestions(relate, &pairs, "applied")?;
     index_vault(&vault, relate, LOCK_RETRIES)?;
     println!("linked {written} note(s)");
     Ok(())
 }
 
-/// The shortest name that resolves to `id`: the file name, else the path.
-fn link_text(resolver: &Resolver, id: &str) -> String {
+/// How to link to note `id`: `[[name]]` with the shortest name that
+/// resolves to it, or a Markdown link when its name holds a character a
+/// wikilink cannot (`#`, `|`, `^`, `[`, `]`).
+fn link_text(resolver: &Resolver, id: &str, title: &str, path: &str) -> String {
+    if id.contains(['#', '|', '^', '[', ']']) {
+        let text: String = title.chars().filter(|c| !matches!(c, '[' | ']')).collect();
+        return format!("[{text}]({})", monk_vault::percent_encode_path(path));
+    }
     let stem = id.rsplit('/').next().unwrap_or(id);
-    match resolver.resolve(stem) {
-        Target::Note(n) if n.as_str() == id => stem.to_owned(),
-        _ => id.to_owned(),
+    let name = match resolver.resolve(stem) {
+        Target::Note(n) if n.as_str() == id => stem,
+        _ => id,
+    };
+    format!("[[{name}]]")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    #[test]
+    fn links_use_the_shortest_name_or_markdown() {
+        let notes: Vec<Note> = [
+            ("A/Dune.md", "# Dune\n"),
+            ("B/Dune.md", "x"),
+            ("C# tips.md", "x"),
+        ]
+        .iter()
+        .map(|(p, t)| monk_vault::parse_note(Path::new(p), t))
+        .collect();
+        let r = Resolver::new(&notes);
+        let link = |i: usize| {
+            let n = &notes[i];
+            link_text(&r, n.id.as_str(), &n.title, &n.path)
+        };
+        assert!(link(0).starts_with("[[") && link(0).contains("Dune"));
+        assert_eq!(link(2), "[C# tips](C%23%20tips.md)");
+        // The vault reads it back as a link to that note.
+        let from = monk_vault::parse_note(Path::new("X.md"), &link(2));
+        assert!(
+            matches!(r.resolve(&from.links[0].target), Target::Note(n) if n.as_str() == "C# tips"),
+            "{:?}",
+            from.links
+        );
     }
 }

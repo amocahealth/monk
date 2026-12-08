@@ -10,6 +10,12 @@ use monk_graph::serve::{Server, discover, discovery_path, serve_unless_served};
 use monk_graph::{GraphError, Relate, params};
 
 fn relate_available() -> bool {
+    // These tests start their own servers; under the dev switch every
+    // store is already served.
+    if std::env::var_os("MONK_RELATE_SERVE").is_some_and(|v| !v.is_empty() && v != "0") {
+        eprintln!("skipping: MONK_RELATE_SERVE serves every store already");
+        return false;
+    }
     let ok = Command::new("relate")
         .arg("--version")
         .output()

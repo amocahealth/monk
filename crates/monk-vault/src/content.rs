@@ -99,12 +99,12 @@ pub(crate) fn highlights(prose: &str) -> Vec<String> {
         .collect()
 }
 
-/// `text` with `[[link]]` added as a list item under its `## Related`
-/// heading, made at the end of the note when there is none. The line ending
-/// (LF or CRLF) of the note is kept.
+/// `text` with `link` (`[[Note]]`, or a Markdown link) added as a list item
+/// under its `## Related` heading, made at the end of the note when there is
+/// none. The line ending (LF or CRLF) of the note is kept.
 pub fn add_related_link(text: &str, link: &str) -> String {
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let item = format!("- [[{link}]]");
+    let item = format!("- {link}");
     let mut lines: Vec<&str> = text.lines().collect();
     let heading = outline(text)
         .into_iter()
@@ -196,21 +196,21 @@ mod tests {
     #[test]
     fn related_links_go_under_their_heading() {
         assert_eq!(
-            add_related_link("# A\nText.\n", "B"),
+            add_related_link("# A\nText.\n", "[[B]]"),
             "# A\nText.\n\n## Related\n- [[B]]\n"
         );
         assert_eq!(
-            add_related_link("# A\n\n## Related\n- [[B]]\n\n## Later\nx\n", "C"),
+            add_related_link("# A\n\n## Related\n- [[B]]\n\n## Later\nx\n", "[[C]]"),
             "# A\n\n## Related\n- [[B]]\n- [[C]]\n\n## Later\nx\n"
         );
         assert_eq!(
-            add_related_link("## related\n- [[B]]", "C"),
+            add_related_link("## related\n- [[B]]", "[[C]]"),
             "## related\n- [[B]]\n- [[C]]\n"
         );
         assert_eq!(
-            add_related_link("x\r\n", "Y"),
+            add_related_link("x\r\n", "[[Y]]"),
             "x\r\n\r\n## Related\r\n- [[Y]]\r\n"
         );
-        assert_eq!(add_related_link("", "Y"), "## Related\n- [[Y]]\n");
+        assert_eq!(add_related_link("", "[[Y]]"), "## Related\n- [[Y]]\n");
     }
 }

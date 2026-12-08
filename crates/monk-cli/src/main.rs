@@ -1748,11 +1748,14 @@ fn watch(root: &Path, relate: &Relate, debounce_ms: u64) -> Result<()> {
     print_outcome(&first);
     prune_history(&vault, root);
     snapshot(&vault, &first.notes);
-    // Loaded once; without a model the watcher just does not embed.
-    let embedder = semantic::open(root, &cfg).ok();
+    // Without a model the watcher just does not embed. A change of
+    // `[embed]` is picked up before the next sync.
+    let embedding = std::cell::RefCell::new((cfg.clone(), semantic::open(root, &cfg).ok()));
     let embed = |notes: &[monk_core::Note]| {
-        if let Some(e) = &embedder {
-            match semantic::sync(root, &cfg, relate, notes, e.as_ref()) {
+        let (cfg, embedder) = &mut *embedding.borrow_mut();
+        semantic::reload(root, cfg, embedder);
+        if let Some(e) = embedder {
+            match semantic::sync(root, cfg, relate, notes, e.as_ref()) {
                 Ok(r) => semantic::print_report(&r),
                 Err(e) => eprintln!("warning: embedding notes failed: {e:#}"),
             }

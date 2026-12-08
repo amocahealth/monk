@@ -98,7 +98,8 @@ Without a terminal, every proposal is rejected.
 
 Every decision is appended to `.monk/agent/approvals.jsonl` (time, session,
 tool, target, decision, reason, the hash the edit was made against) before
-anything is written, so no file changes without an approval record.
+anything is written, so no file changes without an approval record. A queued
+MCP proposal that no longer applies when reviewed is logged as `dropped`.
 
 `agent.confirm_writes = false` turns off the approval prompt for `remember`
 only. File edits always ask.

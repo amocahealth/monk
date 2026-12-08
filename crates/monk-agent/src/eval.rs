@@ -51,6 +51,9 @@ pub struct Score {
     pub missing: Vec<String>,
     /// 0..1: the mean of citation recall and term recall.
     pub score: f64,
+    /// Why the case got no answer (the API failed, say).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 static WIKILINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\[([^\]|#^]+)").unwrap());
@@ -67,12 +70,43 @@ pub fn citations(answer: &str, notes: &[Note]) -> BTreeSet<String> {
             out.insert(n.path.clone());
         }
     }
+    // A path spelled out, as a whole: `Books/Dune.md` does not cite `Dune.md`.
+    // A sentence may end right after it.
+    let before = |c: char| c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-');
+    let after = |c: char| c.is_alphanumeric() || matches!(c, '/' | '_' | '-');
     for n in notes {
-        if answer.contains(&n.path) {
+        if occurs(answer, &n.path, before, after) {
             out.insert(n.path.clone());
         }
     }
     out
+}
+
+/// Whether `needle` occurs in `hay` as a whole: the character before it is
+/// not `before`, the one after it not `after`.
+fn occurs(
+    hay: &str,
+    needle: &str,
+    before: impl Fn(char) -> bool,
+    after: impl Fn(char) -> bool,
+) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    hay.match_indices(needle).any(|(i, _)| {
+        !hay[..i].chars().next_back().is_some_and(&before)
+            && !hay[i + needle.len()..].chars().next().is_some_and(&after)
+    })
+}
+
+/// A term mentioned as a word: "not" is not in "notes", "Rust" not in "trust".
+fn mentions(answer_lower: &str, term: &str) -> bool {
+    occurs(
+        answer_lower,
+        &term.to_lowercase(),
+        char::is_alphanumeric,
+        char::is_alphanumeric,
+    )
 }
 
 pub fn score(case: &Case, answer: &str, notes: &[Note]) -> Score {
@@ -83,7 +117,7 @@ pub fn score(case: &Case, answer: &str, notes: &[Note]) -> Score {
     let missing: Vec<String> = case
         .mention
         .iter()
-        .filter(|t| !lower.contains(&t.to_lowercase()))
+        .filter(|t| !mentions(&lower, t))
         .cloned()
         .collect();
     let recall = |hit: usize, all: usize| {
@@ -102,6 +136,7 @@ pub fn score(case: &Case, answer: &str, notes: &[Note]) -> Score {
         uncited,
         missing,
         score: (cite_recall + term_recall) / 2.0,
+        error: None,
     }
 }
 
@@ -133,9 +168,24 @@ pub fn run(
     let mut out = Vec::new();
     for case in set.cases.iter().filter(|c| only.is_none_or(|o| o == c.id)) {
         let mut session = agent.start(&format!("eval: {}", case.id))?;
-        let turn = agent.ask(&mut session, &case.question, &mut Silent)?;
-        let s = score(case, &turn.text, notes);
-        done(case, &turn.text, &s);
+        let s = match agent.ask(&mut session, &case.question, &mut Silent) {
+            Ok(turn) => {
+                let s = score(case, &turn.text, notes);
+                done(case, &turn.text, &s);
+                s
+            }
+            // No case can pass without credentials: stop.
+            Err(e @ crate::AgentError::Credentials(_)) => return Err(e),
+            // One failed call costs that case, not the run.
+            Err(e) => {
+                let mut s = score(case, "", notes);
+                s.passed = false;
+                s.score = 0.0;
+                s.error = Some(e.to_string());
+                done(case, "", &s);
+                s
+            }
+        };
         out.push(s);
     }
     Ok(out)
@@ -211,5 +261,21 @@ mod tests {
         let (passed, mean) = summary(&[good, uncited, wrong]);
         assert_eq!(passed, 1);
         assert!((mean - 0.5).abs() < 1e-9);
+        // Words, not substrings: "notes" does not mention "not".
+        let missing = Case {
+            id: "missing".into(),
+            question: "?".into(),
+            cite: vec![],
+            mention: vec!["not".into()],
+        };
+        assert!(!score(&missing, "Your notes in [[Dune]] cover it.", &n).passed);
+        assert!(score(&missing, "There is NOT a note on that.", &n).passed);
+        // A path cites only itself, whole.
+        let c = citations("See Books/Dune.md.", &n);
+        assert_eq!(c.into_iter().collect::<Vec<_>>(), ["Books/Dune.md"]);
+        let root = vec![monk_vault::parse_note(Path::new("Dune.md"), "# Dune\n")];
+        assert!(citations("See Books/Dune.md.", &root).is_empty());
+        let (passed, mean) = summary(&[]);
+        assert_eq!((passed, mean), (0, 0.0));
     }
 }

@@ -183,7 +183,7 @@ pub(crate) fn with_retry(
     }
 }
 
-fn log(root: &Path, line: &serde_json::Value) -> Result<(), AgentError> {
+pub(crate) fn log(root: &Path, line: &serde_json::Value) -> Result<(), AgentError> {
     working::append_line(&root.join(working::AGENT_DIR).join("approvals.jsonl"), line)?;
     Ok(())
 }

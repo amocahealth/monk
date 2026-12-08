@@ -93,6 +93,10 @@ pub struct Link {
     pub file: Option<String>,
 }
 
+fn first_line() -> usize {
+    1
+}
+
 /// A parsed Markdown note. The file on disk is the source of truth; this is
 /// a read-only projection of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -110,6 +114,9 @@ pub struct Note {
     pub frontmatter: serde_json::Value,
     /// Body without the frontmatter block.
     pub body: String,
+    /// The file line (from 1) of the body's first line.
+    #[serde(default = "first_line")]
+    pub body_line: usize,
     /// BLAKE3 hex digest of the whole file, used to skip unchanged notes.
     pub hash: String,
     pub word_count: usize,

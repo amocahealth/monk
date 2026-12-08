@@ -157,13 +157,9 @@ pub fn parse_note(rel_path: &Path, text: &str) -> Note {
     let (frontmatter, body) = split_frontmatter(text);
 
     let prose = strip_code(&body);
-    // The file line of the body's first line.
-    let first_line = frontmatter_block(text).map_or(1, |(_, b)| {
-        text[..b.as_ptr() as usize - text.as_ptr() as usize]
-            .matches('\n')
-            .count()
-            + 1
-    });
+    // The file line of the body's first line. The body is the text after
+    // the frontmatter, or all of it when the frontmatter does not parse.
+    let first_line = text[..text.len() - body.len()].matches('\n').count() + 1;
     let mut tags: BTreeSet<String> = frontmatter_list(&frontmatter, &["tags", "tag"])
         .into_iter()
         .filter_map(|t| normalize_tag(&t))
@@ -192,6 +188,7 @@ pub fn parse_note(rel_path: &Path, text: &str) -> Note {
         aliases: frontmatter_list(&frontmatter, &["aliases", "alias"]),
         links: extract_links(&prose, &frontmatter),
         word_count: prose.split_whitespace().count(),
+        body_line: first_line,
         hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
         mtime: None,
         note_type: crate::props::note_type(&frontmatter),
@@ -759,5 +756,15 @@ mod tests {
         let n = parse("---\ntags: [unclosed\n---\n[[Still]]");
         assert!(n.frontmatter.is_null());
         assert_eq!(n.links[0].target, "Still");
+        // It stays in the body, which starts at the top of the file.
+        assert_eq!(n.body_line, 1);
+    }
+
+    #[test]
+    fn the_body_line_is_a_file_line() {
+        let n = parse("---\na: 1\nb: 2\n---\n\nText");
+        assert_eq!(n.body.lines().next(), Some("Text"));
+        assert_eq!(n.body_line, 6);
+        assert_eq!(parse("Text").body_line, 1);
     }
 }

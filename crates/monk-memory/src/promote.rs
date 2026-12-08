@@ -471,6 +471,7 @@ mod tests {
                 .collect(),
             frontmatter: Value::Null,
             body: format!("body of {id}"),
+            body_line: 1,
             hash: String::new(),
             word_count: 3,
             mtime: Some(1_765_000_000_000),

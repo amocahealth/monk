@@ -53,8 +53,10 @@ pub fn sync_chunks(
     let mut report = ChunkReport::default();
     if embedded_with(relate)? != Some((model.clone(), dim)) {
         // A new model: its vectors cannot be compared with the old ones.
+        // The model is recorded last, once its chunks are in.
         relate.transaction(
             &[
+                "MATCH (m:Meta {key: 'embed'}) DELETE m",
                 "MATCH (c:Chunk) DETACH DELETE c",
                 "DROP INDEX chunk_embedding IF EXISTS",
             ],
@@ -62,27 +64,41 @@ pub fn sync_chunks(
         )?;
         relate.transaction(
             &[
+                // A graph indexed before chunks existed has no constraint yet.
+                "CREATE CONSTRAINT chunk_id IF NOT EXISTS FOR (c:Chunk) REQUIRE c.id IS UNIQUE",
                 "CREATE VECTOR INDEX chunk_embedding IF NOT EXISTS FOR (c:Chunk) ON (c.embedding)
                  OPTIONS {indexConfig: {`vector.dimensions`: $dim,
                                         `vector.similarity_function`: 'cosine'}}",
-                "MERGE (m:Meta {key: 'embed'}) SET m.model = $model, m.dim = $dim",
             ],
-            &params! { "model" => model.clone(), "dim" => dim },
+            &params! { "dim" => dim },
         )?;
         report.rebuilt = true;
     }
-    let existing: HashMap<String, String> = relate
+    // id → (hash, line, heading) as stored.
+    let existing: HashMap<String, (String, u64, String)> = relate
         .query(
-            "MATCH (c:Chunk) RETURN c.id AS id, c.hash AS hash",
+            "MATCH (c:Chunk) RETURN c.id AS id, c.hash AS hash, c.line AS line,
+                    c.heading AS heading",
             &params! {},
         )?
         .into_iter()
-        .filter_map(|r| Some((text(&r, "id")?, text(&r, "hash").unwrap_or_default())))
+        .filter_map(|r| {
+            Some((
+                text(&r, "id")?,
+                (
+                    text(&r, "hash").unwrap_or_default(),
+                    r.get("line").and_then(Value::as_u64).unwrap_or(0),
+                    text(&r, "heading").unwrap_or_default(),
+                ),
+            ))
+        })
         .collect();
 
     let mut wanted = HashSet::new();
     let mut rows = Vec::new();
     let mut texts = Vec::new();
+    // Kept chunks that moved: an edit above them shifts their line.
+    let mut moved = Vec::new();
     for n in notes {
         for c in chunks(&n.body, max_chars) {
             let id = format!("{}#{}", n.id.as_str(), c.ordinal);
@@ -90,14 +106,22 @@ pub fn sync_chunks(
             let hash = blake3::hash(format!("{model}\0{embed_text}").as_bytes())
                 .to_hex()
                 .to_string();
-            if existing.get(&id) == Some(&hash) {
-                report.kept += 1;
-            } else {
-                rows.push(json!({
-                    "id": id, "note_id": n.id.as_str(), "ordinal": c.ordinal,
-                    "heading": c.heading, "text": c.text, "line": c.line, "hash": hash,
-                }));
-                texts.push(embed_text);
+            // A line in the file, as `read_note` shows it.
+            let line = n.body_line + c.line - 1;
+            match existing.get(&id) {
+                Some((h, l, head)) if *h == hash => {
+                    report.kept += 1;
+                    if *l != line as u64 || *head != c.heading {
+                        moved.push(json!({"id": id, "line": line, "heading": c.heading}));
+                    }
+                }
+                _ => {
+                    rows.push(json!({
+                        "id": id, "note_id": n.id.as_str(), "ordinal": c.ordinal,
+                        "heading": c.heading, "text": c.text, "line": line, "hash": hash,
+                    }));
+                    texts.push(embed_text);
+                }
             }
             wanted.insert(id);
         }
@@ -118,12 +142,16 @@ pub fn sync_chunks(
             "UNWIND $rows AS r MERGE (c:Chunk {id: r.id})
              SET c.note_id = r.note_id, c.ordinal = r.ordinal, c.heading = r.heading,
                  c.text = r.text, c.line = r.line, c.hash = r.hash, c.embedding = r.embedding",
+            "UNWIND $moved AS r MATCH (c:Chunk {id: r.id})
+             SET c.line = r.line, c.heading = r.heading",
             // Edges for new chunks, and for chunks whose note node was
             // written again.
             "MATCH (c:Chunk) WHERE NOT EXISTS { (:Note)-[:HAS_CHUNK]->(c) }
              MATCH (n:Note {id: c.note_id}) MERGE (n)-[:HAS_CHUNK]->(c)",
+            "MERGE (m:Meta {key: 'embed'}) SET m.model = $model, m.dim = $dim",
         ],
-        &params! { "gone" => gone, "rows" => rows },
+        &params! { "gone" => gone, "rows" => rows, "moved" => moved,
+        "model" => model, "dim" => dim },
     )?;
     Ok(report)
 }
@@ -200,6 +228,11 @@ pub struct Suggestion {
     pub to_title: String,
     pub to_path: String,
     pub score: f64,
+    /// Its number in the last listing, from 1. It keeps naming this pair
+    /// until links are suggested again, whatever is settled meanwhile.
+    pub rank: usize,
+    /// `open`, `applied` or `dismissed`.
+    pub status: String,
 }
 
 /// Recompute the open suggestions: note pairs whose mean chunk vectors score
@@ -266,30 +299,47 @@ pub fn suggest_links(
             pairs.insert(key, score);
         }
     }
-    let rows: Vec<Value> = pairs
+    let mut ranked: Vec<((&str, &str), f64)> = pairs
         .iter()
-        .map(|((a, b), s)| json!({"from": a, "to": b, "score": (s * 1000.0).round() / 1000.0}))
+        .map(|(k, s)| (*k, (s * 1000.0).round() / 1000.0))
+        .collect();
+    ranked.sort_by(|x, y| y.1.total_cmp(&x.1).then(x.0.cmp(&y.0)));
+    let rows: Vec<Value> = ranked
+        .iter()
+        .enumerate()
+        .map(|(i, ((a, b), s))| json!({"from": a, "to": b, "score": s, "rank": i + 1}))
         .collect();
     relate.transaction(
         &[
             "MATCH ()-[s:SUGGESTED_LINK]->() WHERE s.status = 'open' DELETE s",
+            "MATCH ()-[s:SUGGESTED_LINK]->() WHERE s.rank IS NOT NULL REMOVE s.rank",
             "UNWIND $rows AS r MATCH (a:Note {id: r.from}), (b:Note {id: r.to})
-             CREATE (a)-[:SUGGESTED_LINK {score: r.score, status: 'open'}]->(b)",
+             CREATE (a)-[:SUGGESTED_LINK {score: r.score, status: 'open', rank: r.rank}]->(b)",
         ],
         &params! { "rows" => rows },
     )?;
     Ok(pairs.len())
 }
 
-/// The open suggestions, best first. The order is stable, so a number shown
-/// by `monk suggest-links` names the same pair until the next recompute.
+/// The open suggestions, in the order of the last listing.
 pub fn suggestions(relate: &Relate) -> Result<Vec<Suggestion>, GraphError> {
+    ranked(relate, true)
+}
+
+/// Suggestion number `rank` of the last listing, settled or not.
+pub fn suggestion(relate: &Relate, rank: usize) -> Result<Option<Suggestion>, GraphError> {
+    Ok(ranked(relate, false)?.into_iter().find(|s| s.rank == rank))
+}
+
+fn ranked(relate: &Relate, open_only: bool) -> Result<Vec<Suggestion>, GraphError> {
     let rows = relate.query(
-        "MATCH (a:Note)-[s:SUGGESTED_LINK]->(b:Note) WHERE s.status = 'open'
+        "MATCH (a:Note)-[s:SUGGESTED_LINK]->(b:Note)
+         WHERE s.rank IS NOT NULL AND (s.status = 'open' OR NOT $open_only)
          RETURN a.id AS from, a.title AS from_title, a.path AS from_path,
-                b.id AS to, b.title AS to_title, b.path AS to_path, s.score AS score
-         ORDER BY score DESC, from, to",
-        &params! {},
+                b.id AS to, b.title AS to_title, b.path AS to_path, s.score AS score,
+                s.rank AS rank, s.status AS status
+         ORDER BY rank",
+        &params! { "open_only" => open_only },
     )?;
     Ok(rows
         .iter()
@@ -302,6 +352,8 @@ pub fn suggestions(relate: &Relate) -> Result<Vec<Suggestion>, GraphError> {
                 to_title: text(r, "to_title").unwrap_or_default(),
                 to_path: text(r, "to_path").unwrap_or_default(),
                 score: r.get("score").and_then(Value::as_f64).unwrap_or(0.0),
+                rank: r.get("rank").and_then(Value::as_u64)? as usize,
+                status: text(r, "status").unwrap_or_default(),
             })
         })
         .collect())

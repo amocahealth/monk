@@ -246,11 +246,12 @@ fn tools(root: &Path, relate: &Relate, cfg: &Config) -> Result<Tools> {
 pub fn mcp(root: &Path, relate: &Relate) -> Result<()> {
     let cfg = Config::load(root)?;
     let tools = tools(root, relate, &cfg)?;
-    let (root, relate) = (root.to_path_buf(), relate.clone());
+    let (root, relate, mut cfg) = (root.to_path_buf(), relate.clone(), cfg);
     // Before each call: index what changed since, so reads see the vault
     // as it is now.
     let refresh = move |t: &mut Tools| {
         t.refresh();
+        crate::semantic::reload(&root, &mut cfg, &mut t.embedder);
         match monk_graph::index_vault(&t.vault, &relate, crate::LOCK_RETRIES) {
             Ok(outcome) => {
                 if let Some(e) = &t.embedder
@@ -420,6 +421,10 @@ pub fn eval(root: &Path, relate: &Relate, set: Option<&Path>, only: Option<&str>
     )?;
     let notes = Vault::open(root)?.scan()?.notes;
     let scores = eval::run(&mut agent, &set, only, &notes, &mut |case, answer, s| {
+        if let Some(e) = &s.error {
+            println!("FAIL {:<18} 0.00  error: {}", case.id, safe(e));
+            return;
+        }
         println!(
             "{} {:<18} {:.2}{}{}",
             if s.passed { "pass" } else { "FAIL" },

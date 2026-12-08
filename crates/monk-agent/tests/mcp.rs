@@ -117,6 +117,28 @@ fn legacy_clients_initialize_then_list_and_call() {
                  "params": {"protocolVersion": "2099-01-01"}})],
     );
     assert_eq!(r[0]["result"]["protocolVersion"], LEGACY[0]);
+
+    // A ping before the handshake is answered; a request without a string
+    // method gets an error, not silence; a line that is not UTF-8 is a
+    // parse error and the server keeps going.
+    let mut s = server(&vault, &relate);
+    let mut input = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n".to_vec();
+    input.extend(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":7}\n");
+    input.extend(b"\xff\xfe\n");
+    input.extend(b"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{}}\n");
+    input.extend(b"{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\"}\n");
+    let mut out = Vec::new();
+    s.run(Cursor::new(input), &mut out).unwrap();
+    let r: Vec<Value> = String::from_utf8(out)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(r.len(), 4, "no reply to a response: {r:?}");
+    assert_eq!(r[0]["result"], json!({}));
+    assert_eq!(r[1]["error"]["code"], -32600);
+    assert_eq!(r[2]["error"]["code"], -32700);
+    assert_eq!(r[3]["id"], 4);
 }
 
 struct Approve;
@@ -205,4 +227,18 @@ fn modern_clients_are_stateless_and_writes_wait_for_review() {
         fs::read_to_string(root.join("Ideas/Spice.md")).unwrap(),
         "# Spice\n"
     );
+    let log = fs::read_to_string(root.join(".monk/agent/approvals.jsonl")).unwrap();
+    assert!(log.contains("\"dropped\""), "{log}");
+
+    // Calls made in the same instant keep their order and both stay queued.
+    let input = json!({"path": "A.md", "content": "x", "reason": "r"});
+    let ids: Vec<String> = (0..5)
+        .map(|_| pending::save(root, "create_note", &input, "").unwrap())
+        .collect();
+    let queued: Vec<String> = pending::list(root)
+        .unwrap()
+        .into_iter()
+        .map(|p| p.id)
+        .collect();
+    assert_eq!(queued, ids);
 }
