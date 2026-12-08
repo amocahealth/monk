@@ -43,7 +43,7 @@ each row below names the phase it lands in.
 | Object | A note (`.md` file) | `(:Note)` |
 | Type (Page, Task, Person, Book, …) | Frontmatter `type: Book`; definition in `.monk/types/Book.toml` (properties, template, folder, icon, layout) | `(:Note)-[:OF_TYPE]->(:Type)` |
 | Relation (typed property) | Frontmatter key; its value type from `.obsidian/types.json` (Obsidian properties) or the type definition | Typed property on `Note`; link-valued properties become `LINKS_TO {via: <key>}` |
-| Set (live query) | An Obsidian `.base` file (filters, sort, views) | Compiled to Cypher over the harness graph |
+| Set (live query) | An Obsidian `.base` file (filters, sort, views), or a ` ```base ` block in a note | Evaluated in Rust over the vault scan (ADR 0007); a block's YAML is kept on its `Note` (`base_blocks`) |
 | Collection (hand-picked list) | A note of type `Collection` whose `items:` lists `[[links]]`, shown with a base view | `LINKS_TO {via: 'items'}` in order |
 | Template | A note in the templates folder; per-type default in the type definition | none |
 | Space | A vault (the app switches between vaults) | One harness graph per vault; Neo4j spans vaults |
@@ -100,10 +100,10 @@ Status: **done**, or the phase it is planned for.
 | Object types with property schema | none | ✓ | `type:` + `.monk/types/*.toml`; `monk types`; `monk check` reports mismatches | done |
 | Create from a type, with its template | none | ✓ | `monk new <type> "<title>"` | done |
 | Database views: table, cards/gallery, list | Bases | Sets | `.base` files evaluated over the vault ([ADR 0007](adr/0007-base-files-for-database-views.md)); `monk base <file>` prints table/JSON/CSV | 1.5 / 4 |
-| Kanban board, calendar views | plugins | ✓ | Base view types `kanban` and `calendar` | 4 |
-| Formulas and summaries in views | Bases | none | Base formulas → Cypher expressions | 1.5 |
+| Kanban board, calendar views | Bases (kanban, 1.14), plugins | ✓ | Base view types `kanban` and `calendar`: groups and days evaluated, `monk base` prints them; drawn in the app in phase 4 | done / 4 |
+| Formulas and summaries in views | Bases | none | Formulas, Obsidian's built-in summaries and summary formulas, evaluated in Rust (ADR 0007) | done |
 | Editing cells writes back | Bases | ✓ | Cell edit = frontmatter patch | 4 |
-| Inline database in a note | Bases (` ```base `) | inline set | ` ```base ` blocks rendered in notes | 4 |
+| Inline database in a note | Bases (` ```base `) | inline set | ` ```base ` blocks indexed on the note and run with `this` = the note (`monk base NOTE.md --block N`); rendered in notes in phase 4 | done / 4 |
 | Collections (hand-picked, ordered) | none | ✓ | `Collection` notes with `items:` (`LINKS_TO {via, order}`) | done |
 | Dataview-style queries | plugin | none | `.base` for most; raw Cypher via `monk query` for the rest | done / 1.5 |
 

@@ -38,6 +38,7 @@ the node and whatever is attached to it survive, and the old id goes into
 | `type` | string | The note type (`type: Book`), spelled as its definition spells it; absent without one |
 | `p_<property>` | as typed | Each frontmatter property but `tags`, `aliases` and `type`, by its type ([vault-format.md](vault-format.md#properties-and-types)): text and link targets as strings, numbers, booleans, dates as `YYYY-MM-DD` and datetimes as `YYYY-MM-DDTHH:MM:SS` strings (they sort and compare as text; `date(n.p_due)` makes a date), lists of strings. A value that does not fit its type is stored as written, and a map or mixed list as JSON text. Gone from the node when gone from the frontmatter |
 | `word_count` | int | Words outside code blocks |
+| `base_blocks` | list<string> | The YAML of each ` ```base ` block in the body, in order: views embedded in the note (`monk base NOTE.md --block N`) |
 | `former_ids` | list<string> | Ids the note had before it was renamed, oldest first; never contains the current id. Absent until the first rename |
 | `indexed_at` | datetime | When the node was last written |
 

@@ -29,7 +29,7 @@ pub use conflicts::{ConflictCopy, Keep, Resolution};
 pub use edit::{Applied, EDITABLE, EditError, FileOp, Patch, Saved, TRASH_DIR, file_stem_for};
 pub use files::{MovePlan, TrashEntry};
 pub use fix::{FixPlan, FixSkip};
-pub use parse::{parse_note, percent_decode, percent_encode_path};
+pub use parse::{base_blocks, parse_note, percent_decode, percent_encode_path};
 pub use resolve::{ResolvedLink, Resolver, Target, link_key, name_keys};
 pub use types::{CheckIssue, OBSIDIAN_TYPES, PropDef, Schema, TypeDef};
 pub use watch::{Batch, Debounce, VaultWatcher, WatchError};

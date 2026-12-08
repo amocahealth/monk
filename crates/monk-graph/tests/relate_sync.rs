@@ -201,3 +201,33 @@ fn the_sync_lock_is_kept_out_of_git() {
         "graph/\nsync.lock\n"
     );
 }
+
+#[test]
+fn base_blocks_are_stored_on_their_note() {
+    if !relate_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().join("vault");
+    fs::create_dir_all(&vault).unwrap();
+    fs::write(
+        vault.join("Shelf.md"),
+        "# Shelf\n```base\nfilters: 'file.hasLink(this.file)'\n```\n",
+    )
+    .unwrap();
+    fs::write(vault.join("Plain.md"), "plain").unwrap();
+    let relate = Relate::new("relate", dir.path().join("graph"));
+    sync_vault(&relate, &Vault::open(&vault).unwrap().scan().unwrap().notes).unwrap();
+    let rows = relate
+        .query(
+            "MATCH (n:Note) WHERE size(n.base_blocks) > 0 RETURN n.id AS id, n.base_blocks AS blocks",
+            &monk_graph::Params::new(),
+        )
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], "Shelf");
+    assert_eq!(
+        rows[0]["blocks"],
+        serde_json::json!(["filters: 'file.hasLink(this.file)'\n"])
+    );
+}

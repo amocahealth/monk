@@ -83,10 +83,10 @@ Properties and types:
 - [x] Collections: `Collection` notes with ordered `items:` links
 
 Databases:
-- [ ] `.base` files parsed (filters, formulas, sort, group, views) and evaluated over the scan (ADR 0007); parser and evaluator exist in `monk_vault::base`/`expr`, `summaries` still missing
-- [x] `monk base <file> [--view NAME] [-f table|json|csv]`
-- [ ] ` ```base ` blocks inside notes indexed as embedded views
-- [ ] Monk view kinds `kanban` and `calendar` (ADR 0007's names; rendered in phase 4) *(partial: parsed with `image`/`date` keys; no grouping or day buckets yet)*
+- [x] `.base` files parsed (filters, formulas, summaries, sort, group, views) and evaluated over the scan (ADR 0007), with `this`, list functions and Obsidian's built-in summaries
+- [x] `monk base <file> [--view NAME] [--block N] [-f table|json|csv]`
+- [x] ` ```base ` blocks inside notes indexed as embedded views (`Note.base_blocks`, evaluated with `this` = the note)
+- [x] Monk view kinds `kanban` and `calendar` (ADR 0007's names) evaluated headless: groups in `groupOrder` and rows by day (drawn in phase 4)
 
 Capture and periodic notes:
 - [ ] Templates folder and variables (`{{title}}`, `{{date:FMT}}`, `{{time}}`, `{{type}}`, prompts) *(partial: `[app] templates`, `{{title}}`, `{{date[:FMT]}}`, `{{time[:FMT]}}` in `monk-app/src/template.rs`; `{{type}}` and prompts missing)*

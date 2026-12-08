@@ -118,4 +118,8 @@ pub struct Note {
     /// note type's.
     #[serde(default)]
     pub props: Vec<crate::Property>,
+    /// The YAML of each ` ```base ` block in the body, in order: views
+    /// embedded in the note.
+    #[serde(default)]
+    pub base_blocks: Vec<String>,
 }

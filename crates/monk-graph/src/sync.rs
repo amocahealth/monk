@@ -32,7 +32,7 @@ pub struct SyncReport {
 /// resolution or the projection changes, so that a graph written before is
 /// rewritten in full on its next sync, including notes whose files did not
 /// change. Stored on `(:Meta {key: 'index'})`.
-pub const INDEX_VERSION: i64 = 2;
+pub const INDEX_VERSION: i64 = 3;
 
 /// What the graph already holds about a note.
 struct Known {
@@ -534,6 +534,7 @@ fn note_row(n: &Note) -> Value {
     node.insert("hash".into(), json!(n.hash));
     node.insert("props_hash".into(), json!(props_hash(n)));
     node.insert("word_count".into(), json!(n.word_count));
+    node.insert("base_blocks".into(), json!(n.base_blocks));
     node.insert("type".into(), json!(n.note_type));
     for p in &n.props {
         node.insert(format!("{PROP_PREFIX}{}", p.key), property_value(&p.value));

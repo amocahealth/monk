@@ -277,6 +277,20 @@ pub struct Ctx<'a> {
     pub today: &'a str,
     pub now_ms: i64,
     pub depth: usize,
+    /// What `this` is: the note a ` ```base ` block sits in, or the `.base`
+    /// file itself.
+    pub this: Option<&'a Note>,
+    /// Names bound while evaluating: `values` in a summary, `value`,
+    /// `index` and `acc` inside `filter()`, `map()` and `reduce()`. Later
+    /// entries hide earlier ones.
+    pub vars: &'a [(String, Value)],
+}
+
+/// Whose file or properties: the row's note or `this`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Who {
+    Row,
+    This,
 }
 
 /// A value during evaluation. Dates are epoch milliseconds.
@@ -284,8 +298,11 @@ pub struct Ctx<'a> {
 enum V {
     J(Value),
     Date(i64),
-    File,
-    NoteObj,
+    File(Who),
+    NoteObj(Who),
+    /// A file used as a value (`file.hasLink(this.file)`, `author == this`):
+    /// its note id.
+    FileRef(String),
 }
 
 impl Ctx<'_> {
@@ -293,9 +310,25 @@ impl Ctx<'_> {
         Ok(match self.ev(e)? {
             V::J(v) => v,
             V::Date(ms) => Value::String(date_string(ms)),
-            V::File => Value::String(self.note.path.clone()),
-            V::NoteObj => self.note.frontmatter.clone(),
+            V::File(w) => Value::String(self.pick(w).path.clone()),
+            V::NoteObj(w) => self.pick(w).frontmatter.clone(),
+            V::FileRef(id) => Value::String(id),
         })
+    }
+
+    fn pick(&self, who: Who) -> &Note {
+        match (who, self.this) {
+            (Who::This, Some(this)) => this,
+            _ => self.note,
+        }
+    }
+
+    /// A file or note object as a comparable value.
+    fn as_value(&self, v: V) -> V {
+        match v {
+            V::File(w) | V::NoteObj(w) => V::FileRef(self.pick(w).id.as_str().to_owned()),
+            other => other,
+        }
     }
 
     pub fn truthy(&self, e: &Expr) -> Result<bool, ExprError> {
@@ -319,8 +352,17 @@ impl Ctx<'_> {
         match e {
             Expr::Lit(v) => Ok(V::J(v.clone())),
             Expr::Ident(id) => match id.as_str() {
-                "file" => Ok(V::File),
-                "note" => Ok(V::NoteObj),
+                name if self.vars.iter().any(|(k, _)| k == name) => Ok(V::J(
+                    self.vars
+                        .iter()
+                        .rev()
+                        .find(|(k, _)| k == name)
+                        .map(|(_, v)| v.clone())
+                        .unwrap_or(Value::Null),
+                )),
+                "file" => Ok(V::File(Who::Row)),
+                "note" => Ok(V::NoteObj(Who::Row)),
+                "this" if self.this.is_some() => Ok(V::NoteObj(Who::This)),
                 "this" => Ok(V::J(Value::Null)),
                 "formula" => err("`formula` needs a name: formula.x"),
                 // A bare name is a note property.
@@ -330,7 +372,7 @@ impl Ctx<'_> {
             Expr::Index(obj, idx) => {
                 let idx = self.ev(idx)?;
                 match (self.ev(obj)?, idx) {
-                    (V::NoteObj, V::J(Value::String(k))) => Ok(V::J(self.fm(&k))),
+                    (V::NoteObj(w), V::J(Value::String(k))) => Ok(V::J(fm_of(self.pick(w), &k))),
                     (V::J(Value::Array(a)), V::J(Value::Number(n))) => Ok(V::J(
                         n.as_u64()
                             .and_then(|i| a.get(i as usize).cloned())
@@ -353,11 +395,7 @@ impl Ctx<'_> {
     }
 
     fn fm(&self, key: &str) -> Value {
-        self.note
-            .frontmatter
-            .get(key)
-            .cloned()
-            .unwrap_or(Value::Null)
+        fm_of(self.note, key)
     }
 
     fn member(&self, obj: &Expr, name: &str) -> Result<V, ExprError> {
@@ -377,37 +415,43 @@ impl Ctx<'_> {
             };
             return inner.ev(f);
         }
-        let n = self.note;
-        Ok(match (self.ev(obj)?, name) {
-            (V::File, "name") => V::J(Value::String(file_name(&n.path).to_owned())),
-            (V::File, "basename") => V::J(Value::String(n.id.basename().to_owned())),
-            (V::File, "path") => V::J(Value::String(n.path.clone())),
-            (V::File, "folder") => V::J(Value::String(
+        let target = self.ev(obj)?;
+        let n = match &target {
+            V::File(w) | V::NoteObj(w) => self.pick(*w),
+            _ => self.note,
+        };
+        Ok(match (target, name) {
+            (V::NoteObj(Who::This), "file") => V::File(Who::This),
+            (V::File(_), "name") => V::J(Value::String(file_name(&n.path).to_owned())),
+            (V::File(_), "basename") => V::J(Value::String(n.id.basename().to_owned())),
+            (V::File(_), "path") => V::J(Value::String(n.path.clone())),
+            (V::File(_), "folder") => V::J(Value::String(
                 n.path.rsplit_once('/').map_or("", |(f, _)| f).to_owned(),
             )),
-            (V::File, "ext") => V::J(Value::String(
+            (V::File(_), "ext") => V::J(Value::String(
                 n.path.rsplit_once('.').map_or("", |(_, e)| e).to_owned(),
             )),
-            (V::File, "tags") => V::J(Value::Array(
+            (V::File(_), "tags") => V::J(Value::Array(
                 n.tags
                     .iter()
                     .map(|t| Value::String(format!("#{t}")))
                     .collect(),
             )),
-            (V::File, "links") => V::J(Value::Array(
+            (V::File(_), "links") => V::J(Value::Array(
                 n.links
                     .iter()
                     .map(|l| Value::String(l.target.clone()))
                     .collect(),
             )),
-            (V::File, "properties") => V::NoteObj,
-            (V::File, "mtime" | "ctime") => match n.mtime {
+            (V::File(w), "properties") => V::NoteObj(w),
+            (V::File(_), "mtime" | "ctime") => match n.mtime {
                 Some(ms) => V::Date(ms),
                 None => V::J(Value::Null),
             },
-            (V::File, "size") => V::J(Value::from(n.body.len())),
-            (V::File, other) => return err(format!("file.{other} is not supported")),
-            (V::NoteObj, key) => V::J(self.fm(key)),
+            (V::File(_), "size") => V::J(Value::from(n.body.len())),
+            (V::File(_), other) => return err(format!("file.{other} is not supported")),
+            (V::NoteObj(_), key) => V::J(fm_of(n, key)),
+            (V::FileRef(_), _) => V::J(Value::Null),
             (v, "length") => match v {
                 V::J(Value::String(s)) => V::J(Value::from(s.chars().count())),
                 V::J(Value::Array(a)) => V::J(Value::from(a.len())),
@@ -435,7 +479,11 @@ impl Ctx<'_> {
     }
 
     fn call(&self, callee: &Expr, args: &[Expr]) -> Result<V, ExprError> {
-        let vals = || -> Result<Vec<V>, ExprError> { args.iter().map(|a| self.ev(a)).collect() };
+        let vals = || -> Result<Vec<V>, ExprError> {
+            args.iter()
+                .map(|a| self.ev(a).map(|v| self.as_value(v)))
+                .collect()
+        };
         let strs = || -> Result<Vec<String>, ExprError> {
             Ok(vals()?.iter().filter_map(as_str).collect())
         };
@@ -450,6 +498,11 @@ impl Ctx<'_> {
                 "number" => Ok(V::J(
                     vals()?.first().and_then(as_f64).map_or(Value::Null, num),
                 )),
+                "max" | "min" => {
+                    let ns: Vec<f64> = vals()?.iter().filter_map(as_f64).collect();
+                    let pick = if f == "max" { f64::max } else { f64::min };
+                    Ok(V::J(ns.into_iter().reduce(pick).map_or(Value::Null, num)))
+                }
                 "list" => {
                     let vs = vals()?;
                     Ok(V::J(match vs.as_slice() {
@@ -470,10 +523,13 @@ impl Ctx<'_> {
                 }
                 other => err(format!("function {other}() is not supported")),
             },
+            Expr::Member(obj, method) if matches!(method.as_str(), "filter" | "map" | "reduce") => {
+                self.each(obj, method, args)
+            }
             Expr::Member(obj, method) => {
                 let target = self.ev(obj)?;
-                let n = self.note;
-                if target == V::File {
+                if let V::File(w) = target {
+                    let n = self.pick(w);
                     return Ok(V::J(Value::Bool(match method.as_str() {
                         "hasTag" => strs()?.iter().any(|t| {
                             let t = t.trim_start_matches('#').to_lowercase();
@@ -511,6 +567,11 @@ impl Ctx<'_> {
             return Ok(V::J(Value::Bool(self.truthy(a)? || self.truthy(b)?)));
         }
         let (x, y) = (self.ev(a)?, self.ev(b)?);
+        let (x, y) = if op == "==" || op == "!=" {
+            (self.as_value(x), self.as_value(y))
+        } else {
+            (x, y)
+        };
         Ok(match op {
             "==" => V::J(Value::Bool(equal(&x, &y))),
             "!=" => V::J(Value::Bool(!equal(&x, &y))),
@@ -542,6 +603,70 @@ impl Ctx<'_> {
     }
 }
 
+impl Ctx<'_> {
+    /// `list.filter(expr)`, `list.map(expr)`, `list.reduce(expr, init)`:
+    /// `expr` runs once per item with `value` and `index` (and `acc`)
+    /// bound.
+    fn each(&self, obj: &Expr, method: &str, args: &[Expr]) -> Result<V, ExprError> {
+        let items = match self.ev(obj)? {
+            V::J(Value::Array(a)) => a,
+            V::J(Value::Null) => return Ok(V::J(Value::Null)),
+            _ => return err(format!(".{method}() needs a list")),
+        };
+        let body = args
+            .first()
+            .ok_or_else(|| ExprError(format!(".{method}() needs an expression")))?;
+        let mut acc = match (method, args.get(1)) {
+            ("reduce", Some(init)) => plain(self.ev(init)?),
+            _ => Value::Null,
+        };
+        let mut out = Vec::new();
+        for (i, item) in items.into_iter().enumerate() {
+            let mut vars = self.vars.to_vec();
+            vars.push(("value".into(), item.clone()));
+            vars.push(("index".into(), Value::from(i)));
+            if method == "reduce" {
+                vars.push(("acc".into(), acc.clone()));
+            }
+            let inner = Ctx {
+                vars: &vars,
+                ..*self
+            };
+            match method {
+                "filter" => {
+                    if inner.truthy(body)? {
+                        out.push(item);
+                    }
+                }
+                "map" => out.push(plain(inner.ev(body)?)),
+                _ => acc = plain(inner.ev(body)?),
+            }
+        }
+        Ok(V::J(if method == "reduce" {
+            acc
+        } else {
+            Value::Array(out)
+        }))
+    }
+}
+
+fn fm_of(note: &Note, key: &str) -> Value {
+    note.frontmatter.get(key).cloned().unwrap_or(Value::Null)
+}
+
+/// Whether property text (`[[Frank Herbert]]`, `Frank Herbert`) names the
+/// note with id `id`, by its path or its file name.
+fn names_note(text: &str, id: &str) -> bool {
+    let name = unlink(text);
+    let name = name.split('#').next().unwrap_or(name);
+    let (want, id) = (link_key(name), link_key(id));
+    !want.is_empty() && (id == want || id.ends_with(&format!("/{want}")))
+}
+
+fn numbers(a: &[Value]) -> Vec<f64> {
+    a.iter().filter_map(|v| as_f64(&V::J(v.clone()))).collect()
+}
+
 fn method_call(target: V, method: &str, args: &[V]) -> Result<V, ExprError> {
     let arg_str = |i: usize| args.get(i).and_then(as_str).unwrap_or_default();
     let b = |x: bool| Ok(V::J(Value::Bool(x)));
@@ -551,6 +676,72 @@ fn method_call(target: V, method: &str, args: &[V]) -> Result<V, ExprError> {
         (V::J(Value::String(s)), "endsWith") => b(s.ends_with(&arg_str(0))),
         (V::J(Value::String(s)), "lower") => Ok(V::J(Value::String(s.to_lowercase()))),
         (V::J(Value::String(s)), "trim") => Ok(V::J(Value::String(s.trim().to_owned()))),
+        (V::J(Value::String(s)), "title") => Ok(V::J(Value::String(
+            s.split(' ')
+                .map(|w| {
+                    let mut c = w.chars();
+                    c.next().map_or_else(String::new, |f| {
+                        f.to_uppercase()
+                            .chain(c.flat_map(char::to_lowercase))
+                            .collect()
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join(" "),
+        ))),
+        (V::J(Value::String(s)), "replace") => {
+            Ok(V::J(Value::String(s.replace(&arg_str(0), &arg_str(1)))))
+        }
+        (V::J(Value::String(s)), "repeat") => Ok(V::J(Value::String(
+            s.repeat(
+                args.first()
+                    .and_then(as_f64)
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 10_000.0) as usize,
+            ),
+        ))),
+        (V::J(Value::String(s)), "reverse") => Ok(V::J(Value::String(s.chars().rev().collect()))),
+        (V::J(Value::String(s)), "split") => {
+            let sep = arg_str(0);
+            let parts: Vec<Value> = if sep.is_empty() {
+                s.chars().map(|c| Value::String(c.into())).collect()
+            } else {
+                s.split(sep.as_str())
+                    .map(|p| Value::String(p.into()))
+                    .collect()
+            };
+            let n = args
+                .get(1)
+                .and_then(as_f64)
+                .map_or(parts.len(), |n| n.max(0.0) as usize);
+            Ok(V::J(Value::Array(parts.into_iter().take(n).collect())))
+        }
+        (V::J(Value::String(s)), "slice") => {
+            let chars: Vec<char> = s.chars().collect();
+            let len = chars.len() as i64;
+            let at = |i: usize, default: i64| {
+                let n = args.get(i).and_then(as_f64).map_or(default, |f| f as i64);
+                (if n < 0 { len + n } else { n }).clamp(0, len) as usize
+            };
+            let (start, end) = (at(0, 0), at(1, len));
+            Ok(V::J(Value::String(
+                chars
+                    .get(start..end.max(start))
+                    .unwrap_or_default()
+                    .iter()
+                    .collect(),
+            )))
+        }
+        (V::J(Value::Number(_)), "abs" | "ceil" | "floor") => {
+            let n = as_f64(&target).unwrap_or(0.0);
+            Ok(V::J(num(match method {
+                "abs" => n.abs(),
+                "ceil" => n.ceil(),
+                _ => n.floor(),
+            })))
+        }
+        (_, "toString") => Ok(V::J(Value::String(display(&target)))),
+        (_, "isTruthy") => b(truthy(&target)),
         (V::J(Value::Array(a)), "contains") => b(args
             .first()
             .is_some_and(|x| a.iter().any(|i| equal(&V::J(i.clone()), x)))),
@@ -587,6 +778,85 @@ fn method_call(target: V, method: &str, args: &[V]) -> Result<V, ExprError> {
             Ok(V::J(num((n * f).round() / f)))
         }
         (V::Date(ms), "format") => Ok(V::J(Value::String(date_string(*ms)))),
+        (_, "isType") => {
+            let t = arg_str(0).to_ascii_lowercase();
+            b(match &target {
+                V::J(Value::Null) => t == "null",
+                V::J(Value::Bool(_)) => t == "boolean",
+                V::J(Value::Number(_)) => t == "number",
+                V::J(Value::String(s)) => t == "string" || (t == "date" && parse_date(s).is_some()),
+                V::J(Value::Array(_)) => t == "list",
+                V::J(Value::Object(_)) => t == "object",
+                V::Date(_) => t == "date",
+                V::File(_) | V::NoteObj(_) | V::FileRef(_) => t == "file",
+            })
+        }
+        (V::J(Value::Array(a)), "sort") => {
+            let mut a = a.clone();
+            a.sort_by(|x, y| {
+                compare(&V::J(x.clone()), &V::J(y.clone())).unwrap_or(std::cmp::Ordering::Equal)
+            });
+            Ok(V::J(Value::Array(a)))
+        }
+        (V::J(Value::Array(a)), "unique") => {
+            let mut out: Vec<Value> = Vec::new();
+            for i in a {
+                if !out
+                    .iter()
+                    .any(|o| equal(&V::J(o.clone()), &V::J(i.clone())))
+                {
+                    out.push(i.clone());
+                }
+            }
+            Ok(V::J(Value::Array(out)))
+        }
+        (V::J(Value::Array(a)), "reverse") => {
+            Ok(V::J(Value::Array(a.iter().rev().cloned().collect())))
+        }
+        (V::J(Value::Array(a)), "flat") => Ok(V::J(Value::Array(
+            a.iter()
+                .flat_map(|i| match i {
+                    Value::Array(inner) => inner.clone(),
+                    other => vec![other.clone()],
+                })
+                .collect(),
+        ))),
+        (V::J(Value::Array(a)), "slice") => {
+            let len = a.len() as i64;
+            let at = |i: usize, default: i64| {
+                let n = args.get(i).and_then(as_f64).map_or(default, |f| f as i64);
+                (if n < 0 { len + n } else { n }).clamp(0, len) as usize
+            };
+            let (start, end) = (at(0, 0), at(1, len));
+            Ok(V::J(Value::Array(
+                a.get(start..end.max(start)).unwrap_or_default().to_vec(),
+            )))
+        }
+        (V::J(Value::Array(a)), "sum") => Ok(V::J(num(numbers(a).iter().sum()))),
+        (V::J(Value::Array(a)), "min" | "max") => {
+            let pick = if method == "max" { f64::max } else { f64::min };
+            Ok(V::J(
+                numbers(a).into_iter().reduce(pick).map_or(Value::Null, num),
+            ))
+        }
+        (V::J(Value::Array(a)), "median") => {
+            let mut ns = numbers(a);
+            ns.sort_by(f64::total_cmp);
+            let n = ns.len();
+            Ok(V::J(match n {
+                0 => Value::Null,
+                _ if n % 2 == 1 => num(ns[n / 2]),
+                _ => num((ns[n / 2 - 1] + ns[n / 2]) / 2.0),
+            }))
+        }
+        (V::J(Value::Array(a)), "mean") => {
+            let ns = numbers(a);
+            Ok(V::J(if ns.is_empty() {
+                Value::Null
+            } else {
+                num(ns.iter().sum::<f64>() / ns.len() as f64)
+            }))
+        }
         (V::J(Value::Null), _) => Ok(V::J(Value::Null)),
         _ => err(format!("method .{method}() is not supported here")),
     }
@@ -596,6 +866,7 @@ fn plain(v: V) -> Value {
     match v {
         V::J(v) => v,
         V::Date(ms) => Value::String(date_string(ms)),
+        V::FileRef(id) => Value::String(id),
         _ => Value::Null,
     }
 }
@@ -627,6 +898,7 @@ fn as_str(v: &V) -> Option<String> {
         V::J(Value::String(s)) => Some(s.clone()),
         V::J(Value::Number(n)) => Some(n.to_string()),
         V::Date(ms) => Some(date_string(*ms)),
+        V::FileRef(id) => Some(id.clone()),
         _ => None,
     }
 }
@@ -637,7 +909,8 @@ fn display(v: &V) -> String {
         V::J(Value::Null) => String::new(),
         V::J(other) => other.to_string(),
         V::Date(ms) => date_string(*ms),
-        V::File | V::NoteObj => String::new(),
+        V::FileRef(id) => id.clone(),
+        V::File(_) | V::NoteObj(_) => String::new(),
     }
 }
 
@@ -661,6 +934,10 @@ fn unlink(s: &str) -> &str {
 
 fn equal(x: &V, y: &V) -> bool {
     match (x, y) {
+        (V::FileRef(a), V::FileRef(b)) => a == b,
+        (V::J(Value::String(s)), V::FileRef(id)) | (V::FileRef(id), V::J(Value::String(s))) => {
+            names_note(s, id)
+        }
         (V::Date(_), _) | (_, V::Date(_)) => match (to_date(x), to_date(y)) {
             (Some(a), Some(b)) => a == b,
             _ => false,
@@ -810,6 +1087,8 @@ mod tests {
             today: "2026-12-07",
             now_ms: parse_date("2026-12-07T10:00").unwrap(),
             depth: 0,
+            this: None,
+            vars: &[],
         };
         ctx.eval(&parse(src)?)
     }
@@ -862,6 +1141,96 @@ mod tests {
         assert!(eval("formula.loop", &n).is_err());
         assert!(eval("status ==", &n).is_err());
         assert!(eval("a ; b", &n).is_err());
+    }
+
+    #[test]
+    fn list_functions() {
+        let n = book();
+        let t = |s: &str| eval(s, &n).unwrap();
+        assert_eq!(t("[1,2,3,4].filter(value > 2)"), json!([3, 4]));
+        assert_eq!(t("[1,2,3,4].map(value + index)"), json!([1, 3, 5, 7]));
+        assert_eq!(t("[1,2,3].reduce(acc + value, 0)"), json!(6));
+        assert_eq!(
+            t(
+                "[3,\"x\",7].filter(value.isType(\"number\")).reduce(if(acc == null || value > acc, value, acc), null)"
+            ),
+            json!(7)
+        );
+        assert_eq!(t("[1,[2,3]].flat()"), json!([1, 2, 3]));
+        assert_eq!(t("[1,2,3].reverse()"), json!([3, 2, 1]));
+        assert_eq!(t("[1,2,3,4].slice(1,3)"), json!([2, 3]));
+        assert_eq!(t("[1,2,3,4].slice(-1)"), json!([4]));
+        assert_eq!(t("[\"c\",\"a\",\"b\"].sort()"), json!(["a", "b", "c"]));
+        assert_eq!(t("[3,1,2].sort()"), json!([1, 2, 3]));
+        assert_eq!(t("[1,2,2,3].unique()"), json!([1, 2, 3]));
+        assert_eq!(t("[1,2,3,4].mean()"), json!(2.5));
+        assert_eq!(t("[1,2,10].median()"), json!(2));
+        assert_eq!(t("[1,2,10].sum()"), json!(13));
+        assert_eq!(t("max(1, 7, 3) - min(4, 2)"), json!(5));
+        assert_eq!(
+            t("genres.map(value.lower()).join(\"+\")"),
+            json!("sf+classic")
+        );
+        assert_eq!(
+            t("\"x\".isType(\"string\") && due.isType(\"date\")"),
+            json!(true)
+        );
+        // `value` outside a list function is a property again.
+        assert_eq!(t("value"), json!(null));
+        assert_eq!(t("\"hello big world\".title()"), json!("Hello Big World"));
+        assert_eq!(t("\"a-b-c\".replace(\"-\", \"+\")"), json!("a+b+c"));
+        assert_eq!(t("\"a,b,c\".split(\",\", 2)"), json!(["a", "b"]));
+        assert_eq!(
+            t("\"ab\".repeat(2) + \"hello\".slice(1, 3) + \"xy\".reverse()"),
+            json!("ababelyx")
+        );
+        assert_eq!(
+            t("(0 - 2.5).abs() + (1.2).ceil() + (1.8).floor()"),
+            json!(5.5)
+        );
+        assert_eq!(t("(12).toString() + \"\""), json!("12"));
+        assert_eq!(t("\"\".isTruthy() || [1].isTruthy()"), json!(true));
+    }
+
+    #[test]
+    fn this_is_the_embedding_note() {
+        let frank = parse_note(
+            Path::new("People/Frank Herbert.md"),
+            "---\nborn: 1920\n---\n",
+        );
+        let dune = book();
+        let formulas = HashMap::new();
+        let ctx = |note| Ctx {
+            note,
+            formulas: &formulas,
+            today: "2026-12-07",
+            now_ms: 0,
+            depth: 0,
+            this: Some(&frank),
+            vars: &[],
+        };
+        let t = |note, s: &str| ctx(note).eval(&parse(s).unwrap()).unwrap();
+        assert_eq!(t(&dune, "this.file.name"), json!("Frank Herbert.md"));
+        assert_eq!(t(&dune, "this.born + 1"), json!(1921));
+        assert_eq!(t(&dune, "file.name"), json!("Dune.md"));
+        assert_eq!(t(&dune, "author == this"), json!(true));
+        assert_eq!(t(&dune, "author == this.file"), json!(true));
+        assert_eq!(t(&dune, "[author].contains(this)"), json!(true));
+        assert_eq!(t(&frank, "file == this.file"), json!(true));
+        assert_eq!(t(&dune, "file == this.file"), json!(false));
+        assert_eq!(t(&dune, "status == this"), json!(false));
+        let arrakis = parse_note(Path::new("Arrakis.md"), "");
+        let ctx2 = Ctx {
+            this: Some(&arrakis),
+            ..ctx(&dune)
+        };
+        assert_eq!(
+            ctx2.eval(&parse("file.hasLink(this.file)").unwrap())
+                .unwrap(),
+            json!(true)
+        );
+        // Without a `this`, it is empty.
+        assert_eq!(eval("this", &dune).unwrap(), json!(null));
     }
 
     #[test]

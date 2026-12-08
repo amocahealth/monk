@@ -1,6 +1,6 @@
 ---
 title: "Phase 4: Databases (.base) completion (PLAN.md phase 1.5)"
-status: todo
+status: completed
 priority: P1
 effort: "3d"
 dependencies: [3]
@@ -64,9 +64,9 @@ The plan said `board`. ADR 0007 and the code say `kanban`. Fix PLAN.md and `docs
 
 ## Todo
 
-- [ ] Scout Obsidian summaries spec
-- [ ] Summaries
-- [ ] ```base blocks indexed + monk base --block
-- [ ] kanban groups + calendar buckets (headless)
-- [ ] Reading-list exit check
-- [ ] Rename board→kanban in PLAN.md/parity; docs; ticks
+- [x] Scout Obsidian summaries spec
+- [x] Summaries
+- [x] ```base blocks indexed + monk base --block
+- [x] kanban groups + calendar buckets (headless)
+- [x] Reading-list exit check
+- [x] Rename board→kanban in PLAN.md/parity; docs; ticks

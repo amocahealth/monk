@@ -183,6 +183,7 @@ pub fn parse_note(rel_path: &Path, text: &str) -> Note {
         mtime: None,
         note_type: crate::props::note_type(&frontmatter),
         props: crate::props::inferred(&frontmatter),
+        base_blocks: base_blocks(&body),
         frontmatter,
         body,
         id,
@@ -266,6 +267,54 @@ fn normalize_tag(raw: &str) -> Option<String> {
         return None;
     }
     Some(tag.to_lowercase())
+}
+
+/// The text of each fenced code block whose info string is `base`. A block
+/// left open runs to the end of the note, as in CommonMark.
+pub fn base_blocks(body: &str) -> Vec<String> {
+    struct Open {
+        fence: String,
+        indent: usize,
+        text: Option<String>,
+    }
+    let mut out = Vec::new();
+    let mut open: Option<Open> = None;
+    for line in body.lines() {
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        let first = trimmed.chars().next().filter(|c| *c == '`' || *c == '~');
+        let fence: String = first
+            .map(|f| trimmed.chars().take_while(|&c| c == f).collect())
+            .unwrap_or_default();
+        let is_fence = fence.len() >= 3 && indent <= 3;
+        match &mut open {
+            None if is_fence => {
+                let info = trimmed[fence.len()..].trim();
+                let lang = info.split_whitespace().next().unwrap_or("");
+                open = Some(Open {
+                    fence,
+                    indent,
+                    text: (lang == "base").then(String::new),
+                });
+            }
+            None => {}
+            Some(o) => {
+                let closes = is_fence
+                    && fence.starts_with(o.fence.as_str())
+                    && trimmed[fence.len()..].trim().is_empty();
+                if closes {
+                    out.extend(o.text.take());
+                    open = None;
+                } else if let Some(text) = &mut o.text {
+                    let keep = line.len() - line.trim_start_matches(' ').len();
+                    text.push_str(&line[keep.min(o.indent)..]);
+                    text.push('\n');
+                }
+            }
+        }
+    }
+    out.extend(open.and_then(|o| o.text));
+    out
 }
 
 /// Blank out fenced code blocks and inline code, keeping line structure, so
@@ -426,6 +475,25 @@ mod tests {
 
     fn parse(text: &str) -> Note {
         parse_note(Path::new("Folder/My Note.md"), text)
+    }
+
+    #[test]
+    fn base_blocks_are_kept_raw() {
+        let body = "Text\n\n```base\nviews:\n  - type: table\n```\n\n```yaml\nnot: me\n```\n  ````base\n  filters: x\n  ```\n  views: []\n  ````\n~~~ base\nlast: open";
+        assert_eq!(
+            base_blocks(body),
+            [
+                "views:\n  - type: table\n",
+                "filters: x\n```\nviews: []\n",
+                "last: open\n",
+            ]
+        );
+        let n = parse_note(
+            Path::new("a.md"),
+            "---\nx: 1\n---\n```base\nfilters: y\n```\n[[in-code]]",
+        );
+        assert_eq!(n.base_blocks, ["filters: y\n"]);
+        assert_eq!(n.links.len(), 1);
     }
 
     #[test]

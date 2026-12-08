@@ -475,20 +475,32 @@ Print the path of today's daily note (or `DATE`'s, `YYYY-MM-DD`), creating it
 first if needed, from `Templates/Daily.md` when that exists. Folders are set
 in `[app]` ([configuration.md](configuration.md)).
 
-## `monk base <FILE> [--view NAME] [-f table|json|csv]`
+## `monk base <FILE> [--view NAME] [--block N] [-f table|json|csv]`
 
 Evaluate a database view of an Obsidian `.base` file over the vault
 ([ADR 0007](adr/0007-base-files-for-database-views.md)) and print it. The
-first view is used unless `--view` names another.
+first view is used unless `--view` names another. FILE may also be a note:
+then the view comes from its ` ```base ` block (the first, or the `--block`th,
+counting from 1), and `this` in the block's expressions is that note. What
+Monk evaluates is in [vault-format.md](vault-format.md#database-views-base).
 
 ```
 $ monk base Reading.base
 All books (table): 4 of 4 notes
-Name                          author                 Status   Rating  finished
-----------------------------  ---------------------  -------  ------  ----------
-Dune.md                       [[Frank Herbert]]      done     5       2026-11-28
+Name                          author                 Status       Rating      finished
+----------------------------  ---------------------  -----------  ----------  ----------------
+Dune.md                       [[Frank Herbert]]      done         5           2026-11-28
 ...
+----------------------------  ---------------------  -----------  ----------  ----------------
+Filled: 4                                                         Average: …  Latest: 2026-12-03
 ```
+
+The table ends with the view's summaries under their columns. A grouped view
+(`groupBy`, such as a kanban board) prints each group as `# label (count)`
+with that group's summaries, then its rows. A view with a `date` (a
+calendar) adds the notes per day, and those without a date. `-f csv` adds the
+summaries as a last row. `-f json` has everything: `rows`, `summaries`,
+`groups` (indexes into `rows`), `days`, `undated` and `warnings`.
 
 ## `monk app`
 

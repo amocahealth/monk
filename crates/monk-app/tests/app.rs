@@ -236,3 +236,114 @@ fn creates_a_note_from_a_type() {
     assert_eq!(plan.text, "---\ntype: Movie\n---\n# Alien\n");
     assert_eq!(plan.ops.len(), 1);
 }
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    fs::create_dir_all(to).unwrap();
+    for e in fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let dest = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &dest);
+        } else {
+            fs::copy(e.path(), dest).unwrap();
+        }
+    }
+}
+
+/// The example reading list gives the rows Obsidian's Bases give for it:
+/// expected by hand from Obsidian's documented semantics (filters, sort
+/// with empty values last, manual group order, summaries over the shown
+/// rows, `this` as the embedding note).
+#[test]
+fn the_example_reading_list_matches_obsidian() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    copy_dir(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/vault"),
+        root,
+    );
+    fs::write(
+        root.join(".monk/config.toml"),
+        "[graph]\nrelate_bin = \"/nonexistent/relate\"\n",
+    )
+    .unwrap();
+    let app = App::open(root).unwrap();
+    let titles = |r: &monk_vault::base::BaseResult, at: &[usize]| -> Vec<String> {
+        at.iter().map(|&i| r.rows[i].title.clone()).collect()
+    };
+    let all_rows =
+        |r: &monk_vault::base::BaseResult| titles(r, &(0..r.rows.len()).collect::<Vec<_>>());
+
+    let all = app.base("Reading.base", Some("All books")).unwrap();
+    assert_eq!(
+        all_rows(&all),
+        ["Dune", "The Left Hand of Darkness", "Hyperion", "Piranesi"]
+    );
+    let sums: Vec<_> = all
+        .summaries
+        .iter()
+        .map(|s| (s.key.as_str(), s.value.clone()))
+        .collect();
+    assert_eq!(
+        sums,
+        [
+            ("file.name", json!(4)),
+            ("note.rating", json!(14.0 / 3.0)),
+            ("note.finished", json!("2026-12-03")),
+        ]
+    );
+    assert!(all.warnings.is_empty(), "{:?}", all.warnings);
+
+    let board = app.base("Reading.base", Some("Board")).unwrap();
+    let cols: Vec<_> = board
+        .groups
+        .iter()
+        .map(|g| {
+            (
+                g.label.clone(),
+                titles(&board, &g.rows),
+                g.summaries[0].value.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        cols,
+        [
+            ("todo".to_owned(), vec!["Piranesi".to_owned()], json!(0)),
+            ("reading".to_owned(), vec!["Hyperion".to_owned()], json!(0)),
+            (
+                "done".to_owned(),
+                vec!["Dune".to_owned(), "The Left Hand of Darkness".to_owned()],
+                json!(2)
+            ),
+        ]
+    );
+
+    let unread = app.base("Reading.base", Some("Unread")).unwrap();
+    assert_eq!(all_rows(&unread), ["Hyperion", "Piranesi"]);
+
+    let finished = app.base("Reading.base", Some("Finished")).unwrap();
+    let days: Vec<_> = finished
+        .days
+        .iter()
+        .map(|d| (d.date.clone(), titles(&finished, &d.rows)))
+        .collect();
+    assert_eq!(
+        days,
+        [
+            ("2026-11-28".to_owned(), vec!["Dune".to_owned()]),
+            (
+                "2026-12-03".to_owned(),
+                vec!["The Left Hand of Darkness".to_owned()]
+            ),
+        ]
+    );
+    assert_eq!(
+        titles(&finished, &finished.undated),
+        ["Hyperion", "Piranesi"]
+    );
+
+    let by_author = app.base_block("People/Frank Herbert.md", 0, None).unwrap();
+    assert_eq!(all_rows(&by_author), ["Dune"]);
+    assert!(app.base_block("People/Frank Herbert.md", 1, None).is_err());
+}

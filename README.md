@@ -121,7 +121,7 @@ monk doctor
 | `monk new <TYPE> <TITLE> [--apply]` | Create a note from a type: its folder, template and properties |
 | `monk check` | Notes whose properties do not match their type; exit status 1 if any |
 | `monk daily [DATE]` | Path of today's (or DATE's) daily note, created if needed |
-| `monk base <FILE> [--view V] [-f table\|json\|csv]` | A `.base` database view |
+| `monk base <FILE> [--view V] [--block N] [-f table\|json\|csv]` | A `.base` database view, or a note's ` ```base ` block, with summaries and groups |
 | `monk app` | Open the desktop app on the vault ([docs/app.md](docs/app.md)) |
 | `monk search <TEXT>` | Full-text search over titles and bodies |
 | `monk stats` | Notes, tags, links, missing links |

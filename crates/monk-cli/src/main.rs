@@ -182,13 +182,17 @@ enum Cmd {
         /// `YYYY-MM-DD`
         date: Option<String>,
     },
-    /// Show a database view of a `.base` file as a table, JSON or CSV.
+    /// Show a database view of a `.base` file, or of a ` ```base ` block in
+    /// a note, as a table, JSON or CSV.
     Base {
-        /// Path of the `.base` file, relative to the vault root.
+        /// Path of the `.base` file or the note, relative to the vault root.
         file: String,
         /// View name (default: the first view).
         #[arg(long)]
         view: Option<String>,
+        /// Which ` ```base ` block of the note, from 1 (default: the first).
+        #[arg(long)]
+        block: Option<usize>,
         #[arg(short, long, value_enum, default_value_t = BaseFormat::Table)]
         format: BaseFormat,
     },
@@ -425,8 +429,22 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
                 monk_app::App::open(root)?.daily(date.as_deref())?.path
             );
         }
-        Cmd::Base { file, view, format } => {
-            let r = monk_app::App::open(root)?.base(&file, view.as_deref())?;
+        Cmd::Base {
+            file,
+            view,
+            block,
+            format,
+        } => {
+            let app = monk_app::App::open(root)?;
+            let is_note = file.to_ascii_lowercase().ends_with(".md");
+            let r = match (is_note, block) {
+                (false, Some(_)) => {
+                    bail!("--block is for a note's ```base blocks, not a .base file")
+                }
+                (false, None) => app.base(&file, view.as_deref())?,
+                (true, Some(0)) => bail!("blocks count from 1"),
+                (true, n) => app.base_block(&file, n.unwrap_or(1) - 1, view.as_deref())?,
+            };
             print_base(&r, format)?;
         }
         Cmd::App => launch_app(root)?,
@@ -611,6 +629,26 @@ fn print_base(r: &monk_vault::base::BaseResult, format: BaseFormat) -> Result<()
             .join(", "),
         other => other.to_string(),
     };
+    // A summaries line under the columns: `Average: 4` where a column has
+    // one, empty elsewhere.
+    let summary_cells = |sums: &[monk_vault::base::Summary]| -> Option<Vec<String>> {
+        if sums.is_empty() {
+            return None;
+        }
+        Some(
+            r.columns
+                .iter()
+                .map(|c| {
+                    sums.iter()
+                        .filter(|s| s.key == c.key)
+                        .map(|s| format!("{}: {}", s.name, cell(&s.value)))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .collect(),
+        )
+    };
+    let shown = |key: &str| r.columns.iter().any(|c| c.key == key);
     match format {
         BaseFormat::Json => println!("{}", serde_json::to_string_pretty(r)?),
         BaseFormat::Csv => {
@@ -631,6 +669,10 @@ fn print_base(r: &monk_vault::base::BaseResult, format: BaseFormat) -> Result<()
                     .collect();
                 println!("{}", cells.join(","));
             }
+            if let Some(sums) = summary_cells(&r.summaries) {
+                let cells: Vec<_> = sums.into_iter().map(esc).collect();
+                println!("{}", cells.join(","));
+            }
         }
         BaseFormat::Table => {
             let view = &r.views[r.view];
@@ -641,28 +683,81 @@ fn print_base(r: &monk_vault::base::BaseResult, format: BaseFormat) -> Result<()
                 r.rows.len(),
                 r.total
             );
-            let grid: Vec<Vec<String>> =
-                std::iter::once(r.columns.iter().map(|c| c.label.clone()).collect())
-                    .chain(r.rows.iter().map(|row| {
-                        r.columns
-                            .iter()
-                            .map(|c| cell(&row.values[&c.key]).chars().take(40).collect())
-                            .collect()
-                    }))
-                    .collect();
-            let widths: Vec<usize> = (0..r.columns.len())
-                .map(|i| grid.iter().map(|l| l[i].chars().count()).max().unwrap_or(0))
-                .collect();
-            for (n, line) in grid.iter().enumerate() {
-                let cells: Vec<String> = line
+            // Lines of the grid: a row of cells, or a group heading.
+            enum Line {
+                Cells(Vec<String>),
+                Rule,
+                Heading(String),
+            }
+            let row_cells = |i: usize| -> Vec<String> {
+                r.columns
                     .iter()
-                    .zip(&widths)
-                    .map(|(c, w)| format!("{c:<w$}"))
-                    .collect();
-                println!("{}", cells.join("  ").trim_end());
-                if n == 0 {
-                    let rule: Vec<String> = widths.iter().map(|w| "-".repeat(*w)).collect();
-                    println!("{}", rule.join("  "));
+                    .map(|c| cell(&r.rows[i].values[&c.key]).chars().take(40).collect())
+                    .collect()
+            };
+            let mut lines = vec![
+                Line::Cells(r.columns.iter().map(|c| c.label.clone()).collect()),
+                Line::Rule,
+            ];
+            if r.groups.is_empty() {
+                lines.extend((0..r.rows.len()).map(|i| Line::Cells(row_cells(i))));
+            } else {
+                for g in &r.groups {
+                    lines.push(Line::Heading(format!("{} ({})", g.label, g.rows.len())));
+                    lines.extend(summary_cells(&g.summaries).map(Line::Cells));
+                    lines.extend(g.rows.iter().map(|&i| Line::Cells(row_cells(i))));
+                }
+            }
+            if let Some(sums) = summary_cells(&r.summaries) {
+                lines.push(Line::Rule);
+                lines.push(Line::Cells(sums));
+            }
+            let widths: Vec<usize> = (0..r.columns.len())
+                .map(|i| {
+                    lines
+                        .iter()
+                        .filter_map(|l| match l {
+                            Line::Cells(c) => Some(c[i].chars().count()),
+                            _ => None,
+                        })
+                        .max()
+                        .unwrap_or(0)
+                })
+                .collect();
+            for line in &lines {
+                match line {
+                    Line::Cells(cells) => {
+                        let cells: Vec<String> = cells
+                            .iter()
+                            .zip(&widths)
+                            .map(|(c, w)| format!("{c:<w$}"))
+                            .collect();
+                        println!("{}", cells.join("  ").trim_end());
+                    }
+                    Line::Rule => {
+                        let rule: Vec<String> = widths.iter().map(|w| "-".repeat(*w)).collect();
+                        println!("{}", rule.join("  "));
+                    }
+                    Line::Heading(h) => println!("# {h}"),
+                }
+            }
+            for s in r.summaries.iter().filter(|s| !shown(&s.key)) {
+                println!("{} {}: {}", s.key, s.name, cell(&s.value));
+            }
+            if view.date.is_some() {
+                println!();
+                for d in &r.days {
+                    let titles: Vec<&str> =
+                        d.rows.iter().map(|&i| r.rows[i].title.as_str()).collect();
+                    println!("{}  {}", d.date, titles.join(", "));
+                }
+                if !r.undated.is_empty() {
+                    let titles: Vec<&str> = r
+                        .undated
+                        .iter()
+                        .map(|&i| r.rows[i].title.as_str())
+                        .collect();
+                    println!("no date     {}", titles.join(", "));
                 }
             }
         }

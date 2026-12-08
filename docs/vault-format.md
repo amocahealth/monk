@@ -87,6 +87,40 @@ like every list-valued link property it keeps its order
 (`LINKS_TO {via: 'items', order: 0, 1, ...}`), and `monk links` shows it.
 The example vault's `Reading list.md` is one.
 
+## Database views (`.base`)
+
+Monk reads Obsidian's `.base` files (YAML) and ` ```base ` blocks in notes,
+with Obsidian's semantics ([syntax](https://help.obsidian.md/bases/syntax),
+[functions](https://help.obsidian.md/bases/functions); [ADR
+0007](adr/0007-base-files-for-database-views.md)). `monk base` prints a view;
+the app shows it.
+
+- **Filters, formulas, sort, `limit`** as in Obsidian. A sort puts notes
+  without the value last in either direction, then orders by path.
+- **`this`** is the note a ` ```base ` block sits in, or the `.base` file
+  itself. `this.born`, `this.file.name`, `author == this` (a link property
+  naming the note), `file.hasLink(this.file)`.
+- **List functions**: `filter`, `map` and `reduce` (with `value`, `index` and
+  `acc`), `flat`, `reverse`, `slice`, `sort`, `unique`, `join`, `contains*`,
+  plus `sum`, `mean`, `median`, `min` and `max`, and the global `max()` and
+  `min()`. `isType("number")` checks a value's type.
+- **Summaries**: a view's `summaries:` maps a property to a summary name:
+  `Average`, `Min`, `Max`, `Sum`, `Range`, `Median`, `Stddev` (population),
+  `Earliest`, `Latest`, `Checked`, `Unchecked`, `Empty`, `Filled`, `Unique`
+  (distinct non-empty values), or the name of a formula in the base's
+  top-level `summaries:`, where `values` is the column's values. Numbers
+  written as text count as numbers. A date `Range` is `N days`. Summaries
+  cover the shown rows, and each group's rows when grouped.
+- **Groups**: `groupBy` orders groups by value in its direction, with notes
+  without a value last in a `None` group. `groupOrder` lists the groups to
+  show, in order (Obsidian's manual group order): other groups are hidden,
+  and a listed group with no notes still shows (an empty kanban column).
+  A `kanban` view's columns are its groups (Obsidian 1.14 has kanban views
+  too).
+- **Calendar**: a view with `date: <property>` (Monk's key; Obsidian skips
+  it) puts each note on the day of that property; notes without a date are
+  listed apart.
+
 ## Title
 
 1. frontmatter `title`
@@ -132,4 +166,6 @@ points to a `Missing` node. `monk stats` counts these as `missing_links`.
 ## Not yet supported
 
 Block references (`^block-id`), Dataview queries, Canvas files and attachment
-nodes. Type definitions do not yet set an icon in the app. See [PLAN.md](../PLAN.md).
+nodes. In `.base` expressions: `file.backlinks`, regular expressions,
+`link()`/`asFile()`/`linksTo()`, `duration()`, `html()`, `image()`,
+`icon()` and `random()`. `replace()` takes plain text, not a pattern. Type definitions do not yet set an icon in the app. See [PLAN.md](../PLAN.md).

@@ -353,14 +353,48 @@ impl App {
     }
 
     /// Run a view of a `.base` file. `view` is a view name or index; the
-    /// first view when `None`.
+    /// first view when `None`. `this` in its expressions is the file.
     pub fn base(&self, path: &str, view: Option<&str>) -> Result<BaseResult, AppError> {
         let (text, _) = self.vault.read_text(path)?;
-        self.base_text(&text, view)
+        let this = monk_vault::parse_note(std::path::Path::new(path), "");
+        self.run_base(&text, view, &this)
+    }
+
+    /// Run a view of the `block`th ` ```base ` block (from 0) in the note at
+    /// `path`. `this` in its expressions is that note, as in Obsidian.
+    pub fn base_block(
+        &self,
+        path: &str,
+        block: usize,
+        view: Option<&str>,
+    ) -> Result<BaseResult, AppError> {
+        let (text, _) = self.vault.read_text(path)?;
+        let mut note = monk_vault::parse_note(std::path::Path::new(path), &text);
+        if let Some(scanned) = self.notes().iter().find(|n| n.path == note.path) {
+            note.mtime = scanned.mtime;
+        }
+        let yaml = note.base_blocks.get(block).cloned().ok_or_else(|| {
+            AppError::Invalid(format!(
+                "{path} has {} base block(s); there is no block {}",
+                note.base_blocks.len(),
+                block + 1
+            ))
+        })?;
+        self.run_base(&yaml, view, &note)
     }
 
     /// Like [`App::base`] for `.base` text that is not saved yet.
     pub fn base_text(&self, text: &str, view: Option<&str>) -> Result<BaseResult, AppError> {
+        let this = monk_vault::parse_note(std::path::Path::new(""), "");
+        self.run_base(text, view, &this)
+    }
+
+    fn run_base(
+        &self,
+        text: &str,
+        view: Option<&str>,
+        this: &Note,
+    ) -> Result<BaseResult, AppError> {
         let b = base::parse_base(text)?;
         let index = match view {
             None => 0,
@@ -369,7 +403,7 @@ impl App {
                 .or_else(|| v.parse().ok())
                 .ok_or_else(|| AppError::Invalid(format!("no view named {v:?}")))?,
         };
-        Ok(b.run(index, &self.notes(), &clock())?)
+        Ok(b.run(index, &self.notes(), &clock(), Some(this))?)
     }
 
     // ------------------------------------------------------------ writing
