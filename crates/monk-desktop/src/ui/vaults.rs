@@ -1,0 +1,211 @@
+//! Other vaults: the welcome screen of a window with no vault (first run,
+//! or a vault that would not open), and the vault switcher (Ctrl+Shift+O).
+//! A vault always opens in a window of its own.
+
+use std::path::{Path, PathBuf};
+
+use dioxus::prelude::*;
+use monk_app::recent::{Recent, RecentVault};
+
+use crate::open;
+use crate::session::Session;
+use crate::state::{Modal, Ui};
+
+/// Why no vault opened, shown on the welcome screen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WelcomeNote(pub Option<String>);
+
+/// The recent-vaults list this window reads and writes (the user's, or a
+/// test's).
+#[derive(Clone, Debug)]
+pub struct RecentStore(pub Recent);
+
+/// The window of no vault: what Monk is, the recent vaults, and a folder
+/// to open or turn into a vault.
+#[component]
+pub fn Welcome() -> Element {
+    let note = use_context::<WelcomeNote>();
+    let mut notice = use_signal(|| note.0.clone());
+    rsx! {
+        main { class: "welcome",
+            h1 { "Monk" }
+            p { class: "muted",
+                "A second brain in a folder of Markdown notes. Pick a vault, or make one from any folder."
+            }
+            if let Some(text) = notice() {
+                div { class: "notice", role: "alert", "{text}" }
+            }
+            VaultChooser {
+                current: None,
+                on_opened: move |()| dioxus::desktop::window().close(),
+                on_error: move |text| notice.set(Some(text)),
+            }
+        }
+    }
+}
+
+/// The switcher of a window that has a vault.
+#[component]
+pub fn VaultSwitcher() -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let mut modal = ui.modal;
+    rsx! {
+        div { class: "modal-title", "Vaults" }
+        VaultChooser {
+            current: Some(s.app.root().to_path_buf()),
+            on_opened: move |()| {
+                modal.set(Modal::None);
+                ui.toast("Opening in a new window…", false);
+            },
+            on_error: move |text: String| ui.error(text),
+        }
+    }
+}
+
+/// The recent vaults (but `current`), and a folder field.
+#[component]
+fn VaultChooser(
+    current: Option<PathBuf>,
+    on_opened: EventHandler<()>,
+    on_error: EventHandler<String>,
+) -> Element {
+    let store = use_context::<RecentStore>();
+    let mut list = use_signal(|| store.0.list());
+    let mut folder = use_signal(String::new);
+    let current_real = current.as_deref().and_then(|c| c.canonicalize().ok());
+    let shown: Vec<RecentVault> = list
+        .read()
+        .iter()
+        .filter(|v| current_real.as_deref() != Some(v.path.as_path()))
+        .cloned()
+        .collect();
+
+    let open = move |root: PathBuf| match open::vault_window(&root) {
+        Ok(()) => on_opened.call(()),
+        Err(e) => on_error.call(e.to_string()),
+    };
+    let store_forget = store.clone();
+    rsx! {
+        section { class: "vaults",
+            if shown.is_empty() {
+                div { class: "muted", "No other vaults yet." }
+            }
+            for v in shown {
+                {
+                    let path = v.path.clone();
+                    let gone = !v.exists();
+                    let shown_path = v.path.display().to_string();
+                    let store = store_forget.clone();
+                    rsx! {
+                        div { key: "{shown_path}", class: if gone { "vault gone" } else { "vault" },
+                            div { class: "vault-text",
+                                span { class: "vault-title", "{v.name}" }
+                                span { class: "pick-path", title: "{shown_path}", "{shown_path}" }
+                            }
+                            if gone {
+                                span { class: "muted", "moved or deleted" }
+                            } else {
+                                button { onclick: move |_| open(path.clone()), "Open" }
+                            }
+                            button {
+                                title: "Take it off this list; the folder is not touched",
+                                onclick: move |_| {
+                                    match store.0.forget(&v.path) {
+                                        Ok(()) => list.set(store.0.list()),
+                                        Err(e) => on_error.call(e.to_string()),
+                                    }
+                                },
+                                "Forget"
+                            }
+                        }
+                    }
+                }
+            }
+            div { class: "vault-folder",
+                input {
+                    class: "modal-input",
+                    r#type: "text",
+                    placeholder: "A folder, e.g. ~/Notes",
+                    "aria-label": "Folder to open as a vault",
+                    oninput: move |e| folder.set(e.value()),
+                }
+                button {
+                    onclick: move |_| {
+                        let root = expand(&folder.peek());
+                        match vault_state(&root) {
+                            Folder::Vault => open(root),
+                            Folder::Plain => on_error.call(format!(
+                                "{} is not a Monk vault yet: \"Make it a vault\" turns it into one",
+                                root.display()
+                            )),
+                            Folder::Missing => on_error.call(format!("There is no folder {}", root.display())),
+                        }
+                    },
+                    "Open folder"
+                }
+                button {
+                    title: "Adds .monk/ with the settings; your notes are not changed",
+                    onclick: move |_| {
+                        let root = expand(&folder.peek());
+                        if root.as_os_str().is_empty() {
+                            return on_error.call("Type a folder first".into());
+                        }
+                        match monk_app::init_vault(&root) {
+                            Ok(_) => open(root),
+                            Err(e) => on_error.call(e.to_string()),
+                        }
+                    },
+                    "Make it a vault"
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Folder {
+    Vault,
+    Plain,
+    Missing,
+}
+
+fn vault_state(root: &Path) -> Folder {
+    if root.join(monk_core::MONK_DIR).is_dir() {
+        Folder::Vault
+    } else if root.is_dir() {
+        Folder::Plain
+    } else {
+        Folder::Missing
+    }
+}
+
+/// A typed folder: trimmed, `~` for the home folder.
+fn expand(typed: &str) -> PathBuf {
+    let typed = typed.trim();
+    match typed.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map_or_else(
+                || PathBuf::from(typed),
+                |h| PathBuf::from(h).join(rest.trim_start_matches(['/', '\\'])),
+            ),
+        _ => PathBuf::from(typed),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_folders() {
+        assert_eq!(expand("  /a/b "), PathBuf::from("/a/b"));
+        assert_eq!(expand("~user"), PathBuf::from("~user"));
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(vault_state(dir.path()), Folder::Plain);
+        assert_eq!(vault_state(&dir.path().join("nope")), Folder::Missing);
+        std::fs::create_dir(dir.path().join(monk_core::MONK_DIR)).unwrap();
+        assert_eq!(vault_state(dir.path()), Folder::Vault);
+    }
+}

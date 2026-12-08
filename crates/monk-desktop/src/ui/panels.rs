@@ -28,6 +28,10 @@ pub fn Sidebar() -> Element {
                 button { onclick: move |_| actions::daily(&s_today, ui), title: "Ctrl+D", "Today" }
                 button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Switcher); }, title: "Ctrl+O", "Open…" }
             }
+            div { class: "actions",
+                button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Vaults); }, title: "Ctrl+Shift+O", "Vaults" }
+                button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Settings); }, title: "Ctrl+,", "Settings" }
+            }
             // Dioxus honours keys only in lists: a list of one.
             for k in [captured()] {
                 Capture { key: "{k}", focus: k > 0, on_done: move |()| captured += 1 }

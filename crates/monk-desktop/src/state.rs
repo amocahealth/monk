@@ -78,6 +78,9 @@ pub enum Modal {
     None,
     Switcher,
     NewNote,
+    /// Other vaults: the recent list, open a folder, make a vault.
+    Vaults,
+    Settings,
     /// The block menu, at the pointer.
     Menu {
         x: f64,

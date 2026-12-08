@@ -4,6 +4,8 @@
 pub mod editor;
 pub mod markdown;
 pub mod panels;
+pub mod settings;
+pub mod vaults;
 
 use std::time::{Duration, Instant};
 
@@ -18,6 +20,10 @@ use crate::bridge;
 use crate::session::Session;
 use crate::state::{Modal, Panel, Status, Ui, View};
 
+/// The note to open first (a deep link named it).
+#[derive(Clone, Debug, PartialEq)]
+pub struct StartNote(pub Option<String>);
+
 /// How often expired toasts are cleared.
 const TOAST_TICK: Duration = Duration::from_millis(500);
 
@@ -28,10 +34,14 @@ pub fn App() -> Element {
 
     // Once: load the lists and start watching the vault. The watcher runs
     // on its own thread and hands batches over through a channel.
+    let start = try_use_context::<StartNote>();
     use_hook({
         let s = s.clone();
         move || {
             actions::refresh_lists(&s, ui);
+            if let Some(StartNote(Some(path))) = start {
+                actions::open(&s, ui, &path);
+            }
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
             if let Err(e) = s.app.watch(move |changes| {
                 _ = tx.send(changes);
@@ -108,6 +118,14 @@ fn shortcut(s: &Session, mut ui: Ui, e: KeyboardEvent) {
             ui.modal.set(Modal::Switcher);
             true
         }
+        ("o", true) => {
+            ui.modal.set(Modal::Vaults);
+            true
+        }
+        (",", _) => {
+            ui.modal.set(Modal::Settings);
+            true
+        }
         ("d", false) => {
             actions::daily(s, ui);
             true
@@ -170,6 +188,8 @@ fn EmptyState() -> Element {
                 li { kbd { "Ctrl" } "+" kbd { "N" } " new note" }
                 li { kbd { "Ctrl" } "+" kbd { "D" } " today's note" }
                 li { kbd { "Ctrl" } "+" kbd { "Shift" } "+" kbd { "F" } " search" }
+                li { kbd { "Ctrl" } "+" kbd { "Shift" } "+" kbd { "O" } " other vaults" }
+                li { kbd { "Ctrl" } "+" kbd { "," } " settings" }
             }
         }
     }
@@ -211,6 +231,8 @@ fn Modals() -> Element {
         Modal::None => rsx! {},
         Modal::Switcher => rsx! { Switcher {} },
         Modal::NewNote => rsx! { NewNote {} },
+        Modal::Vaults => rsx! { Shade { vaults::VaultSwitcher {} } },
+        Modal::Settings => rsx! { Shade { settings::Settings {} } },
         Modal::Menu { x, y, block } => rsx! { BlockMenu { x, y, block } },
     }
 }

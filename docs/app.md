@@ -15,9 +15,57 @@ monk-app ~/Notes                     # or name the vault
 
 `monk app` starts the `monk-app` binary that sits next to `monk`, or the one
 on `PATH`. Without an argument, `monk-app` opens `$MONK_VAULT`, else the
-nearest folder above the current one that has a `.monk/`. The folder must be
-a Monk vault (`monk init` first). Only one window can have a vault open at a
-time; `.monk/app.lock` enforces it.
+nearest folder above the current one that has a `.monk/`. Only one window can
+have a vault open at a time; `.monk/app.lock` enforces it.
+
+With no vault to open (the first run, say), or one that will not open, the
+window shows the **welcome screen** instead, with the reason. It lists the
+vaults opened before, and has a folder field: **Open folder** opens a vault,
+and **Make it a vault** turns any folder into one (as `monk init` does; the
+notes in it are not changed).
+
+## Vaults
+
+Every vault you open is remembered, newest first (20 at most), in
+`recent.json` in your config folder: `$XDG_CONFIG_HOME/monk/` (else
+`~/.config/monk/`) on Linux, `~/Library/Application Support/monk/` on macOS,
+`%APPDATA%\monk\` on Windows, or `$MONK_CONFIG_DIR`. **Vaults**
+(Ctrl/Cmd+Shift+O, or the sidebar button) lists the others. Each opens in a
+window of its own, because a window owns its vault's graph. **Forget** takes
+a vault off the list and leaves the folder alone.
+
+## Settings
+
+**Settings** (Ctrl/Cmd+, or the sidebar button) edits the commonly changed
+keys of `.monk/config.toml`: attachment and daily-note folders, capture,
+history, the graph, embeddings, the agent, git and tasks. Each value is
+checked against its type and allowed values. **Review changes** shows the
+change as a diff of the file. **Save** writes it, but only if the file has
+not changed since the diff was made. The file's comments and layout are
+kept. The other keys are in [configuration.md](configuration.md).
+
+## Deep links
+
+`monk://open?vault=NAME&note=PATH` opens a note from another program (a
+browser bookmark, a task manager). `vault` is a vault's folder name, or its
+full path, and must be on your recent list: a link can never open a folder
+you have not opened in Monk. `note` (or `file`, as in Obsidian) is a path
+inside the vault; `.md` may be left out. The app refuses `..`, absolute
+paths, hidden folders such as `.monk`, missing files, and symlinks that lead
+out of the vault. A link it cannot follow opens the welcome screen with the
+reason.
+
+On Linux, register the handler once:
+
+```bash
+install -Dm644 crates/monk-desktop/packaging/linux/monk.desktop ~/.local/share/applications/monk.desktop
+xdg-mime default monk.desktop x-scheme-handler/monk
+xdg-open 'monk://open?vault=Notes&note=Welcome'
+```
+
+`monk-app` must be on `PATH`. macOS and Windows register URL schemes
+through an app bundle or an installer, which Monk does not build yet. There,
+pass the link as the argument: `monk-app 'monk://open?...'`.
 
 On Linux the build needs the WebKitGTK and GTK development packages, e.g.
 on Debian/Ubuntu:
@@ -84,6 +132,8 @@ The status line shows *Edited*, *Saving…* or *Saved*.
 | Ctrl/Cmd+N | New note. `Folder/Title` creates it in `Folder/` |
 | Ctrl/Cmd+D | Today's daily note (from `Templates/Daily.md` if there is one) |
 | Ctrl/Cmd+Shift+F | Search panel |
+| Ctrl/Cmd+Shift+O | Other vaults |
+| Ctrl/Cmd+, | Settings |
 | Esc | Close a dialog |
 
 - **Quick capture**: the box under the buttons. Ctrl/Cmd+Enter puts the text
@@ -110,7 +160,8 @@ never parsed as HTML (a test checks this).
 
 These are tracked in [PLAN.md](../PLAN.md), phase 4:
 
-- several vaults in one session (vault switcher);
+- several vaults in one window (each vault opens a window of its own);
+- `monk://` registration on macOS and Windows (no app bundle or installer yet);
 - a tray icon and a global capture hotkey;
 - tabs and split panes;
 - the outline, tags and bookmarks panes;
@@ -122,6 +173,6 @@ These are tracked in [PLAN.md](../PLAN.md), phase 4:
 
 | Crate | Job |
 |---|---|
-| `monk-app` | Vault state behind the window: scan, saves, views, capture, watching, graph sync |
+| `monk-app` | Vault state behind the window: scan, saves, views, capture, watching, graph sync, the recent-vault list, deep links, settings |
 | `monk-editor` | The editor model: blocks, moves, turn into, live-preview rendering, slash menu, triggers, fuzzy matching. No GUI |
 | `monk-desktop` | The `monk-app` binary: Dioxus components (`ui/`), signals (`state.rs`), actions on them (`actions.rs`), and `bridge.rs`, which holds the app's only two lines of JavaScript |

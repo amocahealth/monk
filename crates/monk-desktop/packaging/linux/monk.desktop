@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Monk
+GenericName=Notes
+Comment=A local-first second brain over a folder of Markdown notes
+Exec=monk-app %u
+Terminal=false
+Categories=Office;
+Keywords=notes;markdown;wiki;knowledge;
+MimeType=x-scheme-handler/monk;
+StartupNotify=true

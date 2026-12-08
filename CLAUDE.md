@@ -40,7 +40,7 @@ is missing, say that the graph tests were skipped; don't report them as passing.
 | `monk-embed` | Embeddings: note chunking, the local Model2Vec model (fetched only by `monk model fetch`, checked against pinned digests), a hashed fallback ([ADR 0012](docs/adr/0012-embedding-provider.md)) |
 | `monk-memory` | Long-term memory: promote notes into Neo4j (`relate push` from a staging store), recall read-only over the HTTP Query API ([docs/memory.md](docs/memory.md)) |
 | `monk-cli` | The `monk` binary. Argument parsing and printing only |
-| `monk-app` | The desktop app's core, no GUI: vault state, saves, `.base` views, capture, watching, graph sync |
+| `monk-app` | The desktop app's core, no GUI: vault state, saves, `.base` views, capture, watching, graph sync (owns a `relate serve`), `init_vault`, recent vaults, `monk://` deep links, settings |
 | `monk-editor` | The editor model, no GUI: blocks, moves, live-preview rendering, slash menu, fuzzy matching |
 | `monk-desktop` | The `monk-app` binary: Dioxus components that draw state and forward events ([docs/app.md](docs/app.md)) |
 

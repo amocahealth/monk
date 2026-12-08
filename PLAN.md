@@ -185,7 +185,7 @@ Shell:
 - [x] The app keeps the harness graph in sync after every change
 - [x] Move graph sync to a long-lived transport: the app and `monk watch` keep the store open in `relate serve` (HTTP Query API), and other commands write through it (ADR 0014)
 - [ ] Bundled math, Mermaid and syntax highlighting (Rust-side, no CDN)
-- [ ] Vault switcher (AnyType spaces), settings, onboarding, `monk://` deep links
+- [x] Vault switcher (recent vaults, each in its own window), settings (reviewed as a diff of `.monk/config.toml`), onboarding (welcome screen, make any folder a vault), `monk://open` deep links (known vaults only; `.desktop` handler on Linux)
 
 Editor:
 - [x] Live preview at block grain: rendered blocks, the edited block as Markdown source; OS spell check

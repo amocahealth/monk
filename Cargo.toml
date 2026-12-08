@@ -33,6 +33,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
 thiserror = "2"
 toml = { version = "0.9", features = ["preserve_order"] }
+toml_edit = "0.25"
 walkdir = "2"
 yaml-rust2 = "0.10"
 pulldown-cmark = { version = "0.13", default-features = false }

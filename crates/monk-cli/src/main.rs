@@ -1866,34 +1866,9 @@ fn open_vault(flag: Option<PathBuf>) -> Result<(PathBuf, Config)> {
 }
 
 fn init(path: &Path) -> Result<()> {
-    fs::create_dir_all(path)?;
-    let monk_dir = path.join(MONK_DIR);
-    // `.monk/types/` travels with a vault (in git, say); the config is what
-    // makes a folder a Monk vault.
-    if monk_dir.join("config.toml").is_file() {
+    if monk_app::init_vault(path)?.already {
         println!("{} is already a Monk vault", path.display());
         return Ok(());
-    }
-    fs::create_dir_all(&monk_dir)?;
-    Config::default().save(path)?;
-    // The graph is derived, history and the trash log are local state, and
-    // the env file holds secrets: never commit them.
-    let ignore = monk_dir.join(".gitignore");
-    if !ignore.exists() {
-        fs::write(
-            ignore,
-            "graph/\nviews/\nhistory/\nsite/\nexports/\napp.lock\nsync.lock\ntrash.jsonl\n*.env\n",
-        )?;
-    }
-    let has_notes = fs::read_dir(path)?
-        .flatten()
-        .any(|e| e.path().extension().is_some_and(|x| x == "md"));
-    if !has_notes {
-        fs::write(
-            path.join("Welcome.md"),
-            "# Welcome\n\nThis is your Monk vault. Write Markdown, link notes with \
-             [[Wikilinks]], tag them with #tags, then run `monk index`.\n",
-        )?;
     }
     println!("initialized Monk vault at {}", path.display());
     println!("next: `monk index` (needs `relate` on PATH), then `monk stats`");

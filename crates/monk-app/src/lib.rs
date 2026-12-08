@@ -7,6 +7,9 @@
 //! graph in sync as the single writer while the app runs.
 
 mod capture;
+pub mod deeplink;
+pub mod recent;
+pub mod settings;
 mod typed;
 
 use std::collections::BTreeSet;
@@ -82,6 +85,60 @@ pub struct Hit {
 pub struct Changes {
     /// Vault-relative paths that were written, created, renamed or deleted.
     pub paths: Vec<String>,
+}
+
+/// What [`init_vault`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Initialized {
+    /// The folder was already a vault; nothing changed.
+    pub already: bool,
+    /// A `Welcome.md` was written (the folder had no notes at the top).
+    pub welcome: bool,
+}
+
+/// Make `path` a Monk vault: `.monk/config.toml` with the defaults, and a
+/// `.monk/.gitignore` for the local state. A folder without notes gets a
+/// `Welcome.md`. Notes already there are left alone.
+pub fn init_vault(path: &Path) -> Result<Initialized, AppError> {
+    let io = |e: std::io::Error| AppError::Invalid(format!("{}: {e}", path.display()));
+    std::fs::create_dir_all(path).map_err(io)?;
+    let monk_dir = path.join(MONK_DIR);
+    // `.monk/types/` travels with a vault (in git, say); the config is what
+    // makes a folder a Monk vault.
+    if monk_dir.join("config.toml").is_file() {
+        return Ok(Initialized {
+            already: true,
+            welcome: false,
+        });
+    }
+    std::fs::create_dir_all(&monk_dir).map_err(io)?;
+    Config::default().save(path)?;
+    // The graph is derived, history and the trash log are local state, the
+    // env file and the graph server's file hold secrets: never commit them.
+    let ignore = monk_dir.join(".gitignore");
+    if !ignore.exists() {
+        std::fs::write(
+            ignore,
+            "graph/\nviews/\nhistory/\nsite/\nexports/\napp.lock\nsync.lock\ntrash.jsonl\n*.env\n*.serve.json*\n*.tmp\n",
+        )
+        .map_err(io)?;
+    }
+    let has_notes = std::fs::read_dir(path)
+        .map_err(io)?
+        .flatten()
+        .any(|e| e.path().extension().is_some_and(|x| x == "md"));
+    if !has_notes {
+        std::fs::write(
+            path.join("Welcome.md"),
+            "# Welcome\n\nThis is your Monk vault. Write Markdown, link notes with \
+             [[Wikilinks]], tag them with #tags, then run `monk index`.\n",
+        )
+        .map_err(io)?;
+    }
+    Ok(Initialized {
+        already: false,
+        welcome: !has_notes,
+    })
 }
 
 pub struct App {
