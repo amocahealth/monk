@@ -15,3 +15,6 @@ locks your knowledge into a database.
 - Books as a database: open `Reading.base` (table, board, shelf, list and
   calendar views; edit a cell and the note's frontmatter changes).
 - A whiteboard: [[Monk board.canvas]]. A PDF: [[Monk overview.pdf]].
+- Plain Markdown links work too, with spaces written as `%20` or inside
+  `<...>`: [a Le Guin novel](Books/The%20Left%20Hand%20of%20Darkness.md) and
+  [the same book](<Books/The Left Hand of Darkness.md>).

@@ -15,9 +15,79 @@ pub(crate) static WIKILINK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(!?)\[\[([^\[\]|#^]+)(?:#([^\[\]|]*))?(?:\|([^\[\]]*))?\]\]").unwrap()
 });
 
-/// `[text](relative/path.md#heading)`; URLs with a scheme are skipped later.
-pub(crate) static MD_LINK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\[[^\]]*\]\(([^)\s#]+\.md)(?:#([^)\s]*))?\)").unwrap());
+/// `[text](relative/path.md#heading)`, with spaces written `%20`, or
+/// `[text](<path with spaces.md#heading>)`; URLs with a scheme are skipped
+/// later. Read the parts with [`md_link`].
+pub(crate) static MD_LINK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"\[[^\]]*\]\((?:<([^<>\n]+?\.md)(?:#([^<>\n]*))?>|([^)\s#<]+\.md)(?:#([^)\s]*))?)\)",
+    )
+    .unwrap()
+});
+
+/// The parts of one [`MD_LINK`] match.
+pub(crate) struct MdLink<'t> {
+    /// The path as written, without `#heading` or angle brackets.
+    pub target: regex::Match<'t>,
+    pub heading: Option<regex::Match<'t>>,
+    /// Written as `<path>` (spaces as they are) rather than `path%20x`.
+    pub angle: bool,
+}
+
+pub(crate) fn md_link<'t>(cap: &regex::Captures<'t>) -> MdLink<'t> {
+    match cap.get(1) {
+        Some(target) => MdLink {
+            target,
+            heading: cap.get(2),
+            angle: true,
+        },
+        None => MdLink {
+            target: cap.get(3).expect("one MD_LINK branch matched"),
+            heading: cap.get(4),
+            angle: false,
+        },
+    }
+}
+
+/// Percent-decoding for Markdown link paths (`My%20Note.md`); invalid
+/// sequences stay as they are.
+pub fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && let Some(hex) = s.get(i + 1..i + 3)
+            && let Ok(b) = u8::from_str_radix(hex, 16)
+        {
+            out.push(b);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_owned())
+}
+
+/// A path written into a Markdown link without angle brackets: the
+/// characters that would end or break the link are percent-encoded, as
+/// Obsidian writes them.
+pub fn percent_encode_path(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            ' ' => out.push_str("%20"),
+            '(' => out.push_str("%28"),
+            ')' => out.push_str("%29"),
+            '<' => out.push_str("%3C"),
+            '>' => out.push_str("%3E"),
+            '%' => out.push_str("%25"),
+            c => out.push(c),
+        }
+    }
+    out
+}
 
 /// `#tag` or `#nested/tag` preceded by start of line or whitespace.
 static INLINE_TAG: LazyLock<Regex> =
@@ -191,13 +261,24 @@ fn extract_links(prose: &str, frontmatter: &Value) -> Vec<Link> {
         }
     }
     for cap in MD_LINK.captures_iter(prose) {
-        let target = &cap[1];
-        if target.contains("://") {
+        let l = md_link(&cap);
+        if l.target.as_str().contains("://") {
             continue;
         }
+        let (target, heading) = if l.angle {
+            (
+                l.target.as_str().to_owned(),
+                l.heading.map(|h| h.as_str().to_owned()),
+            )
+        } else {
+            (
+                percent_decode(l.target.as_str()),
+                l.heading.map(|h| percent_decode(h.as_str())),
+            )
+        };
         let target = target.trim_start_matches("./");
         let target = target.strip_suffix(".md").unwrap_or(target);
-        push(target, cap.get(2).map(|m| m.as_str()), None, LinkKind::Link);
+        push(target, heading.as_deref(), None, LinkKind::Link);
     }
     links
 }
@@ -241,6 +322,37 @@ mod tests {
         assert_eq!(n.tags, ["graph/db", "pkm", "rust"]);
         let n = parse("---\ntags: one, two\n---\n");
         assert_eq!(n.tags, ["one", "two"]);
+    }
+
+    #[test]
+    fn markdown_links_with_spaces() {
+        let n = parse(
+            "[a](My%20Note.md#Some%20Part) [b](<Other Note.md#A Part>) [c](./sub/Plain.md)\n\
+             `[d](<Code Note.md>)`\n```\n[e](<Fenced Note.md>)\n```\n[f](<no extension>)",
+        );
+        let got: Vec<_> = n
+            .links
+            .iter()
+            .map(|l| (l.target.as_str(), l.heading.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("My Note", Some("Some Part")),
+                ("Other Note", Some("A Part")),
+                ("sub/Plain", None),
+            ]
+        );
+    }
+
+    #[test]
+    fn percent_coding_round_trip() {
+        assert_eq!(percent_decode("My%20Note%C3%A9.md"), "My Noteé.md");
+        assert_eq!(percent_decode("100%"), "100%");
+        assert_eq!(percent_decode("bad%zz"), "bad%zz");
+        let path = "A (draft) <x> 50%.md";
+        assert_eq!(percent_decode(&percent_encode_path(path)), path);
+        assert_eq!(percent_encode_path("My Note.md"), "My%20Note.md");
     }
 
     #[test]

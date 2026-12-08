@@ -35,9 +35,6 @@ pub struct MovePlan {
     pub patches: Vec<Patch>,
     /// Notes not planned for (changed since the scan); nothing is written.
     pub skipped: Vec<FixSkip>,
-    /// Links that will break and cannot be rewritten (a Markdown link to a
-    /// path with a space); the user has to fix them by hand.
-    pub unfixable: Vec<FixSkip>,
 }
 
 /// A file in `.trash/`.
@@ -134,7 +131,6 @@ impl Vault {
             },
             patches: Vec::new(),
             skipped: Vec::new(),
-            unfixable: Vec::new(),
         };
         for n in notes {
             if !n.links.iter().any(|l| retarget(&l.target).is_some()) {
@@ -152,27 +148,14 @@ impl Vault {
                 });
                 continue;
             }
-            let mut broken = Vec::new();
             let new_text = rewrite_links(&text, |target, form| {
                 let id = retarget(target)?;
                 match form {
                     Form::Wiki => Some(short(&id)),
-                    Form::Markdown if id.as_str().contains(char::is_whitespace) => {
-                        broken.push(target.to_owned());
-                        None
-                    }
                     Form::Markdown => Some(format!("{}.md", id.as_str())),
                 }
             });
             let path = if n.id == note.id { to } else { &n.path };
-            for target in broken {
-                plan.unfixable.push(FixSkip {
-                    path: path.to_owned(),
-                    reason: format!(
-                        "the Markdown link to {target:?} cannot name a path with a space; fix it by hand"
-                    ),
-                });
-            }
             if new_text != text {
                 plan.patches.push(Patch::new(path, &text, new_text));
             }
@@ -378,7 +361,7 @@ mod tests {
         let plan = vault
             .plan_move(&notes, &"Projects/Monk".into(), "Archive/Monk.md")
             .unwrap();
-        assert!(plan.skipped.is_empty() && plan.unfixable.is_empty());
+        assert!(plan.skipped.is_empty());
         let by_path: HashMap<_, _> = plan
             .patches
             .iter()
@@ -442,7 +425,7 @@ mod tests {
     }
 
     #[test]
-    fn move_refusals_and_unfixable_links() {
+    fn move_refusals_and_links_to_paths_with_spaces() {
         let (_dir, vault) =
             vault_with(&[("A.md", "a"), ("B.md", "b"), ("Index.md", "[a](A.md)\n")]);
         let notes = vault.scan().unwrap().notes;
@@ -456,9 +439,9 @@ mod tests {
             assert!(err.to_string().contains(why), "{to}: {err}");
         }
         let plan = vault.plan_move(&notes, &"A".into(), "New A.md").unwrap();
-        assert!(plan.patches.is_empty());
-        assert_eq!(plan.unfixable.len(), 1);
-        assert_eq!(plan.unfixable[0].path, "Index.md");
+        assert_eq!(plan.patches.len(), 1);
+        assert_eq!(plan.patches[0].path, "Index.md");
+        assert_eq!(plan.patches[0].new_text, "[a](New%20A.md)\n");
     }
 
     #[test]

@@ -29,7 +29,7 @@ my-vault/
 | `[[Note\|shown text]]` | Link with `alias` |
 | `![[Note]]` | `LINKS_TO {kind: 'embed'}` |
 | `![[image.png]]` | Attachment: no edge yet |
-| `[text](Folder/Note.md)` | Link (relative `.md` paths only; URLs are skipped) |
+| `[text](Folder/Note.md)` | Link (relative `.md` paths only; URLs are skipped). Spaces as `%20` (`[t](My%20Note.md#Some%20Part)`) or inside angle brackets (`[t](<My Note.md#Some Part>)`) |
 | `#tag`, `#area/health` | `TAGGED`; nested tags are kept as written, lower-cased |
 | `#123` | Not a tag (numbers only) |
 | frontmatter `tags: [a, b]` or `tags: a, b` | `TAGGED` |

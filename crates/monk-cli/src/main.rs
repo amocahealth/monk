@@ -821,9 +821,6 @@ fn move_note(root: &Path, relate: &Relate, name: &str, to: &str, apply: bool) ->
     for s in &plan.skipped {
         eprintln!("warning: skipped {}: {}", s.path, s.reason);
     }
-    for u in &plan.unfixable {
-        eprintln!("warning: {}: {}", u.path, u.reason);
-    }
     let lines = print_patches(&plan.patches);
     if !apply {
         println!(

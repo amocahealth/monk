@@ -126,7 +126,9 @@ re-indexes. The rules (see
   Links in code blocks and inline code are not touched.
 - **The new name is as short as works:** the file name when it alone reaches
   the note, otherwise the full path. Markdown links (`[x](path.md)`) get the
-  full path; one whose new path contains a space is left for you to fix.
+  full path, written the way the old link was: spaces as `%20`
+  (`[x](My%20Note.md)`, Obsidian's style), or as they are inside angle
+  brackets (`[x](<My Note.md>)`).
 - **Your edits win.** If a note changed after `fix-links` read it, it is
   skipped with a warning. Run the command again.
 - **Writes are atomic:** a temporary file next to the note, with the note's
@@ -157,8 +159,8 @@ Books/Dune.md
   `[[Plan]]` elsewhere to `[[B/Plan]]`). A link by file name or alias that still
   works is left alone.
 - Rewrites follow the `fix-links` rules below: only the target changes, the
-  shortest name that works, never inside code, Markdown links whose new path
-  has a space are reported for you to fix.
+  shortest name that works, never inside code, Markdown links in the style
+  they were written (`%20` or `<...>`).
 - With `--apply`: the file is moved (never over an existing file, and only if
   it has not changed since it was read), the graph is re-indexed so the note
   keeps its identity as a rename, then the link fixes are written and the

@@ -9,7 +9,7 @@ use std::ops::Range;
 use monk_core::{Note, NoteId};
 
 use crate::edit::{EditError, Patch};
-use crate::parse::{INLINE_CODE, MD_LINK, WIKILINK};
+use crate::parse::{INLINE_CODE, MD_LINK, WIKILINK, md_link, percent_decode, percent_encode_path};
 use crate::resolve::{is_attachment, link_key};
 use crate::{Resolver, Target, Vault};
 
@@ -81,8 +81,6 @@ impl Vault {
                 let id = fix(target)?;
                 match form {
                     Form::Wiki => Some(short(id)),
-                    // A Markdown link is a path and cannot hold a space.
-                    Form::Markdown if id.as_str().contains(char::is_whitespace) => None,
                     Form::Markdown => Some(format!("{}.md", id.as_str())),
                 }
             });
@@ -131,7 +129,9 @@ impl<'a> OldNames<'a> {
 pub(crate) enum Form {
     /// `[[target]]`: replaced by the bare note name.
     Wiki,
-    /// `[text](target.md)`: replaced by a path ending in `.md`.
+    /// `[text](target.md)`: replaced by a path ending in `.md`, written as
+    /// is; [`rewrite_links`] encodes it the way the old link was written
+    /// (`%20` for spaces, or as it is inside `<...>`).
     Markdown,
 }
 
@@ -197,18 +197,28 @@ fn rewrite_line(
     }
     if markdown_links {
         for cap in MD_LINK.captures_iter(line) {
-            let (whole, target) = (cap.get(0).unwrap(), cap.get(1).unwrap());
-            let raw = target.as_str();
+            let whole = cap.get(0).unwrap();
+            let link = md_link(&cap);
+            let raw = if link.angle {
+                link.target.as_str().to_owned()
+            } else {
+                percent_decode(link.target.as_str())
+            };
             if in_code(&whole.range()) || raw.contains("://") {
                 continue;
             }
             let (prefix, rest) = match raw.strip_prefix("./") {
                 Some(rest) => ("./", rest),
-                None => ("", raw),
+                None => ("", raw.as_str()),
             };
             let bare = rest.strip_suffix(".md").unwrap_or(rest);
             if let Some(new) = new_target(bare, Form::Markdown) {
-                edits.push((target.range(), format!("{prefix}{new}")));
+                let new = if link.angle {
+                    new
+                } else {
+                    percent_encode_path(&new)
+                };
+                edits.push((link.target.range(), format!("{prefix}{new}")));
             }
         }
     }
@@ -258,6 +268,22 @@ mod tests {
         assert_eq!(
             rename("[u](https://x.org/Old.md)"),
             "[u](https://x.org/Old.md)"
+        );
+    }
+
+    #[test]
+    fn markdown_links_with_spaces_keep_their_style() {
+        let to_spaced = |text: &str| {
+            rewrite_links(text, |t, form| {
+                (t == "Old Note" || t == "Old").then(|| match form {
+                    Form::Wiki => "New Note".to_owned(),
+                    Form::Markdown => "Dir/New Note.md".to_owned(),
+                })
+            })
+        };
+        assert_eq!(
+            to_spaced("[a](Old%20Note.md#My%20Part) [b](<Old Note.md#My Part>) [c](Old.md)"),
+            "[a](Dir/New%20Note.md#My%20Part) [b](<Dir/New Note.md#My Part>) [c](Dir/New%20Note.md)"
         );
     }
 
