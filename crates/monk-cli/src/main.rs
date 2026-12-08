@@ -10,7 +10,7 @@ use std::{env, fs};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use monk_core::{Config, MONK_DIR, find_vault_root};
-use monk_graph::map::{self, MapOptions};
+use monk_graph::map::{self, MapFilter, MapOptions};
 use monk_graph::{IndexOutcome, Params, Relate, index_vault, queries};
 use monk_vault::{
     Applied, Debounce, FileOp, FixPlan, Patch, Resolver, TRASH_DIR, Target, Vault, VaultWatcher,
@@ -117,6 +117,17 @@ enum Cmd {
         /// Also show tags as nodes.
         #[arg(long)]
         tags: bool,
+        /// Only notes with this tag (or a tag nested under it). Repeat for
+        /// any of several tags.
+        #[arg(long = "tag", value_name = "TAG")]
+        only_tags: Vec<String>,
+        /// Only notes inside this folder. Repeat for any of several folders.
+        #[arg(long = "folder", value_name = "FOLDER")]
+        folders: Vec<String>,
+        /// Only the notes a saved query (`[queries]` in the config) returns
+        /// in its `id` column.
+        #[arg(long, value_name = "NAME")]
+        query: Option<String>,
         #[arg(short, long, value_enum, default_value_t = MapFormat::Html)]
         format: MapFormat,
         /// Where to write it; `-` for stdout. Default: html goes to
@@ -393,12 +404,40 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             depth,
             limit,
             tags,
+            only_tags,
+            folders,
+            query,
             format,
             out,
             open,
         } => {
-            let opts = MapOptions { depth, limit, tags };
             let ro = relate.clone().read_only();
+            let config = Config::load(root)?;
+            let query = match query {
+                None => None,
+                Some(name) => Some(config.queries.get(&name).cloned().with_context(|| {
+                    let names: Vec<&str> = config.queries.keys().map(String::as_str).collect();
+                    format!(
+                        "no saved query {name:?} in [queries]; saved: {}",
+                        if names.is_empty() {
+                            "none".into()
+                        } else {
+                            names.join(", ")
+                        }
+                    )
+                })?),
+            };
+            let filter = MapFilter {
+                tags: only_tags,
+                folders,
+                query,
+            };
+            let opts = MapOptions {
+                depth,
+                limit,
+                tags,
+                scope: map::scope(&ro, &filter)?,
+            };
             let (graph, title, slug) = match &note {
                 Some(name) => {
                     let id = queries::find_note(&ro, name)?.with_context(|| {

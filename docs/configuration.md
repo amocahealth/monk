@@ -39,6 +39,9 @@ capture = "note"             # note: a new note per capture | daily: a line in t
 daily_folder = "Daily"       # daily notes, YYYY-MM-DD.md
 templates = "Templates"      # offered by the / menu; Daily.md is the daily-note template
 capture_hotkey = "CmdOrCtrl+Alt+Space"  # not used yet (phase 4); bind `monk capture` to a system shortcut
+
+[queries]                    # saved read-only Cypher, by name
+reading = "MATCH (n:Note)-[:TAGGED]->(:Tag {name: 'book'}) RETURN n.id AS id"  # `monk map --query reading`
 ```
 
 ## Environment variables

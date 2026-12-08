@@ -293,7 +293,7 @@ HTML and print it.
 case-insensitive. The command prints outgoing links (`(missing)` marks targets
 with no note) and backlinks.
 
-## `monk map [NOTE] [-d DEPTH] [--tags] [-f html|mermaid|json] [-o PATH] [--open]`
+## `monk map [NOTE] [-d DEPTH] [--tags] [--tag T] [--folder F] [--query NAME] [-f html|mermaid|json] [-o PATH] [--open]`
 
 Draws your notes as a **mind map** and as a **graph**. With `NOTE`, the map
 covers everything within `--depth` links of that note (default 2, max 5),
@@ -302,12 +302,27 @@ connected notes of the whole vault. `--limit` (default 300) caps the number of
 notes; when it cuts, the closest notes are kept and the command says so.
 `--tags` adds a node for each tag.
 
+Filters limit which notes appear:
+
+| Filter | Keeps |
+|---|---|
+| `--tag T` | Notes tagged `T` or a tag nested under it (`--tag project` keeps `#project/alpha`) |
+| `--folder F` | Notes anywhere under folder `F` |
+| `--query NAME` | Notes whose ids the saved query `NAME` returns in a column `id` (`[queries]` in the [config](configuration.md)); it runs read-only |
+
+Repeat `--tag` or `--folder` to allow any of several values. Different filters
+combine: a note must pass all of them. A missing note appears when a note in
+the map links to it. A centered map always shows its center note, and walks
+only through notes that pass.
+
 ```bash
 monk map "Second Brain"            # -> .monk/views/second-brain.html
 monk map "Second Brain" --open     # ...and open it in your browser
 monk map --tags -o ~/vault-map.html
 monk map Monk -d 1 -f mermaid      # paste into a note; Obsidian renders it
 monk map Monk -f json | jq '.nodes | length'
+monk map --tag project --folder Work   # project notes filed under Work/
+monk map --query reading -f mermaid    # a saved query as the scope
 ```
 
 **HTML** (default): one self-contained file. It loads nothing from the network,

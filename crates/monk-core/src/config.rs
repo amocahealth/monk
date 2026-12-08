@@ -41,6 +41,9 @@ pub struct Config {
     pub history: HistoryConfig,
     pub git: GitConfig,
     pub publish: PublishConfig,
+    /// Saved read-only Cypher queries by name, e.g. for `monk map --query`.
+    /// A query used as a map scope returns note ids in a column `id`.
+    pub queries: std::collections::BTreeMap<String, String>,
 }
 
 /// Built-in git (docs/adr/0010). Off until `monk git init` turns it on.

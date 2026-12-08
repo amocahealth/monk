@@ -115,7 +115,7 @@ monk doctor
 | `monk publish [-o DIR] [--all]` | Static site (pages, backlinks, graph, search) from `publish: true` notes |
 | `monk export <NOTE> [--pdf]` | One note as a self-contained HTML page, or a PDF |
 | `monk links <NOTE>` | Outgoing links (including to missing notes) and backlinks |
-| `monk map [NOTE]` | Interactive mind map and graph views (offline HTML), or a Mermaid mind map / JSON |
+| `monk map [NOTE]` | Interactive mind map and graph views (offline HTML), or a Mermaid mind map / JSON; filter by `--tag`, `--folder` or a saved `--query` |
 | `monk capture [TEXT]` | Put a thought in the inbox (or today's daily note); reads stdin without TEXT |
 | `monk daily [DATE]` | Path of today's (or DATE's) daily note, created if needed |
 | `monk base <FILE> [--view V] [-f table\|json\|csv]` | A `.base` database view |
