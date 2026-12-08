@@ -39,8 +39,8 @@ pub fn index_vault(
     index(vault, relate, retries, false)
 }
 
-/// [`index_vault`], rebuilding every edge rather than only those that can
-/// have changed (`monk index --full`).
+/// [`index_vault`], rewriting every note and edge rather than only those
+/// that can have changed (`monk index --full`).
 pub fn index_vault_full(
     vault: &Vault,
     relate: &Relate,

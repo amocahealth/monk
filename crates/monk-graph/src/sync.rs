@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use monk_core::Note;
-use monk_vault::{Resolver, Target, link_key};
+use monk_vault::{Resolver, Target, link_key, name_keys};
 use serde_json::{Value, json};
 
 use crate::{GraphError, Relate, params, schema};
@@ -58,7 +58,8 @@ pub fn sync_vault(relate: &Relate, notes: &[Note]) -> Result<SyncReport, GraphEr
     sync(relate, notes, false)
 }
 
-/// [`sync_vault`], but every edge is rebuilt (`monk index --full`).
+/// [`sync_vault`], but every note node and every edge is rewritten, even
+/// for unchanged files (`monk index --full`, e.g. after upgrading Monk).
 pub fn sync_vault_full(relate: &Relate, notes: &[Note]) -> Result<SyncReport, GraphError> {
     sync(relate, notes, true)
 }
@@ -109,7 +110,13 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
     let mut changed_keys: HashSet<String> = HashSet::new();
     for n in notes {
         match existing.get(n.id.as_str()) {
-            Some(k) if k.hash == n.hash => report.unchanged += 1,
+            Some(k) if k.hash == n.hash => {
+                report.unchanged += 1;
+                if full {
+                    // A newer parser may read the same file differently.
+                    upserts.push(note_row(n));
+                }
+            }
             Some(k) => {
                 report.updated += 1;
                 upserts.push(note_row(n));
@@ -154,20 +161,12 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
         .collect();
 
     // Every name of a note that appeared, vanished or moved.
-    let old_names = |id: &str| {
-        let basename = id.rsplit('/').next().unwrap_or(id);
-        let mut keys = vec![link_key(id), link_key(basename)];
-        keys.extend(existing[id].aliases.iter().map(|a| link_key(a)));
-        keys
-    };
     for id in &gone {
-        changed_keys.extend(old_names(id));
+        changed_keys.extend(name_keys(id, &existing[*id].aliases));
     }
     for n in &new_notes {
         dirty.insert(n.id.as_str());
-        changed_keys.insert(link_key(n.id.as_str()));
-        changed_keys.insert(link_key(n.id.basename()));
-        changed_keys.extend(n.aliases.iter().map(|a| link_key(a)));
+        changed_keys.extend(name_keys(n.id.as_str(), &n.aliases));
     }
     for n in notes {
         if full

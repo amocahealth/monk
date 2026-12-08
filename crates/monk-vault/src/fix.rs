@@ -9,7 +9,10 @@ use std::ops::Range;
 use monk_core::{Note, NoteId};
 
 use crate::edit::{EditError, Patch};
-use crate::parse::{INLINE_CODE, MD_LINK, WIKILINK, md_link, percent_decode, percent_encode_path};
+use crate::parse::{
+    INLINE_CODE, MD_LINK, WIKILINK, is_external, md_link, percent_decode, percent_encode_path,
+    unescape_pipe,
+};
 use crate::resolve::{is_attachment, link_key};
 use crate::{Resolver, Target, Vault};
 
@@ -189,10 +192,17 @@ fn rewrite_line(
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     for cap in WIKILINK.captures_iter(line) {
         let (whole, target) = (cap.get(0).unwrap(), cap.get(2).unwrap());
+        // `[[Note\|alias]]` in a table: keep the backslash, change the name.
+        let (name, _) = unescape_pipe(
+            target.as_str(),
+            cap.get(3).map(|m| m.as_str()),
+            cap.get(4).is_some(),
+        );
+        let range = target.start()..target.start() + name.len();
         if !in_code(&whole.range())
-            && let Some(new) = new_target(target.as_str().trim(), Form::Wiki)
+            && let Some(new) = new_target(name.trim(), Form::Wiki)
         {
-            edits.push((target.range(), new));
+            edits.push((range, new));
         }
     }
     if markdown_links {
@@ -204,7 +214,7 @@ fn rewrite_line(
             } else {
                 percent_decode(link.target.as_str())
             };
-            if in_code(&whole.range()) || raw.contains("://") {
+            if in_code(&whole.range()) || is_external(&raw) {
                 continue;
             }
             let (prefix, rest) = match raw.strip_prefix("./") {
@@ -265,6 +275,8 @@ mod tests {
             "a [[New Name]] b ![[New Name#Part|shown]] [[Other]] [x](Dir/New.md#h) [y](./Dir/New.md)\n"
         );
         assert_eq!(rename("[[ Old ]]"), "[[New Name]]");
+        assert_eq!(rename("| [[Old\\|o]] |"), "| [[New Name\\|o]] |");
+        assert_eq!(rename("[m](mailto:Old.md)"), "[m](mailto:Old.md)");
         assert_eq!(
             rename("[u](https://x.org/Old.md)"),
             "[u](https://x.org/Old.md)"

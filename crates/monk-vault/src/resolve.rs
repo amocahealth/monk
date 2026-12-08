@@ -23,35 +23,58 @@ pub struct ResolvedLink<'a> {
 ///
 /// Resolution order for `[[target]]`, case-insensitive:
 /// 1. a note whose full id equals the target (`[[Projects/Monk]]`);
-/// 2. a note whose file name equals the target (`[[Monk]]`), if exactly one;
-/// 3. a note that lists the target in its `aliases`, if exactly one.
+/// 2. a note whose path ends with the target: its file name (`[[Monk]]`) or
+///    its last folders and file name (`[[Projects/Monk]]` for
+///    `Work/Projects/Monk.md`), as Obsidian matches partial paths;
+/// 3. a note that lists the target in its `aliases`.
 ///
 /// An ambiguous name resolves to the shortest id, as Obsidian does for
 /// files closest to the vault root.
 pub struct Resolver<'a> {
     by_id: HashMap<String, &'a NoteId>,
-    by_basename: HashMap<String, Vec<&'a NoteId>>,
+    by_suffix: HashMap<String, Vec<&'a NoteId>>,
     by_alias: HashMap<String, Vec<&'a NoteId>>,
+}
+
+/// Every link key (see [`link_key`]) that can resolve to a note with this
+/// id and these aliases: its id, each trailing part of its path down to the
+/// file name, and its aliases. A link whose key is not among them never
+/// resolves to the note.
+pub fn name_keys<'a>(id: &str, aliases: impl IntoIterator<Item = &'a String>) -> Vec<String> {
+    let id = link_key(id);
+    let mut keys: Vec<String> = id
+        .match_indices('/')
+        .map(|(i, _)| id[i + 1..].to_owned())
+        .collect();
+    keys.push(id);
+    keys.extend(aliases.into_iter().map(|a| link_key(a)));
+    keys
 }
 
 impl<'a> Resolver<'a> {
     pub fn new(notes: &'a [Note]) -> Self {
         let mut r = Resolver {
             by_id: HashMap::new(),
-            by_basename: HashMap::new(),
+            by_suffix: HashMap::new(),
             by_alias: HashMap::new(),
         };
         for n in notes {
-            r.by_id.insert(n.id.as_str().to_lowercase(), &n.id);
-            r.by_basename
-                .entry(n.id.basename().to_lowercase())
-                .or_default()
-                .push(&n.id);
+            let id = n.id.as_str().to_lowercase();
+            for (i, _) in id.match_indices('/') {
+                r.by_suffix
+                    .entry(id[i + 1..].to_owned())
+                    .or_default()
+                    .push(&n.id);
+            }
+            if !id.contains('/') {
+                r.by_suffix.entry(id.clone()).or_default().push(&n.id);
+            }
+            r.by_id.insert(id, &n.id);
             for a in &n.aliases {
                 r.by_alias.entry(a.to_lowercase()).or_default().push(&n.id);
             }
         }
-        for ids in r.by_basename.values_mut().chain(r.by_alias.values_mut()) {
+        for ids in r.by_suffix.values_mut().chain(r.by_alias.values_mut()) {
             ids.sort_by_key(|id| (id.as_str().len(), id.as_str().to_owned()));
         }
         r
@@ -63,7 +86,7 @@ impl<'a> Resolver<'a> {
         if let Some(id) = self.by_id.get(key) {
             return Target::Note((*id).clone());
         }
-        for table in [&self.by_basename, &self.by_alias] {
+        for table in [&self.by_suffix, &self.by_alias] {
             if let Some(id) = table.get(key).and_then(|ids| ids.first()) {
                 return Target::Note((*id).clone());
             }
@@ -119,6 +142,40 @@ mod tests {
                 "[[monk]] [[Projects/Monk]] [[The Monk]] [[Nowhere]] ![[x.png]]",
             ),
         ]
+    }
+
+    #[test]
+    fn partial_paths_resolve_like_obsidian() {
+        let notes = vec![
+            parse_note(Path::new("it/Obsidian Sync/Sicurezza.md"), ""),
+            parse_note(Path::new("pt/Web/Modelos.md"), ""),
+            parse_note(Path::new("pt-br/Web/Modelos.md"), ""),
+        ];
+        let r = Resolver::new(&notes);
+        assert_eq!(
+            r.resolve("Obsidian Sync/Sicurezza"),
+            Target::Note("it/Obsidian Sync/Sicurezza".into())
+        );
+        assert_eq!(
+            r.resolve("sicurezza.md"),
+            Target::Note("it/Obsidian Sync/Sicurezza".into())
+        );
+        // Ambiguous: the shortest path wins.
+        assert_eq!(
+            r.resolve("Web/Modelos"),
+            Target::Note("pt/Web/Modelos".into())
+        );
+        // A suffix must end at a folder boundary.
+        assert!(matches!(r.resolve("ync/Sicurezza"), Target::Missing(_)));
+        assert_eq!(
+            name_keys("it/Obsidian Sync/Sicurezza", &["Safe".to_owned()]),
+            [
+                "obsidian sync/sicurezza",
+                "sicurezza",
+                "it/obsidian sync/sicurezza",
+                "safe"
+            ]
+        );
     }
 
     #[test]

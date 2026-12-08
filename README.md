@@ -102,7 +102,7 @@ monk doctor
 | Command | What it does |
 |---|---|
 | `monk init [PATH]` | Make a folder a Monk vault (creates `.monk/`) |
-| `monk index [--full]` | Scan the vault and update the harness graph incrementally (`--full` rebuilds every edge) |
+| `monk index [--full]` | Scan the vault and update the harness graph incrementally (`--full` rewrites everything, e.g. after an upgrade) |
 | `monk watch` | Index, then re-index automatically as you edit notes |
 | `monk fix-links [--apply]` | Show (then, with `--apply`, write) fixes for links that use a renamed note's old name |
 | `monk mv <NOTE> <TO> [--apply]` | Move or rename a note and fix every link to it |

@@ -37,7 +37,9 @@ impl Rng {
 const NAMES: &[&str] = &[
     "Alpha", "Beta", "Gamma", "Delta", "Echo", "Foxtrot", "Golf", "Hotel",
 ];
-const FOLDERS: &[&str] = &["", "A/", "B/"];
+const FOLDERS: &[&str] = &["", "A/", "B/", "C/A/", "C/D/"];
+/// How links name a folder: a full path or the last folder of a deeper one.
+const LINK_FOLDERS: &[&str] = &["", "A/", "B/", "C/A/", "D/", "C/D/"];
 
 /// A note body linking to a few names, by file name, path, alias or Markdown
 /// link; sometimes with aliases and tags of its own.
@@ -52,7 +54,7 @@ fn body(rng: &mut Rng) -> String {
     }
     for _ in 0..1 + rng.below(4) {
         let name = NAMES[rng.below(NAMES.len())];
-        let folder = FOLDERS[rng.below(FOLDERS.len())];
+        let folder = LINK_FOLDERS[rng.below(LINK_FOLDERS.len())];
         match rng.below(4) {
             0 => s.push_str(&format!("[[{name}]] ")),
             1 => s.push_str(&format!("[[{folder}{name}#Part|x]] ")),

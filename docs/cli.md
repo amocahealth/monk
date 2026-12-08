@@ -19,8 +19,10 @@ Scans the vault and syncs the harness graph. Notes whose files haven't changed
 (same BLAKE3 hash) are skipped. Links and tags are rebuilt only where they can
 have changed: for notes that changed, and for notes linking to a name (path,
 file name or alias) that a new, removed, renamed or re-aliased note has or had.
-`--full` rebuilds every link and tag. The sync is one transaction, and a sync
-with nothing to change writes nothing.
+`--full` rewrites every note and every link and tag, also for files that did
+not change: run it after upgrading Monk, since a newer version may read the
+same file differently. The sync is one transaction, and a sync with nothing
+to change writes nothing.
 
 ```
 indexed 5 notes: 1 added, 1 updated, 2 unchanged, 0 removed, 1 renamed

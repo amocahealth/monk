@@ -24,12 +24,12 @@ my-vault/
 | Syntax | Meaning in the graph |
 |---|---|
 | `[[Note]]` | `LINKS_TO {kind: 'link'}` |
-| `[[Folder/Note]]` | Link by full path |
+| `[[Folder/Note]]` | Link by full or partial path |
 | `[[Note#Heading]]` | Link with `heading` |
-| `[[Note\|shown text]]` | Link with `alias` |
+| `[[Note\|shown text]]` | Link with `alias`; inside a Markdown table write `[[Note\\|shown text]]` (the `\` escapes the table's `\|`) |
 | `![[Note]]` | `LINKS_TO {kind: 'embed'}` |
 | `![[image.png]]` | Attachment: no edge yet |
-| `[text](Folder/Note.md)` | Link (relative `.md` paths only; URLs are skipped). Spaces as `%20` (`[t](My%20Note.md#Some%20Part)`) or inside angle brackets (`[t](<My Note.md#Some Part>)`) |
+| `[text](Folder/Note.md)` | Link (relative `.md` paths only; anything with a scheme, such as `https://` or `mailto:`, is skipped). Spaces as `%20` (`[t](My%20Note.md#Some%20Part)`) or inside angle brackets (`[t](<My Note.md#Some Part>)`) |
 | `#tag`, `#area/health` | `TAGGED`; nested tags are kept as written, lower-cased |
 | `#123` | Not a tag (numbers only) |
 | frontmatter `tags: [a, b]` or `tags: a, b` | `TAGGED` |
@@ -51,7 +51,9 @@ Links and tags inside fenced code blocks (```` ``` ```` / `~~~`) and inline
 Case-insensitive, in this order:
 
 1. a note whose full id matches (`[[Projects/Monk]]`);
-2. a note whose file name matches (`[[Monk]]`);
+2. a note whose path ends with the name at a folder boundary: its file name
+   (`[[Monk]]`), or its last folders and file name (`[[Projects/Monk]]` reaches
+   `Work/Projects/Monk.md`), as Obsidian matches partial paths;
 3. a note that lists the name in `aliases`.
 
 If several notes share a name, the one with the shortest path wins, which is

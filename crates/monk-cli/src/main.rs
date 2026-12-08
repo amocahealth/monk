@@ -47,8 +47,8 @@ enum Cmd {
     },
     /// Scan the vault and bring the harness graph up to date.
     Index {
-        /// Rebuild every link and tag edge, not only those that can have
-        /// changed since the last index.
+        /// Rewrite every note and every link and tag, not only what changed
+        /// since the last index (after upgrading Monk, for example).
         #[arg(long)]
         full: bool,
     },

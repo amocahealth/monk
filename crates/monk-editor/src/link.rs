@@ -29,7 +29,11 @@ impl FromStr for LinkRef {
 
     fn from_str(inner: &str) -> Result<LinkRef, !> {
         let (reference, alias) = match inner.split_once('|') {
-            Some((r, a)) => (r, Some(a.trim()).filter(|a| !a.is_empty())),
+            // `[[Note\|alias]]`: the `\` escapes the `|` inside a table.
+            Some((r, a)) => (
+                r.strip_suffix('\\').unwrap_or(r),
+                Some(a.trim()).filter(|a| !a.is_empty()),
+            ),
             None => (inner, None),
         };
         let (target, heading) = match reference.split_once('#') {
@@ -69,5 +73,11 @@ mod tests {
         assert_eq!(split_link("[[A#B]]").label(), "A › B");
         assert_eq!(split_link("#Local").label(), "Local");
         assert_eq!(split_link("A| ").alias, None);
+        let l = split_link("[[Table view\\|Table]]");
+        assert_eq!(
+            (l.target.as_str(), l.alias.as_deref()),
+            ("Table view", Some("Table"))
+        );
+        assert_eq!(split_link("Note#H\\|x").heading.as_deref(), Some("H"));
     }
 }

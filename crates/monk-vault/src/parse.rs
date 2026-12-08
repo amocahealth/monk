@@ -25,6 +25,38 @@ pub(crate) static MD_LINK: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// Inside a Markdown table a wikilink's `|` is written `\|`
+/// (`[[Note\|alias]]`); the backslash belongs to neither the target nor
+/// the heading.
+pub(crate) fn unescape_pipe<'t>(
+    target: &'t str,
+    heading: Option<&'t str>,
+    has_alias: bool,
+) -> (&'t str, Option<&'t str>) {
+    if !has_alias {
+        return (target, heading);
+    }
+    match heading {
+        Some(h) => (target, Some(h.strip_suffix('\\').unwrap_or(h))),
+        None => (target.strip_suffix('\\').unwrap_or(target), None),
+    }
+}
+
+/// A link to something outside the vault: `https://…`, `mailto:…`,
+/// `obsidian://…`. A scheme is letters (then letters, digits, `+-.`) and a
+/// `:` before any `/`.
+pub(crate) fn is_external(target: &str) -> bool {
+    let Some((scheme, _)) = target.split_once(':') else {
+        return false;
+    };
+    scheme.len() > 1
+        && !scheme.contains('/')
+        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
 /// The parts of one [`MD_LINK`] match.
 pub(crate) struct MdLink<'t> {
     /// The path as written, without `#heading` or angle brackets.
@@ -252,17 +284,17 @@ fn extract_links(prose: &str, frontmatter: &Value) -> Vec<Link> {
             } else {
                 LinkKind::Link
             };
-            push(
+            let (target, heading) = unescape_pipe(
                 &cap[2],
                 cap.get(3).map(|m| m.as_str()),
-                cap.get(4).map(|m| m.as_str()),
-                kind,
+                cap.get(4).is_some(),
             );
+            push(target, heading, cap.get(4).map(|m| m.as_str()), kind);
         }
     }
     for cap in MD_LINK.captures_iter(prose) {
         let l = md_link(&cap);
-        if l.target.as_str().contains("://") {
+        if is_external(l.target.as_str()) {
             continue;
         }
         let (target, heading) = if l.angle {
@@ -343,6 +375,27 @@ mod tests {
                 ("sub/Plain", None),
             ]
         );
+    }
+
+    #[test]
+    fn escaped_pipes_and_external_links() {
+        let n = parse(
+            "| [[Table view\\|Table]] | [[Note#Part\\|p]] |\n\
+             [mail](mailto:support@obsidian.md) [o](obsidian://open?file=A.md) [w](https://x.org/a.md)",
+        );
+        let got: Vec<_> = n
+            .links
+            .iter()
+            .map(|l| (l.target.as_str(), l.heading.as_deref(), l.alias.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Table view", None, Some("Table")),
+                ("Note", Some("Part"), Some("p")),
+            ]
+        );
+        assert!(!is_external("Notes/a.md") && !is_external("C:x.md"));
     }
 
     #[test]
