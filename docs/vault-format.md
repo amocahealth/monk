@@ -58,6 +58,17 @@ If several notes share a name, the one with the shortest path wins, which is
 the one closest to the vault root, as in Obsidian. A link that matches nothing
 points to a `Missing` node. `monk stats` counts these as `missing_links`.
 
+## Publishing and sync
+
+- `publish: true` in a note's properties puts it on the site `monk publish`
+  builds; `publish: false` keeps it off even with `--all`. Obsidian Publish
+  reads the same key.
+- `%%comments%%` never reach a published page or an export.
+- Conflict copies are recognized by name: `Note.sync-conflict-YYYYMMDD-HHMMSS-ID.md`
+  (Syncthing) and `Note (… conflicted copy …).md` (Dropbox, Nextcloud,
+  Obsidian, `monk git pull`). They are ordinary notes until `monk conflicts
+  resolve` settles them.
+
 ## What Monk never does to your files
 
 - It never rewrites a file during indexing or watching.
@@ -66,6 +77,8 @@ points to a `Missing` node. `monk stats` counts these as `missing_links`.
   name, shows each line first, and writes only with `--apply`.
 - The agent (phase 3) changes files only through a diff you approve, and it
   keeps your formatting.
+- It never commits to git unless you ran `monk git init` for the vault, and
+  a pull changes notes only with `--apply`, through the same reviewed writes.
 
 ## Not yet supported
 

@@ -166,13 +166,13 @@ Status: **done**, or the phase it is planned for.
 
 | Feature | O | A | Monk | Status |
 |---|---|---|---|---|
-| Sync between devices | Sync (paid) | ✓ (P2P / network) | Git, file-sync tools (Syncthing, iCloud), then peer-to-peer | 5 |
-| Conflict handling | ✓ | CRDT | Detect sync-tool conflict copies; `monk conflicts` resolves by patch; CRDT for live P2P | 5 |
-| Git history and backup | plugin | none | Built-in git: auto-commit, history view, push to your remote | 5 |
+| Sync between devices | Sync (paid) | ✓ (P2P / network) | Git (`monk git sync`, reviewed pulls) and file-sync tools (Syncthing, iCloud); peer-to-peer later (its own ADR) | done / 5 |
+| Conflict handling | ✓ | CRDT | Conflict copies (Syncthing, Dropbox, Nextcloud, Obsidian, Monk's pulls); `monk conflicts` resolves by patch; CRDT for live P2P | done / 5 |
+| Git history and backup | plugin | none | Built-in git: auto-commit in `monk watch`, `monk git log`/`restore`, push to your remote | done |
 | Shared spaces, roles, invites | none | ✓ | Shared vaults over P2P, viewer/editor roles | 5 |
 | Chat in a space | none | ✓ | Later, if shared vaults land | later |
-| Publish to the web | Publish (paid) | ✓ | `monk publish`: static site (graph, backlinks, search) from `publish: true` notes; you host it | 5 |
-| Export | PDF, Markdown | Markdown, JSON, PDF | Markdown bundle, static HTML, JSON, print to PDF | 1.5 / 5 |
+| Publish to the web | Publish (paid) | ✓ | `monk publish`: static site (graph, backlinks, search) from `publish: true` notes; you host it | done |
+| Export | PDF, Markdown | Markdown, JSON, PDF | `monk export` (self-contained HTML, PDF via a local Chromium); Markdown bundle, JSON | done / 1.5 |
 | Import | Notion, Evernote, Roam, … | Notion, Markdown, … | Notion, AnyType (Markdown + types), Logseq, Roam, Evernote | 1.5 / 6 |
 
 ### Extensibility and platforms
@@ -205,12 +205,12 @@ Status: **done**, or the phase it is planned for.
 | Calendar, Periodic Notes | Daily/weekly/monthly notes, calendar base view |
 | Kanban | Board base view |
 | Excalidraw | Canvas with drawing cards |
-| Obsidian Git | Built-in git (phase 5) |
+| Obsidian Git | Built-in git (`monk git`, done) |
 | Omnisearch, Smart Connections | Full-text + semantic search, agent |
 
 ## Decisions to make first
 
-Each gets an ADR before its code. 0006–0009 are decided (see
+Each gets an ADR before its code. 0006–0010 are decided (see
 [adr/](adr/README.md)); 0007 evaluates `.base` views in Rust rather than
 compiling them to Cypher.
 
@@ -220,7 +220,7 @@ compiling them to Cypher.
 | 0007 | Database view format | Obsidian `.base` (YAML), same semantics; Monk-only view types (`board`, `calendar`) as extra view kinds Obsidian skips. Check the current `.base` spec when implementing | 1.5 |
 | 0008 | History store | BLAKE3 content-addressed snapshots in `.monk/history/`, git-ignored, retention by age and size; git stays optional | 1.5 |
 | 0009 | App shell and editor | **Decided:** Dioxus over the system webview, a Rust block editor, no TypeScript ([ADR 0009](adr/0009-dioxus-desktop-app.md)) | done |
-| 0010 | Sync and collaboration | Git + file-sync tools first; then P2P with a CRDT (candidates: Loro, Automerge; transport: iroh) | Start of 5 |
+| 0010 | Sync and collaboration | **Decided:** git and file-sync tools first, pulls written as reviewed edits; P2P with a CRDT gets its own ADR ([ADR 0010](adr/0010-sync-with-git-and-file-sync-tools.md)) | done |
 | 0011 | Plugin runtime | WASM components on wasmtime, capability-based | Start of 6 |
 
 ## Order of work

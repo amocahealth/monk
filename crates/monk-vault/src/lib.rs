@@ -5,6 +5,7 @@
 //! for a [`Patch`] or [`FileOp`] the user has reviewed (docs/adr/0005).
 
 pub mod base;
+pub mod conflicts;
 mod edit;
 pub mod expr;
 mod files;
@@ -21,6 +22,7 @@ use std::path::{Path, PathBuf};
 use monk_core::{MONK_DIR, Note};
 use walkdir::{DirEntry, WalkDir};
 
+pub use conflicts::{ConflictCopy, Keep, Resolution};
 pub use edit::{
     Applied, EDITABLE, EditError, FileOp, LineChange, Patch, Saved, TRASH_DIR, file_stem_for,
 };

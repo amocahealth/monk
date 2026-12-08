@@ -2,6 +2,7 @@
 aliases: [Monk Note]
 tags: [project, rust]
 status: active
+publish: true
 related:
   - "[[Knowledge Graph]]"
 ---

@@ -8,8 +8,10 @@ along the way, record it in `docs/adr/`.
 detection landed (2026-12-07). Phase 1.5, the knowledge model that brings
 Obsidian and AnyType features to the CLI, is under way: ADRs 0006–0008 are
 decided and "Writing to the vault" (`mv`, `rm`/trash, history) landed
-(2026-12-08). Next: typed properties and types. The feature-by-feature map is
-[docs/parity.md](docs/parity.md).
+(2026-12-08). Phase 5's first half landed out of order (2026-12-08): ADR 0010,
+built-in git with reviewed pulls, conflict copies, `monk publish` and
+`monk export`. Next: typed properties and types. The feature-by-feature map
+is [docs/parity.md](docs/parity.md).
 
 ---
 
@@ -190,17 +192,23 @@ Capture and agent:
 neither Obsidian nor AnyType open, and the vault still opens cleanly in
 Obsidian afterwards.
 
-## Phase 5: Sync, collaboration, publishing
+## Phase 5: Sync, collaboration, publishing *(in progress)*
 
-Goal: several devices and people, still with no server we run. **Decision
-first:** ADR 0010.
+Goal: several devices and people, still with no server we run. **Decided:**
+[ADR 0010](docs/adr/0010-sync-with-git-and-file-sync-tools.md): git and
+file-sync tools first; pulls are written as reviewed edits; P2P waits for its
+own ADR.
 
-- [ ] Built-in git: auto-commit on a schedule, history view, push/pull to a remote you own
-- [ ] File-sync friendliness (Syncthing, iCloud, Dropbox): detect conflict copies; `monk conflicts` resolves them by patch
-- [ ] Peer-to-peer device sync with end-to-end encryption (CRDT for concurrent edits)
-- [ ] Shared vaults: invites, viewer/editor roles
-- [ ] `monk publish`: static site (pages, backlinks, graph, client-side search) from `publish: true` notes, no CDN; you host it
-- [ ] Export to static HTML and print to PDF
+- [x] Built-in git (`monk-git`, opt-in with `monk git init`): `commit`, auto-commit in `monk watch` (`[git] auto_commit_minutes`, `auto_push`), history view (`monk git log [NOTE]`, `monk git restore`), `pull`/`push`/`sync`; pulls planned with `git merge-tree` and written through `FileOp::Put`/`Trash`, never by git
+- [x] File-sync friendliness (Syncthing, Dropbox, Nextcloud, Obsidian): detect conflict copies; `monk conflicts resolve --keep original|copy|both` resolves them by patch; a git pull's text conflicts become conflict copies too
+- [ ] Peer-to-peer device sync with end-to-end encryption (CRDT for concurrent edits). **Decision first:** its own ADR (Loro or Automerge over iroh)
+- [ ] Shared vaults: invites, viewer/editor roles (after P2P; until then, a shared git remote whose host enforces access)
+- [x] `monk publish`: static site (pages, backlinks, graph, client-side search) from `publish: true` notes, no CDN, CSP-locked; unpublished links show as text, `%%comments%%` dropped; you host it
+- [x] Export to static HTML and print to PDF (`monk export <note> [--pdf]`, a self-contained page; PDF via a local headless Chromium)
+- [ ] Git in the app: status, a sync button with the pull preview, auto-commit while the app runs, print a note
+- [ ] `monk publish`: `![[Note]]` transclusion, tag pages, rendered math and Mermaid (with phase 4's bundled renderers), `[publish]` include/exclude folders
+- [ ] Pull previews and `--keep both` previews: show a real line diff (same fix as the phase 1.5 history item)
+- [ ] Git LFS and large attachments: skip or warn when a pull brings files over a size limit
 
 ## Phase 6: Ecosystem and platforms
 

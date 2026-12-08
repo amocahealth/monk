@@ -22,6 +22,17 @@ confirm_writes = true        # false skips approval for `remember` only
 keep_days = 30               # keep every version this long, then one per note per day
 max_mb = 500                 # size cap; the oldest go first, a note's newest stays
 
+[git]                        # built-in git (ADR 0010); `monk git init` turns it on
+enabled = false              # let Monk commit to the vault's repository
+bin = "git"                  # name on PATH, or an absolute path
+auto_commit_minutes = 10     # `monk watch` commits this often; 0 turns it off
+auto_push = false            # push after each automatic commit (pulls are never automatic)
+
+[publish]                    # `monk publish`
+title = ""                   # site title; empty uses the vault folder's name
+home = ""                    # note shown on the home page (must be published)
+out = ".monk/site"           # under .monk/ or outside the vault; replaced on each run
+
 [app]                        # the desktop app, `monk capture` and `monk daily`
 inbox = "Inbox"              # where captures go as new notes
 capture = "note"             # note: a new note per capture | daily: a line in today's daily note

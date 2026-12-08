@@ -1,5 +1,6 @@
 ---
 tags: [concept, graph]
+publish: true
 ---
 # Knowledge Graph
 

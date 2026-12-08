@@ -34,6 +34,8 @@ is missing, say that the graph tests were skipped; don't report them as passing.
 | `monk-vault` | Scan, parse (frontmatter, tags, links), resolve links, watch for changes, `.base` views, history. Writes only through `edit` (reviewed, hash-checked patches and file moves) |
 | `monk-graph` | `Relate` client, `schema.rs`, `sync_vault`, `index_vault` (scan + sync + lock retry), `queries`, `map` (subgraphs for views) |
 | `monk-view` | Render map subgraphs: `map.html` template (offline, CSP-locked), Mermaid mindmap, JSON |
+| `monk-git` | Built-in git through the `git` program: commits, log, pulls planned with `merge-tree` and written as `FileOp`s, push ([ADR 0010](docs/adr/0010-sync-with-git-and-file-sync-tools.md)) |
+| `monk-publish` | Static site from `publish: true` notes, single-note HTML/PDF export |
 | `monk-cli` | The `monk` binary. Argument parsing and printing only |
 | `monk-app` | The desktop app's core, no GUI: vault state, saves, `.base` views, capture, watching, graph sync |
 | `monk-editor` | The editor model, no GUI: blocks, moves, live-preview rendering, slash menu, fuzzy matching |
@@ -43,11 +45,13 @@ is missing, say that the graph tests were skipped; don't report them as passing.
 
 - **The vault is the source of truth.** Nothing writes, moves or deletes
   vault files except `monk-vault/src/edit.rs`: `Vault::apply_patch` for a
-  `Patch`, `Vault::apply_op` for a `FileOp` (move, trash, restore), both for a
+  `Patch`, `Vault::apply_op` for a `FileOp` (move, trash, restore, put), both for a
   change the user has seen: dry run by default, hash-checked, atomic, with
   the replaced version saved to `.monk/history/` first ([ADR 0005](docs/adr/0005-vault-edits-are-reviewed-patches.md),
   [ADR 0008](docs/adr/0008-history-snapshots.md)). `fix-links`, `mv`, `rm`,
-  `trash restore` and `restore` use them; the agent will too. Deletes go to
+  `trash restore`, `restore`, `conflicts resolve` and `git pull` use them;
+  the agent will too. Git never writes the working tree (ADR 0010), and Monk
+  commits only in a vault where `[git] enabled` is set. Deletes go to
   `.trash/`, never `remove_file`. The vault projection
   (`Note`, `Tag`, `Missing`, `LINKS_TO`, `TAGGED`) must stay rebuildable with
   `monk index`.
@@ -66,8 +70,10 @@ is missing, say that the graph tests were skipped; don't report them as passing.
   same change. Hard-to-reverse decisions get an ADR in `docs/adr/`.
 - Tick items in `PLAN.md` when they land.
 - Test on a **copy** of `examples/vault`, never in place.
-- `map.html` must stay self-contained: no CDN, no remote fonts, no `fetch`. The
-  CSP blocks them anyway, and a test asserts there is no `https://` in the page.
+- `map.html` and `monk publish`'s pages must stay self-contained: no CDN, no
+  remote fonts, no `fetch`. The CSP blocks them anyway, and tests assert there
+  is no `https://` in the pages. A published page never shows a note that is
+  not published (only the link text) or a `%%comment%%`.
   Insert note text with `textContent`, never `innerHTML`. The same goes for the
   desktop app: its stylesheet is compiled in and ASCII-only, and its only
   JavaScript is `monk-desktop/src/bridge.rs`.

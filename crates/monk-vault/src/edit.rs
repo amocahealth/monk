@@ -98,6 +98,16 @@ pub enum FileOp {
         to: String,
         base_hash: String,
     },
+    /// Write `content` at `path`: create the file when `base_hash` is
+    /// `None` (never replacing one), else replace it if it still has
+    /// `base_hash`. Any file type, and the settings that sync with a vault
+    /// ([`Vault::may_sync`]); brings in changes made elsewhere (a git pull,
+    /// a conflict copy, docs/adr/0010).
+    Put {
+        path: String,
+        base_hash: Option<String>,
+        content: Vec<u8>,
+    },
 }
 
 /// Obsidian's trash folder, at the vault root.
@@ -132,6 +142,11 @@ impl Vault {
     /// replaces a file.
     pub fn apply_op(&self, op: &FileOp) -> Result<Applied, EditError> {
         let (from, to, base_hash) = match op {
+            FileOp::Put {
+                path,
+                base_hash,
+                content,
+            } => return self.put(path, base_hash.as_deref(), content),
             FileOp::Move {
                 from,
                 to,
@@ -146,7 +161,7 @@ impl Vault {
                 trashed,
                 base_hash,
             } => (
-                self.vault_path(path, None)?,
+                self.synced_path(path)?,
                 self.trash_path(trashed)?,
                 base_hash,
             ),
@@ -154,11 +169,7 @@ impl Vault {
                 trashed,
                 to,
                 base_hash,
-            } => (
-                self.trash_path(trashed)?,
-                self.vault_path(to, None)?,
-                base_hash,
-            ),
+            } => (self.trash_path(trashed)?, self.synced_path(to)?, base_hash),
         };
         let current = match fs::read(&from) {
             Ok(bytes) => bytes,
@@ -198,6 +209,88 @@ impl Vault {
             }
         }
         Ok(Applied::Written)
+    }
+
+    /// [`FileOp::Put`]: create or hash-checked replace, atomic, the old
+    /// version of a text file saved to the history first.
+    fn put(
+        &self,
+        rel: &str,
+        base_hash: Option<&str>,
+        content: &[u8],
+    ) -> Result<Applied, EditError> {
+        let path = self.synced_path(rel)?;
+        let old = match fs::read(&path) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(io_err(&path, e)),
+        };
+        match (old, base_hash) {
+            (None, None) => match create_new(&path, content) {
+                Ok(()) => Ok(Applied::Written),
+                Err(EditError::Io { source, .. })
+                    if source.kind() == std::io::ErrorKind::AlreadyExists =>
+                {
+                    Ok(Applied::Skipped(format!(
+                        "{rel} exists now; nothing was written"
+                    )))
+                }
+                Err(e) => Err(e),
+            },
+            (Some(_), None) => Ok(Applied::Skipped(format!(
+                "{rel} exists now; nothing was written"
+            ))),
+            (None, Some(_)) => Ok(Applied::Skipped("the file no longer exists".into())),
+            (Some(old), Some(hash)) if hash_bytes(&old) == hash => {
+                if is_editable(rel) {
+                    self.history().snapshot(rel, &old, "sync")?;
+                }
+                atomic_replace(&path, content)?;
+                Ok(Applied::Written)
+            }
+            (Some(_), Some(_)) => Ok(Applied::Skipped(
+                "the file changed since the change was planned; run the command again".into(),
+            )),
+        }
+    }
+
+    /// Whether Monk may write `rel` for a sync: any path in the vault
+    /// ([`Vault::vault_path`]), plus the settings that travel with it,
+    /// `.obsidian/` and Monk's shared config (`.monk/config.toml`,
+    /// `.monk/.gitignore`, `.monk/types/`, `.monk/snippets/`). Never `.git/`,
+    /// `.trash/` or Monk's local state (graph, history, views).
+    pub fn may_sync(&self, rel: &str) -> bool {
+        self.synced_path(rel).is_ok()
+    }
+
+    /// Absolute path for [`Vault::may_sync`].
+    pub(crate) fn synced_path(&self, rel: &str) -> Result<PathBuf, EditError> {
+        if let Ok(path) = self.vault_path(rel, None) {
+            return Ok(path);
+        }
+        let refuse = || EditError::OutsideVault(rel.to_owned());
+        let rel_path = Path::new(rel);
+        if !rel_path
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        {
+            return Err(refuse());
+        }
+        let parts: Vec<&str> = rel.split('/').collect();
+        let shared = match parts[..] {
+            [".obsidian", _, ..] => true,
+            [monk, "config.toml" | ".gitignore"] => monk == monk_core::MONK_DIR,
+            [monk, "types" | "snippets", _, ..] => monk == monk_core::MONK_DIR,
+            _ => false,
+        };
+        if !shared {
+            return Err(refuse());
+        }
+        let path = self.root().join(rel_path);
+        if !self.stays_inside(&path)? {
+            return Err(refuse());
+        }
+        Ok(path)
     }
 
     /// Absolute path of a file inside `.trash/`, refusing anything that
@@ -650,6 +743,54 @@ mod tests {
                 matches!(vault.apply_patch(&patch), Err(EditError::OutsideVault(_))),
                 "{bad}"
             );
+        }
+    }
+
+    #[test]
+    fn puts_are_create_or_hash_checked_replace() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::open(dir.path()).unwrap();
+        let put = |path: &str, base: Option<&str>, content: &[u8]| FileOp::Put {
+            path: path.into(),
+            base_hash: base.map(str::to_owned),
+            content: content.to_vec(),
+        };
+        assert_eq!(
+            vault.apply_op(&put("img/a.png", None, b"\x89PNG")).unwrap(),
+            Applied::Written
+        );
+        assert!(matches!(
+            vault.apply_op(&put("img/a.png", None, b"other")).unwrap(),
+            Applied::Skipped(_)
+        ));
+        fs::write(dir.path().join("N.md"), "one").unwrap();
+        assert!(matches!(
+            vault
+                .apply_op(&put("N.md", Some(&hash_bytes(b"stale")), b"two"))
+                .unwrap(),
+            Applied::Skipped(_)
+        ));
+        assert_eq!(
+            vault
+                .apply_op(&put("N.md", Some(&hash_bytes(b"one")), b"two"))
+                .unwrap(),
+            Applied::Written
+        );
+        assert_eq!(fs::read_to_string(dir.path().join("N.md")).unwrap(), "two");
+        assert_eq!(vault.history().of("N.md").unwrap()[0].reason, "sync");
+        // Synced settings yes; Monk's local state and git's never.
+        assert!(vault.may_sync(".obsidian/app.json"));
+        assert!(vault.may_sync(".monk/config.toml"));
+        assert!(vault.may_sync(".monk/types/Book.toml"));
+        for bad in [
+            ".monk/history/log.jsonl",
+            ".monk/graph/x",
+            ".git/config",
+            ".trash/a.md",
+            "../x",
+        ] {
+            assert!(!vault.may_sync(bad), "{bad}");
+            assert!(vault.apply_op(&put(bad, None, b"x")).is_err(), "{bad}");
         }
     }
 

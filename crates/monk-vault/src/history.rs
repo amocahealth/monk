@@ -36,7 +36,8 @@ pub struct Snapshot {
     pub hash: String,
     /// Milliseconds since the Unix epoch.
     pub at: i64,
-    /// What took it: `watch`, `patch`, `move`, `trash`, `restore`, `save` (the desktop app).
+    /// What took it: `watch`, `patch`, `move`, `trash`, `restore`, `save` (the desktop app),
+    /// `sync` (a change pulled in from git).
     pub reason: String,
     /// Content length in bytes.
     pub size: u64,

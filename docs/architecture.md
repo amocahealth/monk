@@ -22,11 +22,17 @@ flowchart TB
         VIEW["monk-view<br/>mind map / graph rendering"]
         LTM["monk-memory<br/>Neo4j promotion + recall (phase 2)"]
     end
+    subgraph Sharing
+        GIT["monk-git<br/>commits, reviewed pulls"]
+        PUB["monk-publish<br/>static site, export"]
+    end
     subgraph Foundation
         VAULT["monk-vault<br/>scan, parse, resolve links"]
         CORE["monk-core<br/>Note, NoteId, Link, Config"]
     end
-    CLI --> GRAPH & VAULT & VIEW
+    CLI --> GRAPH & VAULT & VIEW & GIT & PUB
+    GIT --> VAULT
+    PUB --> VAULT & VIEW & EDITOR
     VIEW --> GRAPH
     APP --> APPCORE & EDITOR
     APPCORE --> GRAPH & VAULT
@@ -43,6 +49,8 @@ flowchart TB
 | `monk-vault` | done | Read Markdown into `Note`s and resolve links | Write to the vault |
 | `monk-graph` | done | Drive `relate`, own the harness schema, sync, queries | Interpolate values into Cypher |
 | `monk-view` | done | Render a map subgraph as offline HTML (mind map and graph views), Mermaid or JSON | Load anything from the network; query the graph itself |
+| `monk-git` | done | Built-in git: commits, history, pulls planned with `merge-tree` and written as `FileOp`s, push | Let git write the working tree; commit to a vault where git is not enabled |
+| `monk-publish` | done | Static site from `publish: true` notes; single-note HTML/PDF export | Load anything remote; show a note that is not published |
 | `monk-cli` | done | The `monk` binary | Hold logic that belongs in a library crate |
 | `monk-memory` | phase 2 | Promote to and recall from Neo4j | Delete anything in Neo4j by itself |
 | `monk-agent` | phase 3 | Claude Messages API loop, tool registry, approvals | Write without an approved proposal |
@@ -82,6 +90,12 @@ See [ADR 0005](adr/0005-vault-edits-are-reviewed-patches.md).
 Changes to which files exist are `FileOp`s (move, trash, restore), planned by
 `Vault::plan_move`/`plan_trash`/`plan_restore` and carried out by
 `Vault::apply_op`, with the same hash check; a move never replaces a file.
+`FileOp::Put` creates a file or replaces one that still has a given hash;
+`monk-git` uses it (and `FileOp::Trash`) to write a pull, and `monk
+conflicts` to keep a conflict copy's content. Puts and trash may also reach
+the settings that sync with a vault (`.obsidian/`, `.monk/config.toml`,
+`.monk/types/`), never `.git/` or Monk's local state
+([ADR 0010](adr/0010-sync-with-git-and-file-sync-tools.md)).
 `plan_move` resolves every link before and after the move and rewrites only
 those whose target would change. Before any of these writes, the version
 being replaced goes to `monk_vault::history` (`.monk/history/`, [ADR

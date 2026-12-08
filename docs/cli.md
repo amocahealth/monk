@@ -64,6 +64,8 @@ Projects/Monk.md, Archive/Monk.md: 0 added, 0 updated, 0 removed, 1 renamed (6 n
 - **Renames and moves are tracked.** See [Renames](#renames) below. The
   old-name hint is printed again only when the number of notes it applies to
   changes.
+- **Auto-commit:** with built-in git on (`monk git init`), it commits every
+  `[git] auto_commit_minutes` and, with `auto_push`, pushes.
 - **Large vaults on Linux:** each folder uses one inotify watch. If `watch`
   fails to start with a watch-limit error, raise the limit:
   `sudo sysctl fs.inotify.max_user_watches=524288`.
@@ -189,6 +191,101 @@ current version, so a restore can itself be undone. `NOTE` may also be the
 path of a note that no longer exists; restoring it creates the file again.
 Retention is set by `[history]` in the config; `monk index` and `monk watch`
 prune old versions.
+
+## `monk git …`: built-in git
+
+Opt-in per vault ([ADR 0010](adr/0010-sync-with-git-and-file-sync-tools.md)).
+Monk drives the `git` program; your remote, SSH keys and credential helpers
+work as they do for `git`. Monk never asks for a password (it sets
+`GIT_TERMINAL_PROMPT=0`).
+
+| Command | What it does |
+|---|---|
+| `monk git init` | Make the vault a repository (or adopt the one it is), exclude `.trash/` and Monk's local state in `.git/info/exclude`, and set `[git] enabled = true` |
+| `monk git status` | Branch, upstream, ahead/behind, uncommitted changes |
+| `monk git commit [-m MSG]` | Commit every change (the default message lists the files) |
+| `monk git log [NOTE] [-n N]` | Commits, newest first; with `NOTE`, those that changed it (following renames) |
+| `monk git restore <NOTE> <REV> [--apply]` | Put a note back as it was in a commit, as a reviewed patch |
+| `monk git pull [--apply]` | Fetch and show what the upstream changes; `--apply` writes it and records the merge |
+| `monk git push` | Push to the upstream |
+| `monk git sync [--apply]` | Commit, fetch, show incoming changes; `--apply` pulls them and pushes |
+
+**Pulls are reviewed writes.** Git never touches the working tree. Monk
+computes the merge with `git merge-tree`, lists each incoming file, and with
+`--apply` writes them through `monk_vault::edit`: hash-checked, atomic, the
+replaced version saved to `.monk/history/` (reason `sync`), deletions moved to
+`.trash/`. Then it records a fast-forward or a merge commit.
+
+```
+$ monk git sync
+committed 653f2b2bb1b6  monk: Welcome.md
+origin/main brings 2 change(s) (merge)
+  M Concepts/Second Brain.md  (+2 -0)
+  C Welcome.md: both changed it; theirs goes to Welcome (conflicted copy origin-main 2026-12-08 0816).md
+run again with --apply to write these changes (each replaced file is saved to the history first)
+```
+
+- **Conflicts never put markers in a note.** If both sides changed a file,
+  yours stays and theirs is written next to it as a conflict copy, which
+  `monk conflicts` settles. If one side deleted a file the other changed,
+  the changed version is kept.
+- A pull needs a clean tree, so commit first (`sync` does). If a file changes
+  between the preview and `--apply`, it is skipped and the merge is not
+  recorded; run `monk git sync --apply` again.
+- An upstream that changes `.git/`, `.trash/` or Monk's local state is
+  refused; Monk names the paths and you pull with `git` yourself.
+- The branch needs an upstream: push it once with `git push -u origin main`.
+- `monk watch` commits every `[git] auto_commit_minutes` (default 10) while
+  it runs, and pushes too with `auto_push = true`. It never pulls.
+
+## `monk conflicts` / `monk conflicts resolve <COPY> --keep original|copy|both [--apply]`
+
+Sync tools keep both versions of a file two devices changed. `monk conflicts`
+lists the copies it recognizes, with the file each one copies:
+
+| Tool | Copy name |
+|---|---|
+| Syncthing | `Plan.sync-conflict-20261208-153000-ABCDEFG.md` |
+| Dropbox, Nextcloud, ownCloud, Obsidian, `monk git pull` | `Plan (… conflicted copy …).md` |
+
+`resolve` settles one, dry run first:
+
+- `--keep original`: the copy goes to `.trash/`.
+- `--keep copy`: the original gets the copy's content (a patch), then the copy
+  goes to `.trash/`. If the original is gone, the copy is renamed to it.
+- `--keep both` (notes only): the copy's lines that the original lacks are
+  added after the lines they replace (a line union, like git's
+  `merge=union`), then the copy goes to `.trash/`. Tidy the result by hand.
+
+## `monk publish [-o DIR] [--all] [--open]`
+
+Builds a static site from the notes whose properties say `publish: true`
+(`--all` takes every note except `publish: false`). Host the folder anywhere:
+it loads nothing from elsewhere.
+
+- One page per note, with its tags and the published notes that link to it;
+  a home page (`[publish] home`, then a list of every page), a graph page
+  (the `monk map` views, each node opening its page) and client-side search.
+- **Nothing private leaks.** A link to a note that is not published shows
+  only its text: no link, path or content. `%%comments%%` are dropped (an
+  unclosed `%%` hides the rest of the note). HTML in a note is shown as text.
+  Frontmatter is not shown.
+- Embedded and linked attachments (images, PDFs, other files) are copied to
+  `assets/`; `.base` and `.canvas` files are not published.
+- Every page carries a Content-Security-Policy that allows only the site's
+  own files; remote images in notes become links.
+- The output (default `[publish] out`, `.monk/site/`) must be under `.monk/`
+  or outside the vault, and is replaced on each run. Monk refuses a non-empty
+  folder it did not make (it leaves a `.monk-site` marker in its own).
+
+## `monk export <NOTE> [-o FILE] [--pdf] [--open]`
+
+Renders one note as a single self-contained HTML page (style inside, images
+as `data:` URIs, links to other notes as text), with a print stylesheet.
+Default output: `.monk/exports/<note>.html`. `--pdf` prints it with a local
+headless Chromium-family browser (Chromium, Chrome, Edge, Brave; or the one
+`MONK_BROWSER` names) to `.monk/exports/<note>.pdf`. Without one, open the
+HTML and print it.
 
 ## `monk links <NOTE>`
 

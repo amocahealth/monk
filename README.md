@@ -110,6 +110,10 @@ monk doctor
 | `monk trash list` / `restore <PATH> [--apply]` | What is in `.trash/`; put a file back |
 | `monk history <NOTE>` | Earlier versions of a note (`.monk/history/`) |
 | `monk restore <NOTE> <VERSION> [--apply]` | Put an earlier version back |
+| `monk git init` / `status` / `commit` / `log` / `restore` / `pull` / `push` / `sync` | Built-in git, opt-in; pulls are reviewed and written like any Monk edit |
+| `monk conflicts` / `resolve <COPY> --keep original\|copy\|both [--apply]` | Find and settle sync-tool conflict copies |
+| `monk publish [-o DIR] [--all]` | Static site (pages, backlinks, graph, search) from `publish: true` notes |
+| `monk export <NOTE> [--pdf]` | One note as a self-contained HTML page, or a PDF |
 | `monk links <NOTE>` | Outgoing links (including to missing notes) and backlinks |
 | `monk map [NOTE]` | Interactive mind map and graph views (offline HTML), or a Mermaid mind map / JSON |
 | `monk capture [TEXT]` | Put a thought in the inbox (or today's daily note); reads stdin without TEXT |

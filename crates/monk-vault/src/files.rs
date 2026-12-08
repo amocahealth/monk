@@ -183,7 +183,7 @@ impl Vault {
     /// Plan moving a file (note or attachment) into `.trash/`.
     pub fn plan_trash(&self, rel: &str) -> Result<FileOp, EditError> {
         let rel = rel.trim_start_matches('/');
-        let path = self.vault_path(rel, None)?;
+        let path = self.synced_path(rel)?;
         if !path.is_file() {
             return Err(EditError::Refused(format!(
                 "{rel} is not a file in the vault"
@@ -220,7 +220,7 @@ impl Vault {
                 .find(|e| e.trashed == trashed)
                 .map_or_else(|| trashed.to_owned(), |e| e.original),
         };
-        if self.vault_path(&to, None)?.exists() {
+        if self.synced_path(&to)?.exists() {
             return Err(EditError::Refused(format!(
                 "{to} exists; restore to another path with --to"
             )));

@@ -1,5 +1,7 @@
 //! `monk`: the command-line front door to a Monk vault.
 
+mod share;
+
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -14,6 +16,7 @@ use monk_vault::{
     Applied, Debounce, FileOp, FixPlan, Patch, Resolver, TRASH_DIR, Target, Vault, VaultWatcher,
 };
 use monk_view::HtmlOptions;
+use share::{AutoCommit, conflicts_list, conflicts_resolve, export, git_cmd, publish};
 
 /// How often an index retries when another process holds the graph store.
 const LOCK_RETRIES: u32 = 3;
@@ -164,6 +167,110 @@ enum Cmd {
     },
     /// Check the toolchain, the vault and the optional Neo4j server.
     Doctor,
+    /// Built-in git: commit, history, reviewed pulls, push (docs/adr/0010).
+    Git {
+        #[command(subcommand)]
+        action: GitCmd,
+    },
+    /// List conflict copies left by sync tools (Syncthing, Dropbox,
+    /// Nextcloud, Obsidian, a Monk pull), or resolve one.
+    Conflicts {
+        #[command(subcommand)]
+        action: Option<ConflictsCmd>,
+    },
+    /// Build a static site from the notes marked `publish: true`.
+    Publish {
+        /// Output folder (default `[publish] out`, `.monk/site`). Must be
+        /// under `.monk/` or outside the vault; it is replaced each time.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Publish every note except those marked `publish: false`.
+        #[arg(long)]
+        all: bool,
+        /// Open the home page in the default browser.
+        #[arg(long)]
+        open: bool,
+    },
+    /// Render one note as a self-contained HTML page, or print it to PDF.
+    Export {
+        /// Note (id, title, file name or alias).
+        note: String,
+        /// Output file (default `.monk/exports/<note>.html` or `.pdf`).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Print to PDF with a local headless Chromium (or `MONK_BROWSER`).
+        #[arg(long)]
+        pdf: bool,
+        /// Open the result.
+        #[arg(long)]
+        open: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum GitCmd {
+    /// Make the vault a git repository (if needed) and let Monk commit to it.
+    Init,
+    /// Branch, upstream, and uncommitted changes.
+    Status,
+    /// Commit every change in the vault.
+    Commit {
+        #[arg(short, long)]
+        message: Option<String>,
+    },
+    /// Commits, newest first; with NOTE, those that changed it.
+    Log {
+        note: Option<String>,
+        #[arg(short = 'n', long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Put a note back as it was in a commit. Shows the change; writes it
+    /// only with --apply.
+    Restore {
+        note: String,
+        /// Commit (hash prefix, `HEAD~2`, ...), as `monk git log` shows.
+        rev: String,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Fetch and show what the upstream would change; with --apply, write
+    /// it through reviewed edits and record the merge.
+    Pull {
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Push to the upstream.
+    Push,
+    /// Commit, fetch and show incoming changes; with --apply, pull them and
+    /// push.
+    Sync {
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum ConflictsCmd {
+    /// Settle one conflict copy. Shows the change; writes it only with
+    /// --apply. The losing file goes to `.trash/`.
+    Resolve {
+        /// The conflict copy's vault-relative path, as `monk conflicts` lists it.
+        copy: String,
+        #[arg(long, value_enum)]
+        keep: KeepSide,
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum KeepSide {
+    /// The original; trash the copy.
+    Original,
+    /// The copy's content; trash the copy.
+    Copy,
+    /// Add the copy's extra lines to the original (notes only).
+    Both,
 }
 
 #[derive(Subcommand)]
@@ -320,6 +427,7 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
                     &HtmlOptions {
                         title,
                         vault_root: root.canonicalize().ok().map(|p| p.display().to_string()),
+                        pages: None,
                     },
                 ),
                 MapFormat::Mermaid => monk_view::mermaid(&graph, &title),
@@ -377,6 +485,20 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
                 println!("{}", serde_json::to_string(&row)?);
             }
         }
+        Cmd::Git { action } => git_cmd(root, relate, action)?,
+        Cmd::Conflicts { action } => match action {
+            None => conflicts_list(root)?,
+            Some(ConflictsCmd::Resolve { copy, keep, apply }) => {
+                conflicts_resolve(root, relate, &copy, keep, apply)?;
+            }
+        },
+        Cmd::Publish { out, all, open } => publish(root, out, all, open)?,
+        Cmd::Export {
+            note,
+            out,
+            pdf,
+            open,
+        } => export(root, &note, out, pdf, open)?,
         Cmd::Init { .. } | Cmd::Doctor => unreachable!("handled in main"),
     }
     Ok(())
@@ -955,8 +1077,32 @@ fn watch(root: &Path, relate: &Relate, debounce_ms: u64) -> Result<()> {
         "watching {} (debounce {debounce_ms} ms, Ctrl-C to stop)",
         root.display()
     );
+    let auto = AutoCommit::new(root);
+    let mut last_commit = Instant::now();
 
-    while let Some(batch) = watcher.next_batch(debounce, None)? {
+    loop {
+        // With auto-commit on, wake up when the next commit is due even if
+        // nothing changes.
+        let wait = auto.as_ref().map(|a| {
+            a.every
+                .saturating_sub(last_commit.elapsed())
+                .max(Duration::from_secs(1))
+        });
+        let asked = Instant::now();
+        let batch = watcher.next_batch(debounce, wait)?;
+        if let Some(a) = &auto
+            && last_commit.elapsed() >= a.every
+        {
+            a.run();
+            last_commit = Instant::now();
+        }
+        let Some(batch) = batch else {
+            match wait {
+                // The timeout passed: keep watching.
+                Some(w) if asked.elapsed() + Duration::from_millis(50) >= w => continue,
+                _ => break, // the watcher shut down
+            }
+        };
         let started = Instant::now();
         // A failed sync is rolled back by Relate; report it and keep
         // watching, so one bad moment (or a long-held lock) is not fatal.
@@ -1041,7 +1187,7 @@ fn init(path: &Path) -> Result<()> {
     // the env file holds secrets: never commit them.
     fs::write(
         monk_dir.join(".gitignore"),
-        "graph/\nviews/\nhistory/\ntrash.jsonl\n*.env\n",
+        "graph/\nviews/\nhistory/\nsite/\nexports/\napp.lock\ntrash.jsonl\n*.env\n",
     )?;
     let has_notes = fs::read_dir(path)?
         .flatten()

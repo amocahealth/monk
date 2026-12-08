@@ -39,6 +39,57 @@ pub struct Config {
     pub agent: AgentConfig,
     pub app: AppConfig,
     pub history: HistoryConfig,
+    pub git: GitConfig,
+    pub publish: PublishConfig,
+}
+
+/// Built-in git (docs/adr/0010). Off until `monk git init` turns it on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GitConfig {
+    /// Let Monk commit to the vault's repository.
+    pub enabled: bool,
+    /// The `git` executable, a name on `PATH` or an absolute path.
+    pub bin: PathBuf,
+    /// `monk watch` commits changes this often (minutes); 0 turns it off.
+    pub auto_commit_minutes: u32,
+    /// Push after each automatic commit. Pulls are never automatic.
+    pub auto_push: bool,
+}
+
+impl Default for GitConfig {
+    fn default() -> Self {
+        GitConfig {
+            enabled: false,
+            bin: PathBuf::from("git"),
+            auto_commit_minutes: 10,
+            auto_push: false,
+        }
+    }
+}
+
+/// `monk publish`: a static site from `publish: true` notes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PublishConfig {
+    /// Site title; empty uses the vault folder's name.
+    pub title: String,
+    /// Note shown as the home page (id, file name or alias); empty lists
+    /// the published notes.
+    pub home: String,
+    /// Output folder, relative to the vault root. Must be outside the
+    /// vault's notes: under `.monk/`, or anywhere outside the vault.
+    pub out: PathBuf,
+}
+
+impl Default for PublishConfig {
+    fn default() -> Self {
+        PublishConfig {
+            title: String::new(),
+            home: String::new(),
+            out: PathBuf::from(".monk/site"),
+        }
+    }
 }
 
 /// Earlier versions of notes in `.monk/history/` (docs/adr/0008).

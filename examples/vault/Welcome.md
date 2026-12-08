@@ -1,6 +1,7 @@
 ---
 title: Welcome to Monk
 tags: [start-here]
+publish: true
 ---
 # Welcome to Monk
 

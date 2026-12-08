@@ -10,7 +10,7 @@
 
 mod tree;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use monk_graph::map::{MapNode, NodeKind, Subgraph};
 use serde::Serialize;
@@ -29,12 +29,17 @@ pub struct HtmlOptions {
     /// Absolute vault root, so the page can link notes to their files.
     /// `None` leaves file links out.
     pub vault_root: Option<String>,
+    /// Relative URL of each node's page on a published site (`monk
+    /// publish`), by node key; used when `vault_root` is `None`.
+    pub pages: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Serialize)]
 struct PageData<'a> {
     title: &'a str,
     vault_root: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pages: Option<&'a BTreeMap<String, String>>,
     #[serde(flatten)]
     graph: &'a Subgraph,
 }
@@ -49,6 +54,7 @@ pub fn html(g: &Subgraph, opts: &HtmlOptions) -> String {
     let data = serde_json::to_string(&PageData {
         title: &opts.title,
         vault_root: opts.vault_root.as_deref(),
+        pages: opts.pages.as_ref(),
         graph: g,
     })
     .expect("page data always serializes");
@@ -203,7 +209,7 @@ mod tests {
             &g,
             &HtmlOptions {
                 title: "A <b>map</b>".into(),
-                vault_root: None,
+                ..HtmlOptions::default()
             },
         );
         assert!(!page.contains(DATA_SLOT), "data slot filled");

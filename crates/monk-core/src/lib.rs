@@ -7,7 +7,9 @@
 pub mod config;
 pub mod note;
 
-pub use config::{AppConfig, CaptureMode, Config, ConfigError, find_vault_root};
+pub use config::{
+    AppConfig, CaptureMode, Config, ConfigError, GitConfig, PublishConfig, find_vault_root,
+};
 pub use note::{Link, LinkKind, Note, NoteId};
 
 /// Directory inside a vault that holds Monk's own state.

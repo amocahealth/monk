@@ -2842,7 +2842,9 @@ dependencies = [
  "clap",
  "monk-app",
  "monk-core",
+ "monk-git",
  "monk-graph",
+ "monk-publish",
  "monk-vault",
  "monk-view",
  "serde_json",
@@ -2884,11 +2886,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "monk-git"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "monk-vault",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "monk-graph"
 version = "0.1.0"
 dependencies = [
  "monk-core",
  "monk-vault",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "monk-publish"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "monk-core",
+ "monk-editor",
+ "monk-graph",
+ "monk-vault",
+ "monk-view",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",
