@@ -81,6 +81,8 @@ pub enum Modal {
     /// Other vaults: the recent list, open a folder, make a vault.
     Vaults,
     Settings,
+    /// The command palette.
+    Palette,
     /// The block menu, at the pointer.
     Menu {
         x: f64,
@@ -93,7 +95,26 @@ pub enum Modal {
 pub enum Panel {
     #[default]
     Backlinks,
+    Outgoing,
+    Mentions,
+    Outline,
+    Tags,
+    Bookmarks,
+    History,
     Search,
+}
+
+impl Panel {
+    pub const ALL: [(Panel, &'static str); 8] = [
+        (Panel::Backlinks, "Backlinks"),
+        (Panel::Outgoing, "Links"),
+        (Panel::Mentions, "Mentions"),
+        (Panel::Outline, "Outline"),
+        (Panel::Tags, "Tags"),
+        (Panel::Bookmarks, "Bookmarks"),
+        (Panel::History, "History"),
+        (Panel::Search, "Search"),
+    ];
 }
 
 /// The block being edited: `from..to` of the note is shown as a textarea.

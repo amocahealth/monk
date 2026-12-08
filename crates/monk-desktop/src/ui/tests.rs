@@ -48,7 +48,18 @@ fn Harness(
         match modal.as_deref() {
             Some("vaults") => m.set(Modal::Vaults),
             Some("settings") => m.set(Modal::Settings),
-            _ => {}
+            Some("palette") => m.set(Modal::Palette),
+            Some(other) => {
+                // `panel:<n>`: show right-panel pane n.
+                if let Some(n) = other
+                    .strip_prefix("panel:")
+                    .and_then(|n| n.parse::<usize>().ok())
+                {
+                    let mut p = ui.panel;
+                    p.set(crate::state::Panel::ALL[n].0);
+                }
+            }
+            None => {}
         }
         let mut src = ui.source;
         src.set(source);
@@ -72,6 +83,7 @@ fn Harness(
     rsx! {
         panels::Sidebar {}
         MainPane {}
+        panels::RightPanel {}
         Modals {}
         markdown::HoverPreview {}
     }
@@ -424,4 +436,60 @@ fn code_math_and_mermaid_are_drawn_in_rust() {
     assert!(html.contains("<img class=\"mermaid\" src=\"data:image/svg+xml;base64,"));
     assert!(!html.contains("https://"));
     assert!(!html.contains("<script"));
+}
+
+#[test]
+fn the_palette_lists_every_command_with_its_key() {
+    let vault = example_vault();
+    let html = render_with(
+        vault.path(),
+        None,
+        false,
+        Some("palette"),
+        &Recent::new(vault.path().join(".monk/test-config")),
+    );
+    for c in monk_app::commands::COMMANDS {
+        let escaped = c.name.replace('\'', "&#39;");
+        assert!(html.contains(c.name) || html.contains(&escaped), "{}", c.id);
+    }
+    assert!(html.contains("Ctrl+Shift+F") || html.contains("Cmd+Shift+F"));
+}
+
+#[test]
+fn every_pane_draws_for_an_open_note() {
+    let vault = example_vault();
+    {
+        let app = monk_app::App::open(vault.path()).unwrap();
+        app.toggle_bookmark("Reading.base").unwrap();
+        app.toggle_bookmark("Projects/Monk.md").unwrap();
+    }
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let expect = [
+        "Second Brain", // backlinks
+        "Second Brain", // outgoing links
+        "No unlinked",  // mentions, or a hit
+        "outline-item", // outline
+        "tag-row",      // tags
+        "Remove this bookmark",
+        "No saved versions", // history
+        "Search notes",
+    ];
+    for (n, want) in expect.iter().enumerate() {
+        let html = render_with(
+            vault.path(),
+            Some("Projects/Monk.md"),
+            false,
+            Some(&format!("panel:{n}")),
+            &recent,
+        );
+        let ok = html.contains(want) || (n == 2 && html.contains("class=\"hit\""));
+        let panel = &html[html.find("panel-tabs").unwrap_or(0)..];
+        let ok = ok && (panel.contains(want) || (n == 2 && panel.contains("class=\"hit\"")));
+        assert!(ok, "pane {n}: {want}: {panel}");
+        // The sidebar widgets.
+        assert!(
+            html.contains("Pinned bases") && html.contains(">Recent<"),
+            "widgets"
+        );
+    }
 }

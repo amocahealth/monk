@@ -434,3 +434,14 @@ textarea.edit.source.vim-normal { caret-color: transparent; }
 img.mermaid { display: block; max-width: 100%; margin: 0.5em auto; background: #fff; border-radius: var(--radius); padding: 0.4em; }
 .math.display { display: block; text-align: center; margin: 0.5em 0; }
 .math.error { color: var(--danger); }
+.panel-tabs { flex-wrap: wrap; gap: 2px; }
+.panel-tabs .tab { font-size: 0.78em; padding: 0.2em 0.45em; }
+.widget { margin: 0.4em 0; }
+.widget-title { font-size: 0.72em; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); padding: 0 8px; }
+.outline-item { cursor: pointer; padding: 0.15em 0.4em; border-radius: var(--radius); }
+.outline-item:hover, .tag-row:hover { background: var(--bg-hover); }
+.tag-row { display: flex; justify-content: space-between; cursor: pointer; padding: 0.15em 0.4em; border-radius: var(--radius); }
+pre.diff { font-size: 0.8em; max-height: 40vh; overflow: auto; }
+.diff-del { color: var(--danger); }
+.diff-add { color: var(--hl-string); }
+.diff-ctx { color: var(--muted); }

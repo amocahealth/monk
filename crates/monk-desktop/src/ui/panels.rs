@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::actions;
 use crate::session::Session;
 use crate::state::{Modal, Panel, Ui, View};
+use crate::ui::panes;
 
 #[component]
 pub fn Sidebar() -> Element {
@@ -28,6 +29,7 @@ pub fn Sidebar() -> Element {
                 button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::NewNote); }, title: "Ctrl+N", "New note" }
                 button { onclick: move |_| actions::daily(&s_today, ui), title: "Ctrl+D", "Today" }
                 button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Switcher); }, title: "Ctrl+O", "Open…" }
+                button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Palette); }, title: "Ctrl+P", "Commands" }
             }
             div { class: "actions",
                 button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Vaults); }, title: "Ctrl+Shift+O", "Vaults" }
@@ -37,6 +39,7 @@ pub fn Sidebar() -> Element {
             for k in [captured()] {
                 Capture { key: "{k}", focus: k > 0, on_done: move |()| captured += 1 }
             }
+            panes::Widgets {}
             nav { class: "files",
                 for f in files {
                     {
@@ -77,20 +80,24 @@ pub fn RightPanel() -> Element {
     let mut tab = ui.panel;
     rsx! {
         aside { class: "panel",
-            div { class: "tabs",
-                button {
-                    class: if panel == Panel::Backlinks { "tab active" } else { "tab" },
-                    onclick: move |_| tab.set(Panel::Backlinks),
-                    "Backlinks"
-                }
-                button {
-                    class: if panel == Panel::Search { "tab active" } else { "tab" },
-                    onclick: move |_| tab.set(Panel::Search),
-                    "Search"
+            div { class: "tabs panel-tabs",
+                for (p, label) in Panel::ALL {
+                    button {
+                        key: "{label}",
+                        class: if panel == p { "tab active" } else { "tab" },
+                        onclick: move |_| tab.set(p),
+                        "{label}"
+                    }
                 }
             }
             match panel {
                 Panel::Backlinks => rsx! { Backlinks { s: s.clone() } },
+                Panel::Outgoing => rsx! { panes::Outgoing {} },
+                Panel::Mentions => rsx! { panes::Mentions {} },
+                Panel::Outline => rsx! { panes::Outline {} },
+                Panel::Tags => rsx! { panes::Tags {} },
+                Panel::Bookmarks => rsx! { panes::Bookmarks {} },
+                Panel::History => rsx! { panes::History {} },
                 Panel::Search => rsx! { Search { s: s.clone() } },
             }
         }

@@ -162,14 +162,47 @@ The status line shows *Edited*, *Saving…* or *Saved*.
 
 | Key | Does |
 |---|---|
-| Ctrl/Cmd+O or P | Quick switcher: notes (by title, path or alias) and other files |
+| Ctrl/Cmd+P | Command palette: every command, with its key |
+| Ctrl/Cmd+O | Quick switcher: notes (by title, path or alias) and other files |
 | Ctrl/Cmd+N | New note. `Folder/Title` creates it in `Folder/` |
 | Ctrl/Cmd+D | Today's daily note (from `Templates/Daily.md` if there is one) |
+| Ctrl/Cmd+S | Save now |
+| Ctrl/Cmd+E | Source mode on or off |
 | Ctrl/Cmd+Shift+F | Search panel |
+| Ctrl/Cmd+Shift+L | Outline |
+| Ctrl/Cmd+Shift+B | Bookmark the open note, or remove its bookmark |
 | Ctrl/Cmd+Shift+O | Other vaults |
 | Ctrl/Cmd+, | Settings |
-| Ctrl/Cmd+E | Source mode on or off |
 | Esc | Close a dialog |
+
+These are defaults. `[app.hotkeys]` in `.monk/config.toml` changes them, by
+command id (the ids are in `crates/monk-app/src/commands.rs`):
+
+```toml
+[app.hotkeys]
+"pane.outline" = "Mod+Alt+O"   # Mod is Ctrl, or Cmd on macOS
+"note.save" = ""               # no key
+```
+
+When two commands want one key, the one you set keeps it.
+
+**The right panel** has eight panes for the open note:
+- **Backlinks.**
+- **Links**: outgoing, including links in properties, and ones to notes not
+  created yet.
+- **Mentions**: places that name the note without linking to it.
+- **Outline**: click a heading to go there.
+- **Tags**: click one to search for it.
+- **Bookmarks.**
+- **History**: saved versions. Pick one to see what restoring it would
+  change, then **Restore this version**. That writes a hash-checked patch,
+  and the current text is saved to the history first.
+- **Search.**
+
+The sidebar shows bookmarked notes, pinned bases (bookmarked `.base` files)
+and recent notes above the file list. Bookmarks live in
+`.monk/bookmarks.toml`; recent notes and the layout live in
+`.monk/workspace.json`, which git ignores.
 
 - **Quick capture**: the box under the buttons. Ctrl/Cmd+Enter puts the text
   in the vault: a new note in `Inbox/`, or a line in today's daily note,
@@ -205,7 +238,6 @@ These are tracked in [PLAN.md](../PLAN.md), phase 4:
 - `monk://` registration on macOS and Windows (no app bundle or installer yet);
 - a tray icon and a global capture hotkey;
 - tabs and split panes;
-- the outline, tags and bookmarks panes;
 - editing base cells, and the board, cards and calendar views;
 - the canvas editor and the graph view in the app;
 - syntax colours inside source mode (code blocks are coloured in live preview).

@@ -8,8 +8,10 @@
 
 pub mod assets;
 mod capture;
+pub mod commands;
 pub mod deeplink;
 pub mod embed;
+pub mod panes;
 pub mod props;
 pub mod recent;
 pub mod settings;
@@ -122,7 +124,7 @@ pub fn init_vault(path: &Path) -> Result<Initialized, AppError> {
     if !ignore.exists() {
         std::fs::write(
             ignore,
-            "graph/\nviews/\nhistory/\nsite/\nexports/\napp.lock\nsync.lock\ntrash.jsonl\n*.env\n*.serve.json*\n*.tmp\n",
+            "graph/\nviews/\nhistory/\nsite/\nexports/\napp.lock\nsync.lock\ntrash.jsonl\n*.env\n*.serve.json*\n*.tmp\nworkspace.json\n",
         )
         .map_err(io)?;
     }

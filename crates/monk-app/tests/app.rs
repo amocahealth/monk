@@ -499,3 +499,61 @@ fn embeds_show_notes_sections_blocks_and_files() {
     assert!(app.asset_path(".monk/config.toml").is_err());
     assert!(app.asset_path("../x").is_err());
 }
+
+#[test]
+fn panes_links_mentions_versions_bookmarks_and_recent() {
+    let (dir, app) = vault();
+    let root = dir.path();
+    fs::write(
+        root.join("Spice.md"),
+        "Arrakis has spice. See [[Dune]] and [[Nowhere]].\n",
+    )
+    .unwrap();
+    app.refresh().unwrap();
+
+    let out = app.outgoing("Spice.md");
+    assert_eq!(out.len(), 2);
+    assert_eq!(out[0].path.as_deref(), Some("Books/Dune.md"));
+    assert_eq!(out[1].path, None);
+
+    let mentions = app.mentions("Arrakis.md");
+    assert!(
+        mentions.iter().any(|m| m.path == "Spice.md"),
+        "{mentions:?}"
+    );
+
+    // A saved version comes back through a reviewed patch.
+    let (old, hash) = (fs::read_to_string(root.join("Arrakis.md")).unwrap(), {
+        let doc = app.read("Arrakis.md").unwrap();
+        doc.hash
+    });
+    app.save("Arrakis.md", Some(&hash), "Rewritten.\n").unwrap();
+    let versions = app.versions("Arrakis.md").unwrap();
+    let first = versions
+        .iter()
+        .find(|v| {
+            app.version_diff("Arrakis.md", &v.hash)
+                .is_ok_and(|d| !d.is_empty())
+        })
+        .unwrap();
+    assert!(matches!(
+        app.restore_version("Arrakis.md", &first.hash).unwrap(),
+        monk_vault::Applied::Written
+    ));
+    assert_eq!(fs::read_to_string(root.join("Arrakis.md")).unwrap(), old);
+
+    assert!(app.toggle_bookmark("Spice.md").unwrap());
+    assert!(app.toggle_bookmark("Reading.base").unwrap());
+    assert_eq!(app.bookmarks(), ["Spice.md", "Reading.base"]);
+    assert!(!app.toggle_bookmark("Spice.md").unwrap());
+    assert_eq!(app.bookmarks(), ["Reading.base"]);
+
+    app.touch_recent("A.md").unwrap();
+    app.touch_recent("B.md").unwrap();
+    app.touch_recent("A.md").unwrap();
+    assert_eq!(app.recent_files(), ["A.md", "B.md"]);
+    assert!(
+        app.random_note(Some("Spice.md"))
+            .is_some_and(|p| p != "Spice.md")
+    );
+}

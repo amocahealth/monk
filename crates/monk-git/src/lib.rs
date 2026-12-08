@@ -32,6 +32,7 @@ const EXCLUDES: &[&str] = &[
     ".monk/*.env",
     // A running `relate serve`'s port and password.
     ".monk/*.serve.json*",
+    ".monk/workspace.json",
     ".monk/*.tmp",
     "*.monk-tmp",
 ];

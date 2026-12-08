@@ -70,6 +70,9 @@ templates = "Templates"      # offered by the / menu; Daily.md, Weekly.md, Month
 capture_hotkey = "CmdOrCtrl+Alt+Space"  # not used yet (phase 4); bind `monk capture` to a system shortcut
 vim = false                  # Vim keys in whole-note source mode (Ctrl+E)
 
+[app.hotkeys]                # command id = key; "Mod" is Ctrl, or Cmd on macOS; "" unbinds
+# "pane.outline" = "Mod+Alt+O"
+
 [periodic]                   # `monk today/daily/week/month`, when Obsidian's settings don't say
 daily_format = "YYYY-MM-DD"  # file names, in moment.js tokens
 weekly_folder = ""           # empty: the daily folder

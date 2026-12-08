@@ -83,14 +83,14 @@ Status: **done**, or the phase it is planned for.
 |---|---|---|---|---|
 | Wikilinks, heading links, aliases, embeds | ✓ | ✓ | Parsed and resolved like Obsidian; the app shows note, section, block, image, audio, video and PDF embeds | done |
 | Block references `^id` | ✓ | ✓ (blocks) | `Block` nodes, `[[Note#^id]]` | done |
-| Backlinks and outgoing links | ✓ | ✓ | `monk links`; backlinks pane in the app, outgoing links pane next | done / 4 |
-| Unlinked mentions | ✓ | none | `monk mentions <note>`, optional link patches | done (app pane: 4) |
+| Backlinks and outgoing links | ✓ | ✓ | `monk links`; backlinks and outgoing links panes in the app | done |
+| Unlinked mentions | ✓ | none | `monk mentions <note>`, optional link patches; app pane | done |
 | Missing ("wanted") notes | ✓ | none | `Missing` nodes, `monk stats` | done |
 | Graph view, global and local, filters, groups | ✓ | ✓ | `monk map` today; live, Cypher-filtered view in the app | done / 4 |
 | Mind map | plugin | none | `monk map` | done |
 | Hover page preview | ✓ | ✓ | App: the note, section or block the link names | done |
-| Outline (headings) | ✓ | ✓ (TOC block) | App pane, `monk outline` | done / 4 |
-| Random note | ✓ | none | `monk random`, app command | done / 4 |
+| Outline (headings) | ✓ | ✓ (TOC block) | App pane (click to go to a heading), `monk outline` | done |
+| Random note | ✓ | none | `monk random`, app command | done |
 | Related notes / link suggestions | plugin | none | `SUGGESTED_LINK` from embeddings, reviewed with `monk suggest-links` | done |
 
 ### Structure: properties, types, databases
@@ -113,10 +113,10 @@ Status: **done**, or the phase it is planned for.
 | Feature | O | A | Monk | Status |
 |---|---|---|---|---|
 | File explorer, folders | ✓ | none (flat) | App sidebar | done |
-| Tags, nested tags, tag pane | ✓ | tag relation | Parsed; tag pane in the app | done / 4 |
-| Quick switcher, command palette, custom hotkeys | ✓ | ✓ | Quick switcher in the app; palette and hotkeys next | done / 4 |
+| Tags, nested tags, tag pane | ✓ | tag relation | Parsed; tag pane in the app | done |
+| Quick switcher, command palette, custom hotkeys | ✓ | ✓ | Quick switcher (Ctrl/Cmd+O), command palette (Ctrl/Cmd+P), keys in `[app.hotkeys]` with conflicts reported | done |
 | Tabs, split panes, stacked tabs, workspaces | ✓ | partly | App; layouts saved in `.monk/workspace.json` | 4 |
-| Bookmarks / favourites, pinned items, widgets | ✓ | ✓ | `.monk/bookmarks.toml`, sidebar widgets | 4 |
+| Bookmarks / favourites, pinned items, widgets | ✓ | ✓ | `.monk/bookmarks.toml`; sidebar widgets for bookmarks, pinned bases and recent notes | done |
 | Multiple vaults / spaces | ✓ | ✓ | Vault switcher; Neo4j links across vaults (`monk promote`, `monk recall`) | done / 4 |
 | Trash with restore | ✓ (`.trash/`) | ✓ (bin) | `monk rm` moves to `.trash/`; `monk trash list/restore` | done |
 

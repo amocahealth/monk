@@ -370,6 +370,9 @@ pub struct AppConfig {
     /// Vim keys (Normal, Insert and Visual modes) in whole-note source
     /// mode.
     pub vim: bool,
+    /// Command id to key (`"pane.outline" = "Mod+Shift+L"`); an empty key
+    /// unbinds the command.
+    pub hotkeys: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -389,6 +392,7 @@ impl Default for AppConfig {
             templates: PathBuf::from("Templates"),
             capture_hotkey: "CmdOrCtrl+Alt+Space".into(),
             vim: false,
+            hotkeys: Default::default(),
         }
     }
 }

@@ -9,13 +9,14 @@ use base64::Engine as _;
 use chrono::Local;
 use dioxus::prelude::*;
 use monk_app::Changes;
+use monk_app::commands::Chord;
 use monk_editor::blocks::{BlockType, blocks_of, frontmatter_end};
 use monk_editor::path::{base_name, ext_of, is_image};
 use monk_editor::slash::{self, complete_link, insert_snippet};
 use monk_editor::table::Table;
 use monk_editor::vim::{Key as VimKey, Mode as VimMode, Step as VimStep, Vim};
 use monk_editor::{Change, byte_to_utf16, fuzzy::fuzzy_filter};
-use monk_vault::{FileKind, Saved};
+use monk_vault::{Applied, FileKind, Saved};
 use serde_json::Map;
 
 use crate::bridge;
@@ -23,7 +24,7 @@ use crate::open;
 use crate::session::Session;
 use crate::state::{
     Completion, CompletionAction, CompletionItem, CompletionKind, Edit, Hover, Modal, NoteDoc,
-    Status, Ui, View,
+    Panel, Status, Ui, View,
 };
 
 /// Quiet time after the last keystroke before a note is saved.
@@ -71,6 +72,8 @@ pub fn open(s: &Session, mut ui: Ui, path: &str) {
         },
     };
     ui.view.set(view);
+    // Only a convenience: a vault that cannot be written still opens.
+    _ = s.app.touch_recent(path);
 }
 
 /// Run another view of the open `.base` file.
@@ -300,6 +303,136 @@ fn data_url(s: &Session, path: &str) -> Option<String> {
     };
     let data = base64::engine::general_purpose::STANDARD.encode(bytes);
     Some(format!("data:image/{mime};base64,{data}"))
+}
+
+/// The chord a key event is, for `monk_app::commands`.
+pub fn chord_of(e: &KeyboardEvent) -> Option<Chord> {
+    let m = e.modifiers();
+    let key = match e.key() {
+        Key::Character(c) => c.to_lowercase(),
+        Key::Tab => "tab".into(),
+        Key::Enter => "enter".into(),
+        Key::Escape => "escape".into(),
+        Key::ArrowUp => "arrowup".into(),
+        Key::ArrowDown => "arrowdown".into(),
+        Key::ArrowLeft => "arrowleft".into(),
+        Key::ArrowRight => "arrowright".into(),
+        Key::Backspace => "backspace".into(),
+        Key::Delete => "delete".into(),
+        other => {
+            let name = other.to_string().to_lowercase();
+            // F1..F24, Home, End, PageUp, PageDown.
+            if name.starts_with('f')
+                || matches!(name.as_str(), "home" | "end" | "pageup" | "pagedown")
+            {
+                name
+            } else {
+                return None;
+            }
+        }
+    };
+    Some(Chord {
+        primary: m.ctrl() || m.meta(),
+        shift: m.shift(),
+        alt: m.alt(),
+        key,
+    })
+}
+
+/// Run command `id` (see `monk_app::commands::COMMANDS`).
+pub fn run_command(s: &Session, mut ui: Ui, id: &str) {
+    ui.modal.set(Modal::None);
+    let mut show = |p: Panel| ui.panel.set(p);
+    match id {
+        "palette.open" => ui.modal.set(Modal::Palette),
+        "switcher.open" => ui.modal.set(Modal::Switcher),
+        "note.new" => ui.modal.set(Modal::NewNote),
+        "daily.open" => daily(s, ui),
+        "note.save" => save_now(s, ui),
+        "source.toggle" => toggle_source(ui),
+        "search.open" => show(Panel::Search),
+        "vault.switch" => ui.modal.set(Modal::Vaults),
+        "settings.open" => ui.modal.set(Modal::Settings),
+        "bookmark.toggle" => toggle_bookmark(s, ui),
+        "pane.backlinks" => show(Panel::Backlinks),
+        "pane.outgoing" => show(Panel::Outgoing),
+        "pane.mentions" => show(Panel::Mentions),
+        "pane.outline" => show(Panel::Outline),
+        "pane.tags" => show(Panel::Tags),
+        "pane.bookmarks" => show(Panel::Bookmarks),
+        "pane.history" => show(Panel::History),
+        "note.random" => {
+            let here = ui.view.peek().path().map(str::to_owned);
+            match s.app.random_note(here.as_deref()) {
+                Some(p) => open(s, ui, &p),
+                None => ui.error("The vault has no notes."),
+            }
+        }
+        other => ui.error(format!("unknown command {other}")),
+    }
+}
+
+/// Show line `line` (from 1) of the open note: its block opens for
+/// editing (which scrolls it into view), or the caret goes there in
+/// source mode.
+pub fn goto_line(mut ui: Ui, line: usize) {
+    let Some(note) = ui.note() else { return };
+    let at = note
+        .text
+        .split_inclusive('\n')
+        .take(line.saturating_sub(1))
+        .map(str::len)
+        .sum::<usize>()
+        .min(note.text.len());
+    if *ui.source.peek() {
+        ui.caret.set(at);
+        let u = monk_editor::byte_to_utf16(&note.text, at);
+        bridge::select_in_editor(u, u);
+        return;
+    }
+    if let Some(b) = blocks_of(&note.text)
+        .into_iter()
+        .find(|b| at >= b.from && at <= b.to)
+    {
+        begin_edit(ui, b.from, b.to);
+    }
+}
+
+/// Bookmark the open file, or remove its bookmark.
+pub fn toggle_bookmark(s: &Session, mut ui: Ui) {
+    let Some(path) = ui.view.peek().path().map(str::to_owned) else {
+        return ui.error("Open a note to bookmark it.");
+    };
+    match s.app.toggle_bookmark(&path) {
+        Ok(on) => {
+            ui.rev.with_mut(|r| *r += 1);
+            ui.toast(
+                if on {
+                    format!("Bookmarked {path}")
+                } else {
+                    format!("Removed the bookmark of {path}")
+                },
+                false,
+            );
+        }
+        Err(e) => ui.error(e.to_string()),
+    }
+}
+
+/// Put back a saved version of `path` (a reviewed, hash-checked patch).
+/// Unsaved edits are saved first, so they go to the history too.
+pub fn restore_version(s: &Session, ui: Ui, path: &str, hash: &str) {
+    if *ui.status.peek() == Status::Dirty {
+        save_now(s, ui);
+    }
+    match s.app.restore_version(path, hash) {
+        Ok(Applied::Written) => {
+            ui.toast(format!("Restored {path}"), false);
+            open(s, ui, path);
+        }
+        Ok(Applied::Skipped(why)) => ui.error(format!("Not restored: {why}")),
+        Err(e) => ui.error(e.to_string()),
+    }
 }
 
 /// How long the pointer rests on a link before its preview shows, and

@@ -199,11 +199,11 @@ Editor:
 
 Navigation:
 - [x] File explorer, quick switcher (notes and files)
-- [ ] Command palette, customizable hotkeys
+- [x] Command palette, customizable hotkeys
 - [ ] Tabs, split panes, stacked tabs, saved workspaces
 - [x] Panes: backlinks, search
-- [ ] Panes: outgoing links, unlinked mentions, outline, tags, bookmarks, history
-- [ ] Sidebar widgets: favourites, recent, pinned bases
+- [x] Panes: outgoing links, unlinked mentions, outline, tags, bookmarks, history
+- [x] Sidebar widgets: favourites, recent, pinned bases
 
 Views:
 - [x] Base table views, with a tab per view

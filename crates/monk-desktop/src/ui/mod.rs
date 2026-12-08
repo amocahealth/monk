@@ -3,13 +3,16 @@
 
 pub mod editor;
 pub mod markdown;
+pub mod palette;
 pub mod panels;
+pub mod panes;
 pub mod settings;
 pub mod vaults;
 
 use std::time::{Duration, Instant};
 
 use dioxus::prelude::*;
+use monk_app::commands::Hotkeys;
 use monk_editor::blocks::{self, BlockKind, blocks_of, turn_into};
 use monk_editor::fuzzy::fuzzy_filter;
 use monk_editor::{Block, Change};
@@ -18,7 +21,7 @@ use monk_vault::FileKind;
 use crate::actions;
 use crate::bridge;
 use crate::session::Session;
-use crate::state::{Modal, Panel, Status, Ui, View};
+use crate::state::{Modal, Status, Ui, View};
 
 /// The note to open first (a deep link named it).
 #[derive(Clone, Debug, PartialEq)]
@@ -98,7 +101,8 @@ pub fn App() -> Element {
 }
 
 /// Window-wide keys. Keys typed in a field reach here too (they bubble),
-/// so only chords with Ctrl/Cmd are taken.
+/// so only chords with Ctrl/Cmd or Alt are taken; which command a chord
+/// runs comes from `monk_app::commands` and `[app.hotkeys]`.
 fn shortcut(s: &Session, mut ui: Ui, e: KeyboardEvent) {
     let m = e.modifiers();
     if e.key() == Key::Escape && !matches!(*ui.modal.peek(), Modal::None) {
@@ -106,47 +110,16 @@ fn shortcut(s: &Session, mut ui: Ui, e: KeyboardEvent) {
         ui.modal.set(Modal::None);
         return;
     }
-    if !(m.ctrl() || m.meta()) {
+    if !(m.ctrl() || m.meta() || m.alt()) {
         return;
     }
-    let Key::Character(c) = e.key() else { return };
-    let handled = match (c.to_lowercase().as_str(), m.shift()) {
-        ("n", false) => {
-            ui.modal.set(Modal::NewNote);
-            true
-        }
-        ("o" | "p", false) => {
-            ui.modal.set(Modal::Switcher);
-            true
-        }
-        ("o", true) => {
-            ui.modal.set(Modal::Vaults);
-            true
-        }
-        (",", _) => {
-            ui.modal.set(Modal::Settings);
-            true
-        }
-        ("d", false) => {
-            actions::daily(s, ui);
-            true
-        }
-        ("s", false) => {
-            actions::save_now(s, ui);
-            true
-        }
-        ("e", false) => {
-            actions::toggle_source(ui);
-            true
-        }
-        ("f", true) => {
-            ui.panel.set(Panel::Search);
-            true
-        }
-        _ => false,
+    let Some(chord) = actions::chord_of(&e) else {
+        return;
     };
-    if handled {
+    let keys = Hotkeys::new(&s.app.config().app.hotkeys);
+    if let Some(id) = keys.command(&chord) {
         e.prevent_default();
+        actions::run_command(s, ui, id);
     }
 }
 
@@ -238,13 +211,14 @@ fn Modals() -> Element {
         Modal::NewNote => rsx! { NewNote {} },
         Modal::Vaults => rsx! { Shade { vaults::VaultSwitcher {} } },
         Modal::Settings => rsx! { Shade { settings::Settings {} } },
+        Modal::Palette => rsx! { palette::Palette {} },
         Modal::Menu { x, y, block } => rsx! { BlockMenu { x, y, block } },
     }
 }
 
 /// A dimmed backdrop; a click on it (not on the box) closes the modal.
 #[component]
-fn Shade(children: Element) -> Element {
+pub(crate) fn Shade(children: Element) -> Element {
     let ui = use_context::<Ui>();
     let mut modal = ui.modal;
     rsx! {
