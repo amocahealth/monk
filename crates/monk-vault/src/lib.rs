@@ -14,7 +14,9 @@ mod fix;
 pub mod frontmatter;
 pub mod history;
 mod parse;
+pub mod props;
 mod resolve;
+pub mod types;
 pub mod watch;
 
 use std::fs;
@@ -29,6 +31,7 @@ pub use files::{MovePlan, TrashEntry};
 pub use fix::{FixPlan, FixSkip};
 pub use parse::{parse_note, percent_decode, percent_encode_path};
 pub use resolve::{ResolvedLink, Resolver, Target, link_key, name_keys};
+pub use types::{CheckIssue, OBSIDIAN_TYPES, PropDef, Schema, TypeDef};
 pub use watch::{Batch, Debounce, VaultWatcher, WatchError};
 
 /// Directories never scanned: Monk's own state, other apps' state, VCS.
@@ -174,8 +177,9 @@ impl Vault {
         Ok(out)
     }
 
-    /// Parse every `.md` file, sorted by id. Unreadable files (bad UTF-8,
-    /// permissions) are reported in [`Scan::issues`] instead of failing.
+    /// Parse every `.md` file, sorted by id, with properties typed by the
+    /// vault's [`Schema`]. Unreadable files (bad UTF-8, permissions) are
+    /// reported in [`Scan::issues`] instead of failing.
     pub fn scan(&self) -> Result<Scan, VaultError> {
         let mut scan = Scan::default();
         let walker = WalkDir::new(&self.root)
@@ -204,6 +208,10 @@ impl Vault {
             }
         }
         scan.notes.sort_by(|a, b| a.id.cmp(&b.id));
+        let schema = self.schema();
+        for note in &mut scan.notes {
+            schema.apply(note);
+        }
         Ok(scan)
     }
 }

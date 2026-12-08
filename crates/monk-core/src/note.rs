@@ -76,6 +76,14 @@ pub struct Link {
     pub heading: Option<String>,
     pub alias: Option<String>,
     pub kind: LinkKind,
+    /// The frontmatter property the link is the value of (`author` for
+    /// `author: "[[Jane]]"`); `None` for a link in the body.
+    #[serde(default)]
+    pub via: Option<String>,
+    /// The link's position in that property's list, from 0 (a collection's
+    /// `items`); `None` in the body and for a single value.
+    #[serde(default)]
+    pub order: Option<usize>,
 }
 
 /// A parsed Markdown note. The file on disk is the source of truth; this is
@@ -101,4 +109,13 @@ pub struct Note {
     /// Last modification time, milliseconds since the Unix epoch, when known.
     #[serde(default)]
     pub mtime: Option<i64>,
+    /// The `type:` frontmatter value (`Book`), docs/adr/0006.
+    #[serde(default)]
+    pub note_type: Option<String>,
+    /// Frontmatter properties read as their types, in frontmatter order;
+    /// `tags`, `aliases` and `type` are left to their own fields. Types come
+    /// from the value until a scan applies the vault's (`types.json`) and the
+    /// note type's.
+    #[serde(default)]
+    pub props: Vec<crate::Property>,
 }

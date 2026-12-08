@@ -64,13 +64,15 @@ flowchart TB
 
 1. `monk-vault` walks the vault. It skips `.monk/`, `.obsidian/`, `.git/`,
    `.trash/` and `node_modules/`, and parses every `.md` file into a `Note`: id,
-   title, tags, aliases, links, frontmatter, body and a BLAKE3 hash.
+   title, tags, aliases, links, frontmatter, body and a BLAKE3 hash. The
+   vault's `Schema` (`.obsidian/types.json` and `.monk/types/*.toml`) then
+   types each note's properties and names its type.
 2. `Resolver` resolves each `[[link]]` the way Obsidian does: full path, then
    unique file name, then alias. A link that matches no note becomes a `Missing`
    target.
 3. `monk-graph::sync_vault` reads the `id → hash` map from the graph and
-   rewrites only the notes whose hash changed. It deletes notes whose files are
-   gone. It rebuilds the `LINKS_TO`/`TAGGED` edges of changed notes, and of
+   rewrites only the notes whose hash (or typed properties) changed. It deletes notes whose files are
+   gone. It rebuilds the `LINKS_TO`/`TAGGED`/`OF_TYPE` edges of changed notes, and of
    unchanged notes with a link whose target is a name (id, file name or alias)
    of a note that appeared, vanished, was renamed or changed its aliases: only
    those links can resolve differently. `monk index --full` rebuilds them all,

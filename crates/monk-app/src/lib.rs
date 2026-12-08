@@ -8,6 +8,7 @@
 
 mod capture;
 mod template;
+mod typed;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -25,6 +26,7 @@ use serde_json::Value;
 
 pub use capture::CaptureOutcome;
 pub use template::render as render_template;
+pub use typed::NewNotePlan;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -494,6 +496,7 @@ impl App {
         }
         let mut note = monk_vault::parse_note(Path::new(path), text);
         note.mtime = Some(Local::now().timestamp_millis());
+        self.vault.schema().apply(&mut note);
         let mut notes = self.notes.write().unwrap_or_else(|e| e.into_inner());
         match notes.iter_mut().find(|n| n.path == path) {
             Some(slot) => *slot = note,

@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+blake3.workspace = true
 monk-core.workspace = true
 monk-vault.workspace = true
 serde.workspace = true

@@ -76,11 +76,11 @@ Writing to the vault:
 - [x] `monk restore` and patch previews: show a real line diff when lines are added or removed (unified hunks via `similar`, `monk_vault::diff`)
 
 Properties and types:
-- [ ] Typed properties: text, number, checkbox, date, datetime, list, link; types read from `.obsidian/types.json`; typed values in the graph; link-valued properties as `LINKS_TO {via}`
-- [ ] Types: `type:` frontmatter → `(:Type)`; definitions in `.monk/types/*.toml` (properties, template, folder, icon); `monk types`
-- [ ] `monk new <type> "<title>"`: create from the type's template in its folder
-- [ ] `monk check`: notes whose properties do not match their type
-- [ ] Collections: `Collection` notes with ordered `items:` links
+- [x] Typed properties: text, number, checkbox, date, datetime, list, link; types read from `.obsidian/types.json`; typed values in the graph (`p_<name>`); link-valued properties as `LINKS_TO {via, order}`
+- [x] Types: `type:` frontmatter → `(:Type)`; definitions in `.monk/types/*.toml` (properties, template, folder, icon); `monk types`
+- [x] `monk new <type> "<title>"`: create from the type's template in its folder (adds missing property types to `.obsidian/types.json`)
+- [x] `monk check`: notes whose properties do not match their type
+- [x] Collections: `Collection` notes with ordered `items:` links
 
 Databases:
 - [ ] `.base` files parsed (filters, formulas, sort, group, views) and evaluated over the scan (ADR 0007); parser and evaluator exist in `monk_vault::base`/`expr`, `summaries` still missing

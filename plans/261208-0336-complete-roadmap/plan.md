@@ -33,7 +33,7 @@ steps, and each starts with a scout pass before code.
 |---|-------|---------|--------|
 | 1 | [Foundation completion](./phase-01-foundation-completion.md) | 1 | Completed |
 | 2 | [Vault writing](./phase-02-vault-writing.md) | 1.5 (+5 diff) | Completed |
-| 3 | [Properties and types](./phase-03-properties-and-types.md) | 1.5 | Pending |
+| 3 | [Properties and types](./phase-03-properties-and-types.md) | 1.5 | Completed |
 | 4 | [Databases](./phase-04-databases.md) | 1.5 | Pending |
 | 5 | [Capture and periodic notes](./phase-05-capture-and-periodic-notes.md) | 1.5 | Pending |
 | 6 | [Links and content](./phase-06-links-and-content.md) | 1.5 | Pending |

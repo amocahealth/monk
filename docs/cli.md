@@ -337,7 +337,8 @@ HTML and print it.
 
 `NOTE` can be an id (`Projects/Monk`), a title or a file name; matching is
 case-insensitive. The command prints outgoing links (`(missing)` marks targets
-with no note) and backlinks.
+with no note), then links that are property values by property and position
+(`items: 1. Books/Dune` for a collection), then backlinks.
 
 ## `monk map [NOTE] [-d DEPTH] [--tags] [--tag T] [--folder F] [--query NAME] [-f html|mermaid|json] [-o PATH] [--open]`
 
@@ -413,6 +414,51 @@ created Inbox/Call the printer people.md
 $ echo "Read about CRDTs" | monk capture
 created Inbox/Read about CRDTs.md
 ```
+
+## `monk types [-f text|json]`
+
+List note types: the ones defined in `.monk/types/` and the ones notes use
+(`type: Book`), with how many notes have each and the properties a
+definition expects. Notes in the templates folder are not counted.
+
+```
+$ monk types
+Book (4 notes)  folder Books, template Templates/Book.md
+  author    link, required
+  status    text, required
+  rating    number
+...
+Collection (1 note)
+  items  link, multiple, required
+```
+
+## `monk new <TYPE> <TITLE> [--apply]`
+
+Create a note of a type: in the type's `folder`, from its `template` (or
+`Templates/<TYPE>.md` if there is one), with `type:` set and every property
+the type lists (empty). Template variables work as in the app (`{{title}}`,
+`{{date}}`). If the type names property types `.obsidian/types.json` does
+not list, they are added, so Obsidian shows the same types; keys already
+there are never changed. The dry run shows the note and the `types.json`
+diff; `--apply` creates them and re-indexes. An existing note is never
+replaced: the command refuses.
+
+## `monk check [-f text|json]`
+
+Check every note (except templates) against its type and the vault's
+property types, and the definitions against `types.json`:
+
+```
+$ monk check
+Books/Bad.md: author: Book requires author
+Books/Bad.md: rating: should be a number, is "great"
+Error: 2 problem(s) found
+```
+
+It reports unreadable type files, definitions that disagree with
+`types.json` (`types.json` wins), notes of an undefined type (when the vault
+defines any), missing required properties and values of the wrong type. The
+exit status is 1 when it finds anything, so it can run in CI or a git hook.
 
 ## `monk daily [DATE]`
 

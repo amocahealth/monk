@@ -19,7 +19,7 @@ mod sync;
 
 pub use index::{IndexError, IndexOutcome, index_vault, index_vault_full};
 pub use relate::{Params, Relate, Row};
-pub use sync::{RENAME_SIMILARITY, SyncReport, sync_vault, sync_vault_full};
+pub use sync::{PROP_PREFIX, RENAME_SIMILARITY, SyncReport, sync_vault, sync_vault_full};
 
 use std::path::PathBuf;
 

@@ -1,6 +1,6 @@
 ---
 title: "Phase 3: Properties, types and collections (PLAN.md phase 1.5)"
-status: todo
+status: completed
 priority: P1
 effort: "5d"
 dependencies: [1]
@@ -82,11 +82,11 @@ All not started.
 
 ## Todo
 
-- [ ] Scout Relate value types
-- [ ] props.rs + types.json
-- [ ] LINKS_TO {via}
-- [ ] types.rs + Type nodes + monk types
-- [ ] monk new <type>
-- [ ] monk check
-- [ ] Collections
-- [ ] Example vault types; docs; PLAN.md ticks
+- [x] Scout Relate value types
+- [x] props.rs + types.json
+- [x] LINKS_TO {via}
+- [x] types.rs + Type nodes + monk types
+- [x] monk new <type>
+- [x] monk check
+- [x] Collections
+- [x] Example vault types; docs; PLAN.md ticks

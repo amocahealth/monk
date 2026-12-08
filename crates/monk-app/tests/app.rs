@@ -183,3 +183,56 @@ fn the_watcher_reports_outside_edits() {
     assert!(changes.paths.contains(&"Arrakis.md".to_owned()));
     assert_eq!(app.search("elsewhere", 5).len(), 1, "the scan is fresh");
 }
+
+#[test]
+fn creates_a_note_from_a_type() {
+    let (dir, app) = vault();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".monk/types")).unwrap();
+    fs::write(
+        root.join(".monk/types/Book.toml"),
+        "folder = \"Books\"\ntemplate = \"Templates/Book.md\"\n[properties]\nauthor = { type = \"link\", required = true }\ngenres = \"multitext\"\nstatus = \"text\"\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join(".obsidian")).unwrap();
+    fs::write(
+        root.join(".obsidian/types.json"),
+        "{\n  \"types\": {\n    \"status\": \"text\"\n  }\n}",
+    )
+    .unwrap();
+
+    let plan = app.plan_typed_note("book", "The Dispossessed").unwrap();
+    assert_eq!(plan.type_name, "Book");
+    assert_eq!(plan.path, "Books/The Dispossessed.md");
+    assert_eq!(
+        plan.text,
+        "---\nstatus: todo\ntype: Book\nauthor:\ngenres: []\n---\n# The Dispossessed\n"
+    );
+    let (_, new) = plan.types_json.clone().unwrap();
+    assert!(new.contains("\"author\": \"text\"") && new.contains("\"genres\": \"multitext\""));
+    // Planning writes nothing.
+    assert!(!root.join("Books/The Dispossessed.md").exists());
+
+    let doc = app.create_typed_note(&plan).unwrap();
+    assert_eq!(doc.text, plan.text);
+    let note = monk_vault::Vault::open(root)
+        .unwrap()
+        .scan()
+        .unwrap()
+        .notes
+        .into_iter()
+        .find(|n| n.path == plan.path)
+        .unwrap();
+    assert_eq!(note.note_type.as_deref(), Some("Book"));
+    let author = note.props.iter().find(|p| p.key == "author").unwrap();
+    assert_eq!(author.ty, monk_core::PropType::Link);
+
+    // Again: the note exists, so nothing is planned.
+    let err = app.plan_typed_note("Book", "The Dispossessed").unwrap_err();
+    assert!(err.to_string().contains("already exists"), "{err}");
+    // An undefined type still works: no folder, no template.
+    let plan = app.plan_typed_note("Movie", "Alien").unwrap();
+    assert_eq!(plan.path, "Alien.md");
+    assert_eq!(plan.text, "---\ntype: Movie\n---\n# Alien\n");
+    assert_eq!(plan.ops.len(), 1);
+}

@@ -1,12 +1,15 @@
 # Vault format
 
 A Monk vault is a folder of Markdown files plus a `.monk/` folder. If you
-already use Obsidian, your vault works unchanged. Monk ignores `.obsidian/`.
+already use Obsidian, your vault works unchanged. Of `.obsidian/`, Monk reads
+only `types.json` (property types), and writes it only to add a type a note
+type needs, after showing the change.
 
 ```
 my-vault/
 ├── .monk/
 │   ├── config.toml      # Monk settings (safe to commit)
+│   ├── types/           # note type definitions, Book.toml, ... (safe to commit)
 │   ├── .gitignore       # ignores graph/, views/, history/, trash.jsonl and *.env
 │   ├── graph/           # Relate harness graph (derived, git-ignored)
 │   ├── views/           # maps written by `monk map` (git-ignored)
@@ -35,10 +38,53 @@ my-vault/
 | frontmatter `tags: [a, b]` or `tags: a, b` | `TAGGED` |
 | frontmatter `aliases: [...]` | Other names `[[links]]` can use to reach this note |
 | frontmatter `title:` | Overrides the title |
-| `[[links]]` inside frontmatter values | Links (e.g. `related: ["[[Other]]"]`) |
+| `[[links]]` inside frontmatter values | Links with `via` (the property) and, in a list, `order` (`related: ["[[Other]]"]`) |
+| frontmatter `type: Book` | The note's type: `OF_TYPE` to `(:Type {name: 'Book'})` |
+| any other frontmatter property | A typed value on the note, `p_<name>` (see below) |
 
 Links and tags inside fenced code blocks (```` ``` ```` / `~~~`) and inline
 `` `code` `` are ignored.
+
+## Properties and types
+
+Frontmatter properties are typed as in Obsidian ([ADR 0006](adr/0006-types-and-property-types.md)).
+A property's type comes from, in order:
+
+1. `.obsidian/types.json`, the vault-wide types Obsidian keeps
+   (`{"types": {"rating": "number"}}`);
+2. the note type's definition (below), which may also narrow `text` or
+   `multitext` to `link`;
+3. the value itself: `true` is a checkbox, `5` a number, `2026-11-28` a
+   date, `2026-11-28T09:30` a datetime, a list is `multitext`, a value made
+   only of `[[links]]` is a link, anything else text.
+
+Types: `text`, `number`, `checkbox`, `date`, `datetime`, `multitext` (also
+written `list`), `tags`, `aliases`, and Monk's `link` (Obsidian stores a link
+property as `text`, or `multitext` for several). A value that does not fit its
+type is kept as written and reported by `monk check`.
+
+A note's type is its `type:` value (`type: Book`, or `type: "[[Book]]"`). A
+type may be defined in `.monk/types/<Type>.toml`; an undefined type is still a
+type, just without a schema:
+
+```toml
+# .monk/types/Book.toml
+folder = "Books"                 # where `monk new Book` creates notes
+template = "Templates/Book.md"   # what they start from
+icon = "book"
+
+[properties]
+author = { type = "link", required = true }
+status = { type = "text", required = true }
+rating = "number"
+genres = "multitext"
+items = { type = "link", multiple = true }  # a list of links
+```
+
+A **collection** is a note of type `Collection` whose `items:` lists links;
+like every list-valued link property it keeps its order
+(`LINKS_TO {via: 'items', order: 0, 1, ...}`), and `monk links` shows it.
+The example vault's `Reading list.md` is one.
 
 ## Title
 
@@ -85,4 +131,4 @@ points to a `Missing` node. `monk stats` counts these as `missing_links`.
 ## Not yet supported
 
 Block references (`^block-id`), Dataview queries, Canvas files and attachment
-nodes. See [PLAN.md](../PLAN.md).
+nodes. Type definitions do not yet set an icon in the app. See [PLAN.md](../PLAN.md).

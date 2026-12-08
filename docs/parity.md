@@ -96,15 +96,15 @@ Status: **done**, or the phase it is planned for.
 
 | Feature | O | A | Monk | Status |
 |---|---|---|---|---|
-| Typed properties (text, number, checkbox, date, list, link) | ✓ | ✓ | Typed values in the graph; types from `.obsidian/types.json` or the type definition | 1.5 |
-| Object types with property schema | none | ✓ | `type:` + `.monk/types/*.toml`; `monk check` reports mismatches | 1.5 |
-| Create from a type, with its template | none | ✓ | `monk new <type> "<title>"` | 1.5 |
+| Typed properties (text, number, checkbox, date, list, link) | ✓ | ✓ | Typed values in the graph (`p_<name>`); types from `.obsidian/types.json`, the type definition, else the value | done |
+| Object types with property schema | none | ✓ | `type:` + `.monk/types/*.toml`; `monk types`; `monk check` reports mismatches | done |
+| Create from a type, with its template | none | ✓ | `monk new <type> "<title>"` | done |
 | Database views: table, cards/gallery, list | Bases | Sets | `.base` files evaluated over the vault ([ADR 0007](adr/0007-base-files-for-database-views.md)); `monk base <file>` prints table/JSON/CSV | 1.5 / 4 |
 | Kanban board, calendar views | plugins | ✓ | Base view types `kanban` and `calendar` | 4 |
 | Formulas and summaries in views | Bases | none | Base formulas → Cypher expressions | 1.5 |
 | Editing cells writes back | Bases | ✓ | Cell edit = frontmatter patch | 4 |
 | Inline database in a note | Bases (` ```base `) | inline set | ` ```base ` blocks rendered in notes | 4 |
-| Collections (hand-picked, ordered) | none | ✓ | `Collection` notes with `items:` | 1.5 |
+| Collections (hand-picked, ordered) | none | ✓ | `Collection` notes with `items:` (`LINKS_TO {via, order}`) | done |
 | Dataview-style queries | plugin | none | `.base` for most; raw Cypher via `monk query` for the rest | done / 1.5 |
 
 ### Organising and navigating

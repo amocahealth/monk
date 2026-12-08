@@ -257,7 +257,7 @@ fn scalar_string(y: &Yaml) -> Option<String> {
     }
 }
 
-fn yaml_to_json(y: &Yaml) -> Value {
+pub(crate) fn yaml_to_json(y: &Yaml) -> Value {
     match y {
         Yaml::String(s) => Value::String(s.clone()),
         Yaml::Integer(i) => Value::from(*i),
@@ -306,8 +306,8 @@ impl Base {
             }
         }
 
-        // Columns: the view's order, else the name plus every property seen
-        // (alphabetical: the frontmatter parser does not keep key order).
+        // Columns: the view's order, else the name plus every property in
+        // the order the notes first list them.
         let mut keys = v.order.clone();
         if keys.is_empty() {
             keys.push("file.name".into());
@@ -597,10 +597,10 @@ views:
             keys,
             [
                 "file.name",
-                "note.due",
-                "note.rating",
+                "note.type",
                 "note.status",
-                "note.type"
+                "note.rating",
+                "note.due"
             ]
         );
     }

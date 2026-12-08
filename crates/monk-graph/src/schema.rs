@@ -2,11 +2,14 @@
 //! the two in step.
 //!
 //! ```text
-//! (:Note {id, path, title, tags, aliases, body, frontmatter, hash, word_count, indexed_at})
+//! (:Note {id, path, title, tags, aliases, body, frontmatter, hash, props_hash,
+//!         word_count, type, indexed_at, p_<property>...})
 //! (:Tag {name})
 //! (:Missing {name})            // a [[link]] target with no note yet
-//! (:Note)-[:LINKS_TO {kind, heading, alias}]->(:Note|:Missing)
+//! (:Type {name})               // a note type in use (`type: Book`)
+//! (:Note)-[:LINKS_TO {kind, heading, alias, via, order}]->(:Note|:Missing)
 //! (:Note)-[:TAGGED]->(:Tag)
+//! (:Note)-[:OF_TYPE]->(:Type)
 //! ```
 //!
 //! The uniqueness constraints double as merge keys for `relate push` into
@@ -18,6 +21,7 @@ pub const STATEMENTS: &[&str] = &[
     "CREATE CONSTRAINT note_id IF NOT EXISTS FOR (n:Note) REQUIRE n.id IS UNIQUE",
     "CREATE CONSTRAINT tag_name IF NOT EXISTS FOR (t:Tag) REQUIRE t.name IS UNIQUE",
     "CREATE CONSTRAINT missing_name IF NOT EXISTS FOR (m:Missing) REQUIRE m.name IS UNIQUE",
+    "CREATE CONSTRAINT type_name IF NOT EXISTS FOR (y:Type) REQUIRE y.name IS UNIQUE",
     "CREATE INDEX note_title IF NOT EXISTS FOR (n:Note) ON (n.title)",
     "CREATE FULLTEXT INDEX note_text IF NOT EXISTS FOR (n:Note) ON EACH [n.title, n.body]",
 ];

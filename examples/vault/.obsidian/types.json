@@ -1,0 +1,18 @@
+{
+  "types": {
+    "aliases": "aliases",
+    "tags": "tags",
+    "author": "text",
+    "status": "text",
+    "rating": "number",
+    "genres": "multitext",
+    "finished": "date",
+    "cover": "text",
+    "born": "date",
+    "website": "text",
+    "due": "date",
+    "project": "text",
+    "items": "multitext",
+    "publish": "checkbox"
+  }
+}

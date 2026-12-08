@@ -1,6 +1,7 @@
 //! `monk`: the command-line front door to a Monk vault.
 
 mod share;
+mod types;
 
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
@@ -148,6 +149,34 @@ enum Cmd {
     /// today's daily note (`[app] capture` in the config). Reads stdin when
     /// no text is given. Bind it to a desktop shortcut for quick capture.
     Capture { text: Vec<String> },
+    /// List note types: those defined in `.monk/types/` and those notes
+    /// use (`type: Book`), with how many notes have each and what
+    /// properties a definition expects.
+    Types {
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
+    },
+    /// Create a note of a type: in the type's folder, from its template,
+    /// with `type:` and the type's properties. Property types the vault
+    /// does not know yet are added to `.obsidian/types.json`. Shows the
+    /// note; creates it only with --apply, and never over an existing one.
+    New {
+        /// The type, e.g. `Book` (see `monk types`).
+        #[arg(value_name = "TYPE")]
+        type_name: String,
+        /// The note's title, which is also its file name.
+        #[arg(required = true)]
+        title: Vec<String>,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Check notes against their types and the vault's property types:
+    /// missing required properties, values of the wrong type, undefined
+    /// types. Exits with status 1 when it finds a problem.
+    Check {
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
+    },
     /// Print today's (or DATE's) daily note path, creating the note if needed.
     Daily {
         /// `YYYY-MM-DD`
@@ -383,6 +412,13 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             let verb = if out.created { "created" } else { "added to" };
             println!("{verb} {}", out.path);
         }
+        Cmd::Types { format } => types::types(root, format)?,
+        Cmd::New {
+            type_name,
+            title,
+            apply,
+        } => types::new_note(root, relate, &type_name, &title.join(" "), apply)?,
+        Cmd::Check { format } => types::check(root, format)?,
         Cmd::Daily { date } => {
             println!(
                 "{}",
@@ -403,6 +439,14 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             println!("  links to ({}):", l.outgoing.len());
             for (target, exists) in &l.outgoing {
                 println!("    {target}{}", if *exists { "" } else { "  (missing)" });
+            }
+            if !l.by_property.is_empty() {
+                println!("  by property:");
+                for p in &l.by_property {
+                    let at = p.order.map(|o| format!("{}. ", o + 1)).unwrap_or_default();
+                    let missing = if p.exists { "" } else { "  (missing)" };
+                    println!("    {}: {at}{}{missing}", p.via, p.target);
+                }
             }
             println!("  linked from ({}):", l.backlinks.len());
             for source in &l.backlinks {
@@ -1295,7 +1339,9 @@ fn open_vault(flag: Option<PathBuf>) -> Result<(PathBuf, Config)> {
 fn init(path: &Path) -> Result<()> {
     fs::create_dir_all(path)?;
     let monk_dir = path.join(MONK_DIR);
-    if monk_dir.is_dir() {
+    // `.monk/types/` travels with a vault (in git, say); the config is what
+    // makes a folder a Monk vault.
+    if monk_dir.join("config.toml").is_file() {
         println!("{} is already a Monk vault", path.display());
         return Ok(());
     }
@@ -1303,10 +1349,13 @@ fn init(path: &Path) -> Result<()> {
     Config::default().save(path)?;
     // The graph is derived, history and the trash log are local state, and
     // the env file holds secrets: never commit them.
-    fs::write(
-        monk_dir.join(".gitignore"),
-        "graph/\nviews/\nhistory/\nsite/\nexports/\napp.lock\ntrash.jsonl\n*.env\n",
-    )?;
+    let ignore = monk_dir.join(".gitignore");
+    if !ignore.exists() {
+        fs::write(
+            ignore,
+            "graph/\nviews/\nhistory/\nsite/\nexports/\napp.lock\ntrash.jsonl\n*.env\n",
+        )?;
+    }
     let has_notes = fs::read_dir(path)?
         .flatten()
         .any(|e| e.path().extension().is_some_and(|x| x == "md"));

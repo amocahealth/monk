@@ -1,0 +1,7 @@
+# Someone a note links to: an author, a colleague.
+folder = "People"
+icon = "person"
+
+[properties]
+born = "date"
+website = "text"

@@ -117,6 +117,9 @@ monk doctor
 | `monk links <NOTE>` | Outgoing links (including to missing notes) and backlinks |
 | `monk map [NOTE]` | Interactive mind map and graph views (offline HTML), or a Mermaid mind map / JSON; filter by `--tag`, `--folder` or a saved `--query` |
 | `monk capture [TEXT]` | Put a thought in the inbox (or today's daily note); reads stdin without TEXT |
+| `monk types` | Note types (defined and in use) and their properties |
+| `monk new <TYPE> <TITLE> [--apply]` | Create a note from a type: its folder, template and properties |
+| `monk check` | Notes whose properties do not match their type; exit status 1 if any |
 | `monk daily [DATE]` | Path of today's (or DATE's) daily note, created if needed |
 | `monk base <FILE> [--view V] [-f table\|json\|csv]` | A `.base` database view |
 | `monk app` | Open the desktop app on the vault ([docs/app.md](docs/app.md)) |

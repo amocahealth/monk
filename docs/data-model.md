@@ -16,9 +16,10 @@ the node and whatever is attached to it survive, and the old id goes into
 ## Harness graph: vault projection (today)
 
 ```
-(:Note)-[:LINKS_TO {kind, heading, alias}]->(:Note)
-(:Note)-[:LINKS_TO {kind, heading, alias}]->(:Missing)
+(:Note)-[:LINKS_TO {kind, heading, alias, via, order}]->(:Note)
+(:Note)-[:LINKS_TO {kind, heading, alias, via, order}]->(:Missing)
 (:Note)-[:TAGGED]->(:Tag)
+(:Note)-[:OF_TYPE]->(:Type)
 ```
 
 ### `Note`
@@ -32,7 +33,10 @@ the node and whatever is attached to it survive, and the old id goes into
 | `aliases` | list<string> | Frontmatter `aliases` |
 | `body` | string | Markdown without frontmatter (full-text indexed) |
 | `frontmatter` | string | Frontmatter as a JSON string (nested maps can't be property values) |
-| `hash` | string | BLAKE3 of the file; unchanged hash means the node is skipped on sync |
+| `hash` | string | BLAKE3 of the file; unchanged hash (and `props_hash`) means the node is skipped on sync |
+| `props_hash` | string | BLAKE3 of the note's type and typed properties: changes when `.obsidian/types.json` or `.monk/types/` retype an unchanged file |
+| `type` | string | The note type (`type: Book`), spelled as its definition spells it; absent without one |
+| `p_<property>` | as typed | Each frontmatter property but `tags`, `aliases` and `type`, by its type ([vault-format.md](vault-format.md#properties-and-types)): text and link targets as strings, numbers, booleans, dates as `YYYY-MM-DD` and datetimes as `YYYY-MM-DDTHH:MM:SS` strings (they sort and compare as text; `date(n.p_due)` makes a date), lists of strings. A value that does not fit its type is stored as written, and a map or mixed list as JSON text. Gone from the node when gone from the frontmatter |
 | `word_count` | int | Words outside code blocks |
 | `former_ids` | list<string> | Ids the note had before it was renamed, oldest first; never contains the current id. Absent until the first rename |
 | `indexed_at` | datetime | When the node was last written |
@@ -43,8 +47,9 @@ the node and whatever is attached to it survive, and the old id goes into
 |---|---|---|
 | `Tag` | `name` (**unique**) | `project`, `area/health`, … |
 | `Missing` | `name` (**unique**) | A `[[link]]` target with no note, as written. Shows notes you have linked to but not yet written |
+| `Type` | `name` (**unique**) | A note type in use (`Book`); types defined in `.monk/types/` but used by no note have no node |
 
-Orphaned `Tag` and `Missing` nodes are deleted at the end of every sync.
+Orphaned `Tag`, `Missing` and `Type` nodes are deleted at the end of every sync.
 
 ### `LINKS_TO`
 
@@ -53,6 +58,8 @@ Orphaned `Tag` and `Missing` nodes are deleted at the end of every sync.
 | `kind` | `link` (`[[x]]`, `[t](x.md)`) or `embed` (`![[x]]`) |
 | `heading` | `Goals` in `[[x#Goals]]`, else absent |
 | `alias` | `the plan` in `[[x\|the plan]]`, else absent |
+| `via` | The frontmatter property the link is the value of (`author` for `author: "[[Jane]]"`); absent for links in the body |
+| `order` | The link's position in that property's list, from 0 (a collection's `items`); absent for a single value |
 
 Embeds of non-Markdown files (`![[diagram.png]]`) are attachments and create no
 edge (attachment nodes are planned).
@@ -64,6 +71,7 @@ edge (attachment nodes are planned).
 | `note_id` | uniqueness | `Note.id` |
 | `tag_name` | uniqueness | `Tag.name` |
 | `missing_name` | uniqueness | `Missing.name` |
+| `type_name` | uniqueness | `Type.name` |
 | `note_title` | range | `Note.title` |
 | `note_text` | full-text | `Note.title`, `Note.body` |
 

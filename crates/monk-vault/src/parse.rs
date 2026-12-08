@@ -4,8 +4,6 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use gray_matter::Matter;
-use gray_matter::engine::YAML;
 use monk_core::{Link, LinkKind, Note, NoteId};
 use regex::Regex;
 use serde_json::Value;
@@ -168,20 +166,56 @@ pub fn parse_note(rel_path: &Path, text: &str) -> Note {
         word_count: prose.split_whitespace().count(),
         hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
         mtime: None,
+        note_type: crate::props::note_type(&frontmatter),
+        props: crate::props::inferred(&frontmatter),
         frontmatter,
         body,
         id,
     }
 }
 
-fn split_frontmatter(text: &str) -> (Value, String) {
-    if !text.starts_with("---") {
+/// The frontmatter (as JSON, keys in file order) and the body after it.
+/// Frontmatter is a YAML block between a first line `---` and the next
+/// line `---` (or `...`); YAML that does not parse to a map, or no
+/// closing line, leaves the whole text as the body.
+pub(crate) fn split_frontmatter(text: &str) -> (Value, String) {
+    let Some((matter, body)) = frontmatter_block(text) else {
         return (Value::Null, text.to_owned());
-    }
-    match Matter::<YAML>::new().parse::<Value>(text) {
-        Ok(parsed) => (parsed.data.unwrap_or(Value::Null), parsed.content),
+    };
+    match yaml_rust2::YamlLoader::load_from_str(matter) {
+        Ok(docs) => match docs.into_iter().next() {
+            None | Some(yaml_rust2::Yaml::Null) => (Value::Null, body.to_owned()),
+            Some(doc @ yaml_rust2::Yaml::Hash(_)) => {
+                (crate::base::yaml_to_json(&doc), body.to_owned())
+            }
+            Some(_) => (Value::Null, text.to_owned()),
+        },
         Err(_) => (Value::Null, text.to_owned()),
     }
+}
+
+/// The YAML between the delimiters, and the text after the closing line.
+fn frontmatter_block(text: &str) -> Option<(&str, &str)> {
+    let first = text.split_inclusive('\n').next()?;
+    if first.trim_end_matches(['\n', '\r']) != "---" {
+        return None;
+    }
+    let start = first.len();
+    let mut at = start;
+    for line in text[start..].split_inclusive('\n') {
+        let bare = line.trim_end_matches(['\n', '\r']);
+        if bare == "---" || bare == "..." {
+            let body = &text[at + line.len()..];
+            // The body starts at its first line of text and has no final line
+            // break (what Monk's earlier YAML parser gave).
+            let body = body.trim_start_matches(['\r', '\n']);
+            let body = body.strip_suffix('\n').unwrap_or(body);
+            let body = body.strip_suffix('\r').unwrap_or(body);
+            return Some((&text[start..at], body));
+        }
+        at += line.len();
+    }
+    None
 }
 
 /// A frontmatter key that may hold a list, or one comma/space separated
@@ -254,44 +288,7 @@ fn first_h1(prose: &str) -> Option<String> {
 
 fn extract_links(prose: &str, frontmatter: &Value) -> Vec<Link> {
     let mut links = Vec::new();
-    let mut push = |target: &str, heading: Option<&str>, alias: Option<&str>, kind| {
-        let target = target.trim();
-        if target.is_empty() {
-            return;
-        }
-        links.push(Link {
-            target: target.to_owned(),
-            heading: heading
-                .map(str::trim)
-                .filter(|h| !h.is_empty())
-                .map(str::to_owned),
-            alias: alias
-                .map(str::trim)
-                .filter(|a| !a.is_empty())
-                .map(str::to_owned),
-            kind,
-        });
-    };
-
-    // Wikilinks in frontmatter values (e.g. `related: "[[Other]]"`) count too.
-    let mut fm_text = String::new();
-    collect_strings(frontmatter, &mut fm_text);
-
-    for source in [prose, fm_text.as_str()] {
-        for cap in WIKILINK.captures_iter(source) {
-            let kind = if &cap[1] == "!" {
-                LinkKind::Embed
-            } else {
-                LinkKind::Link
-            };
-            let (target, heading) = unescape_pipe(
-                &cap[2],
-                cap.get(3).map(|m| m.as_str()),
-                cap.get(4).is_some(),
-            );
-            push(target, heading, cap.get(4).map(|m| m.as_str()), kind);
-        }
-    }
+    wikilinks_in(prose, None, None, &mut links);
     for cap in MD_LINK.captures_iter(prose) {
         let l = md_link(&cap);
         if is_external(l.target.as_str()) {
@@ -310,9 +307,90 @@ fn extract_links(prose: &str, frontmatter: &Value) -> Vec<Link> {
         };
         let target = target.trim_start_matches("./");
         let target = target.strip_suffix(".md").unwrap_or(target);
-        push(target, heading.as_deref(), None, LinkKind::Link);
+        push_link(
+            &mut links,
+            target,
+            heading.as_deref(),
+            None,
+            LinkKind::Link,
+            None,
+            None,
+        );
+    }
+
+    // Wikilinks in frontmatter values (`author: "[[Jane]]"`) count too, and
+    // remember the property; an item of a list keeps its position.
+    match frontmatter {
+        Value::Object(map) => {
+            for (key, value) in map {
+                let mut text = String::new();
+                match value {
+                    Value::Array(items) => {
+                        for (i, item) in items.iter().enumerate() {
+                            text.clear();
+                            collect_strings(item, &mut text);
+                            wikilinks_in(&text, Some(key), Some(i), &mut links);
+                        }
+                    }
+                    _ => {
+                        collect_strings(value, &mut text);
+                        wikilinks_in(&text, Some(key), None, &mut links);
+                    }
+                }
+            }
+        }
+        other => {
+            let mut text = String::new();
+            collect_strings(other, &mut text);
+            wikilinks_in(&text, None, None, &mut links);
+        }
     }
     links
+}
+
+fn wikilinks_in(source: &str, via: Option<&str>, order: Option<usize>, links: &mut Vec<Link>) {
+    for cap in WIKILINK.captures_iter(source) {
+        let kind = if &cap[1] == "!" {
+            LinkKind::Embed
+        } else {
+            LinkKind::Link
+        };
+        let (target, heading) = unescape_pipe(
+            &cap[2],
+            cap.get(3).map(|m| m.as_str()),
+            cap.get(4).is_some(),
+        );
+        let alias = cap.get(4).map(|m| m.as_str());
+        push_link(links, target, heading, alias, kind, via, order);
+    }
+}
+
+fn push_link(
+    links: &mut Vec<Link>,
+    target: &str,
+    heading: Option<&str>,
+    alias: Option<&str>,
+    kind: LinkKind,
+    via: Option<&str>,
+    order: Option<usize>,
+) {
+    let target = target.trim();
+    if target.is_empty() {
+        return;
+    }
+    let clean = |s: Option<&str>| {
+        s.map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    links.push(Link {
+        target: target.to_owned(),
+        heading: clean(heading),
+        alias: clean(alias),
+        kind,
+        via: via.map(str::to_owned),
+        order,
+    });
 }
 
 fn collect_strings(v: &Value, out: &mut String) {
@@ -447,9 +525,24 @@ mod tests {
 
     #[test]
     fn frontmatter_wikilinks_and_aliases() {
-        let n = parse("---\naliases: [MN]\nrelated:\n  - \"[[Other]]\"\n---\nbody");
+        let n = parse(
+            "---\naliases: [MN]\nrelated:\n  - \"[[Other]]\"\n  - x\n  - \"[[Third]]\"\nauthor: \"[[Jane]]\"\n---\nbody [[Body]]",
+        );
         assert_eq!(n.aliases, ["MN"]);
-        assert_eq!(n.links[0].target, "Other");
+        let links: Vec<_> = n
+            .links
+            .iter()
+            .map(|l| (l.target.as_str(), l.via.as_deref(), l.order))
+            .collect();
+        assert_eq!(
+            links,
+            [
+                ("Body", None, None),
+                ("Other", Some("related"), Some(0)),
+                ("Third", Some("related"), Some(2)),
+                ("Jane", Some("author"), None),
+            ]
+        );
     }
 
     #[test]

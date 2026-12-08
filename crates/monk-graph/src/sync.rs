@@ -28,6 +28,9 @@ pub struct SyncReport {
 /// What the graph already holds about a note.
 struct Known {
     hash: String,
+    /// [`props_hash`] when the node was written: types can change while
+    /// the file does not (`.obsidian/types.json`, `.monk/types/`).
+    props_hash: String,
     former_ids: Vec<String>,
     aliases: Vec<String>,
 }
@@ -67,18 +70,20 @@ pub fn sync_vault_full(relate: &Relate, notes: &[Note]) -> Result<SyncReport, Gr
 fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, GraphError> {
     let existing: HashMap<String, Known> = relate
         .query(
-            "MATCH (n:Note) RETURN n.id AS id, n.hash AS hash, n.former_ids AS former_ids,
-                    n.aliases AS aliases",
+            "MATCH (n:Note) RETURN n.id AS id, n.hash AS hash, n.props_hash AS props_hash,
+                    n.former_ids AS former_ids, n.aliases AS aliases",
             &params! {},
         )?
         .into_iter()
         .filter_map(|r| {
             let id = r.get("id")?.as_str()?.to_owned();
-            let hash = r
-                .get("hash")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
+            let text = |k: &str| {
+                r.get(k)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            let (hash, props_hash) = (text("hash"), text("props_hash"));
             let strings = |k: &str| -> Vec<String> {
                 r.get(k)
                     .and_then(Value::as_array)
@@ -94,6 +99,7 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
                 id,
                 Known {
                     hash,
+                    props_hash,
                     former_ids,
                     aliases,
                 },
@@ -110,6 +116,12 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
     let mut changed_keys: HashSet<String> = HashSet::new();
     for n in notes {
         match existing.get(n.id.as_str()) {
+            Some(k) if k.hash == n.hash && k.props_hash != props_hash(n) => {
+                // Same file, new types: rewrite the node and its type edge.
+                report.updated += 1;
+                upserts.push(note_row(n));
+                dirty.insert(n.id.as_str());
+            }
             Some(k) if k.hash == n.hash => {
                 report.unchanged += 1;
                 if full {
@@ -189,6 +201,8 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
                 "kind": l.link.kind.as_str(),
                 "heading": l.link.heading,
                 "alias": l.link.alias,
+                "via": l.link.via,
+                "order": l.link.order,
             })
         };
         let counted = match &l.target {
@@ -214,6 +228,11 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
                 .map(move |t| json!({ "from": n.id.as_str(), "name": t }))
         })
         .collect();
+    let types: Vec<Value> = notes
+        .iter()
+        .filter(|n| dirty.contains(n.id.as_str()))
+        .filter_map(|n| Some(json!({ "from": n.id.as_str(), "name": n.note_type.as_ref()? })))
+        .collect();
     let mut dirty: Vec<&str> = dirty.into_iter().collect();
     dirty.sort_unstable();
 
@@ -227,23 +246,31 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
              MATCH (n:Note {id: r.from})
              SET n.id = r.to, n.former_ids = r.former_ids",
         "MATCH (n:Note) WHERE n.id IN $removed DETACH DELETE n",
+        // The node's properties are replaced as a whole, so a property
+        // removed from the frontmatter leaves the node too; only what the
+        // vault does not own (`former_ids`) is carried over.
         "UNWIND $notes AS r
              MERGE (n:Note {id: r.id})
-             SET n.path = r.path, n.title = r.title, n.tags = r.tags,
-                 n.aliases = r.aliases, n.body = r.body, n.frontmatter = r.frontmatter,
-                 n.hash = r.hash, n.word_count = r.word_count, n.indexed_at = datetime()",
-        "MATCH (a:Note)-[e:LINKS_TO|TAGGED]->() WHERE a.id IN $dirty DELETE e",
+             WITH n, r, n.former_ids AS former
+             SET n = r.node, n.former_ids = former, n.indexed_at = datetime()",
+        "MATCH (a:Note)-[e:LINKS_TO|TAGGED|OF_TYPE]->() WHERE a.id IN $dirty DELETE e",
         "UNWIND $links AS l
              MATCH (a:Note {id: l.from}) MATCH (b:Note {id: l.to})
-             CREATE (a)-[:LINKS_TO {kind: l.kind, heading: l.heading, alias: l.alias}]->(b)",
+             CREATE (a)-[:LINKS_TO {kind: l.kind, heading: l.heading, alias: l.alias,
+                                    via: l.via, order: l.order}]->(b)",
         "UNWIND $missing AS l
              MATCH (a:Note {id: l.from}) MERGE (m:Missing {name: l.to})
-             CREATE (a)-[:LINKS_TO {kind: l.kind, heading: l.heading, alias: l.alias}]->(m)",
+             CREATE (a)-[:LINKS_TO {kind: l.kind, heading: l.heading, alias: l.alias,
+                                    via: l.via, order: l.order}]->(m)",
+        "UNWIND $types AS t
+             MATCH (a:Note {id: t.from}) MERGE (y:Type {name: t.name})
+             CREATE (a)-[:OF_TYPE]->(y)",
         "UNWIND $tags AS t
              MATCH (a:Note {id: t.from}) MERGE (g:Tag {name: t.name})
              CREATE (a)-[:TAGGED]->(g)",
         "MATCH (m:Missing) WHERE NOT EXISTS { (m)<-[:LINKS_TO]-() } DELETE m",
         "MATCH (g:Tag) WHERE NOT EXISTS { (g)<-[:TAGGED]-() } DELETE g",
+        "MATCH (y:Type) WHERE NOT EXISTS { (y)<-[:OF_TYPE]-() } DELETE y",
     ]);
     relate.transaction(
         &statements,
@@ -255,6 +282,7 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
             "links" => links,
             "missing" => missing,
             "tags" => tags,
+            "types" => types,
         },
     )?;
     Ok(report)
@@ -428,18 +456,60 @@ fn pair_renames<'a>(
 }
 
 fn note_row(n: &Note) -> Value {
-    json!({
-        "id": n.id.as_str(),
-        "path": n.path,
-        "title": n.title,
-        "tags": n.tags,
-        "aliases": n.aliases,
-        "body": n.body,
-        // Nested maps are not valid property values; keep the raw JSON.
-        "frontmatter": n.frontmatter.to_string(),
-        "hash": n.hash,
-        "word_count": n.word_count,
-    })
+    let mut node = serde_json::Map::new();
+    node.insert("id".into(), json!(n.id.as_str()));
+    node.insert("path".into(), json!(n.path));
+    node.insert("title".into(), json!(n.title));
+    node.insert("tags".into(), json!(n.tags));
+    node.insert("aliases".into(), json!(n.aliases));
+    node.insert("body".into(), json!(n.body));
+    // Nested maps are not valid property values; keep the raw JSON.
+    node.insert("frontmatter".into(), json!(n.frontmatter.to_string()));
+    node.insert("hash".into(), json!(n.hash));
+    node.insert("props_hash".into(), json!(props_hash(n)));
+    node.insert("word_count".into(), json!(n.word_count));
+    node.insert("type".into(), json!(n.note_type));
+    for p in &n.props {
+        node.insert(format!("{PROP_PREFIX}{}", p.key), property_value(&p.value));
+    }
+    json!({ "id": n.id.as_str(), "node": node })
+}
+
+/// Typed frontmatter properties are stored on the note node under this
+/// prefix (`rating` -> `p_rating`), so they never clash with Monk's own.
+pub const PROP_PREFIX: &str = "p_";
+
+/// A digest of what the scan's types made of the note: its type and its
+/// typed properties.
+fn props_hash(n: &Note) -> String {
+    let typed = json!({ "type": n.note_type, "props": n.props });
+    blake3::hash(typed.to_string().as_bytes())
+        .to_hex()
+        .to_string()
+}
+
+/// A property value the graph can hold: a scalar or a list of one kind of
+/// scalar. Anything else (a map, a mixed or nested list) is kept as JSON
+/// text.
+fn property_value(v: &Value) -> Value {
+    let kind = |v: &Value| match v {
+        Value::String(_) => Some(0),
+        Value::Number(_) => Some(1),
+        Value::Bool(_) => Some(2),
+        _ => None,
+    };
+    match v {
+        Value::Null | Value::String(_) | Value::Number(_) | Value::Bool(_) => v.clone(),
+        Value::Array(items) => {
+            let first = items.first().and_then(kind);
+            if first.is_some() && items.iter().all(|i| kind(i) == first) {
+                v.clone()
+            } else {
+                Value::String(v.to_string())
+            }
+        }
+        Value::Object(_) => Value::String(v.to_string()),
+    }
 }
 
 #[cfg(test)]
