@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [[bin]]
 name = "monk"
@@ -15,7 +16,9 @@ monk-core.workspace = true
 monk-vault.workspace = true
 monk-graph.workspace = true
 monk-view.workspace = true
+monk-app.workspace = true
 anyhow.workspace = true
+chrono.workspace = true
 clap.workspace = true
 serde_json.workspace = true
 

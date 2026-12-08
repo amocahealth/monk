@@ -7,9 +7,11 @@ plain Markdown files in a folder you own. Monk turns that folder into a queryabl
 knowledge graph and adds a Claude-powered agent that can search, connect and
 tidy your notes. Any change it wants to make to a file waits for your approval.
 
-> **Status: early (v0.1).** The vault indexer, the Relate harness graph and the
-> `monk` CLI work today. Neo4j long-term memory, the agent and the desktop UI are
-> planned. See [PLAN.md](PLAN.md).
+> **Status: early (v0.1).** The vault indexer, the Relate harness graph, the
+> `monk` CLI and a first desktop app ([docs/app.md](docs/app.md)) work today.
+> More of Obsidian and AnyType's features (typed notes, more database views,
+> canvas), Neo4j long-term memory and the agent are planned. See
+> [PLAN.md](PLAN.md) and [docs/parity.md](docs/parity.md).
 
 ---
 
@@ -102,8 +104,18 @@ monk doctor
 | `monk init [PATH]` | Make a folder a Monk vault (creates `.monk/`) |
 | `monk index` | Scan the vault and update the harness graph incrementally |
 | `monk watch` | Index, then re-index automatically as you edit notes |
+| `monk fix-links [--apply]` | Show (then, with `--apply`, write) fixes for links that use a renamed note's old name |
+| `monk mv <NOTE> <TO> [--apply]` | Move or rename a note and fix every link to it |
+| `monk rm <NOTE\|PATH> [--apply]` | Move a note or file to `.trash/` |
+| `monk trash list` / `restore <PATH> [--apply]` | What is in `.trash/`; put a file back |
+| `monk history <NOTE>` | Earlier versions of a note (`.monk/history/`) |
+| `monk restore <NOTE> <VERSION> [--apply]` | Put an earlier version back |
 | `monk links <NOTE>` | Outgoing links (including to missing notes) and backlinks |
 | `monk map [NOTE]` | Interactive mind map and graph views (offline HTML), or a Mermaid mind map / JSON |
+| `monk capture [TEXT]` | Put a thought in the inbox (or today's daily note); reads stdin without TEXT |
+| `monk daily [DATE]` | Path of today's (or DATE's) daily note, created if needed |
+| `monk base <FILE> [--view V] [-f table\|json\|csv]` | A `.base` database view |
+| `monk app` | Open the desktop app on the vault ([docs/app.md](docs/app.md)) |
 | `monk search <TEXT>` | Full-text search over titles and bodies |
 | `monk stats` | Notes, tags, links, missing links |
 | `monk query <CYPHER> [--write]` | Raw openCypher on the harness graph, read-only by default |
@@ -133,6 +145,7 @@ docs/           architecture, data model, guides, ADRs
 - [Vault format](docs/vault-format.md): which Markdown conventions Monk understands
 - [Agent](docs/agent.md): the Claude agent's tools, approval flow and model settings
 - [Configuration](docs/configuration.md) · [CLI](docs/cli.md) · [Development](docs/development.md)
+- [Feature parity](docs/parity.md): every Obsidian and AnyType feature, and how Monk does it locally
 - [Decisions (ADRs)](docs/adr/) · [Plan and roadmap](PLAN.md)
 
 ## Principles

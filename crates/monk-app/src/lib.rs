@@ -1,0 +1,545 @@
+//! The core of the Monk desktop app, kept free of any GUI code so that the
+//! CLI, tests and the window (`monk-desktop`) share it.
+//!
+//! [`App`] holds the latest scan of the vault in memory (the file tree,
+//! quick switcher, backlinks, search and database views read it), writes
+//! through `monk_vault`'s hash-checked paths, and keeps the Relate harness
+//! graph in sync as the single writer while the app runs.
+
+mod capture;
+mod template;
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+use std::thread;
+use std::time::Duration;
+
+use chrono::Local;
+use monk_core::{Config, MONK_DIR, Note};
+use monk_graph::{Relate, sync_vault};
+use monk_vault::base::{self, BaseResult, Clock};
+use monk_vault::{Debounce, FileEntry, Resolver, Saved, Target, Vault, VaultWatcher, frontmatter};
+use serde::Serialize;
+use serde_json::Value;
+
+pub use capture::CaptureOutcome;
+pub use template::render as render_template;
+
+#[derive(Debug, thiserror::Error)]
+pub enum AppError {
+    #[error(transparent)]
+    Vault(#[from] monk_vault::VaultError),
+    #[error(transparent)]
+    Edit(#[from] monk_vault::EditError),
+    #[error(transparent)]
+    Config(#[from] monk_core::ConfigError),
+    #[error(transparent)]
+    Base(#[from] base::BaseError),
+    #[error(transparent)]
+    Watch(#[from] monk_vault::WatchError),
+    #[error("{0}")]
+    Invalid(String),
+}
+
+/// A text file opened for editing.
+#[derive(Debug, Clone, Serialize)]
+pub struct Doc {
+    pub path: String,
+    pub text: String,
+    pub hash: String,
+}
+
+/// A note as the quick switcher and `[[` autocomplete see it.
+#[derive(Debug, Clone, Serialize)]
+pub struct NoteMeta {
+    pub path: String,
+    pub id: String,
+    pub title: String,
+    pub aliases: Vec<String>,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Backlink {
+    pub path: String,
+    pub title: String,
+    /// The first line in the source that links here, as context.
+    pub line: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Hit {
+    pub path: String,
+    pub title: String,
+    pub snippet: String,
+}
+
+/// What changed on disk since the last refresh.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Changes {
+    /// Vault-relative paths that were written, created, renamed or deleted.
+    pub paths: Vec<String>,
+}
+
+pub struct App {
+    root: PathBuf,
+    vault: Vault,
+    config: Config,
+    relate: Option<Relate>,
+    notes: RwLock<Vec<Note>>,
+}
+
+impl App {
+    /// Open the vault at `root` (which must hold `.monk/`) and scan it.
+    pub fn open(root: impl Into<PathBuf>) -> Result<App, AppError> {
+        let root: PathBuf = root.into();
+        if !root.join(MONK_DIR).is_dir() {
+            return Err(AppError::Invalid(format!(
+                "{} is not a Monk vault (run `monk init` there first)",
+                root.display()
+            )));
+        }
+        let config = Config::load(&root)?;
+        let vault = Vault::open(&root)?;
+        let relate = Relate::new(&config.graph.relate_bin, config.graph_path(&root));
+        // The graph is optional for the app: without `relate` everything but
+        // the harness graph still works.
+        let relate = relate.version().is_ok().then_some(relate);
+        let notes = vault.scan()?.notes;
+        let app = App {
+            root,
+            vault,
+            config,
+            relate,
+            notes: RwLock::new(notes),
+        };
+        app.sync_graph();
+        Ok(app)
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    pub fn has_graph(&self) -> bool {
+        self.relate.is_some()
+    }
+
+    fn notes(&self) -> std::sync::RwLockReadGuard<'_, Vec<Note>> {
+        self.notes.read().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Re-scan the vault and sync the graph. Returns the notes whose
+    /// content changed, appeared or disappeared.
+    pub fn refresh(&self) -> Result<Vec<String>, AppError> {
+        let fresh = self.vault.scan()?.notes;
+        let changed = {
+            let old = self.notes();
+            let before: BTreeSet<(&str, &str)> = old
+                .iter()
+                .map(|n| (n.path.as_str(), n.hash.as_str()))
+                .collect();
+            let after: BTreeSet<(&str, &str)> = fresh
+                .iter()
+                .map(|n| (n.path.as_str(), n.hash.as_str()))
+                .collect();
+            before
+                .symmetric_difference(&after)
+                .map(|(p, _)| (*p).to_owned())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect()
+        };
+        *self.notes.write().unwrap_or_else(|e| e.into_inner()) = fresh;
+        self.sync_graph();
+        Ok(changed)
+    }
+
+    fn sync_graph(&self) {
+        let Some(relate) = &self.relate else { return };
+        let notes = self.notes().clone();
+        for attempt in 1..=3u64 {
+            match sync_vault(relate, &notes) {
+                Ok(_) => return,
+                Err(e) if e.is_retryable() && attempt < 3 => {
+                    thread::sleep(Duration::from_millis(250 * attempt));
+                }
+                Err(e) => {
+                    eprintln!("monk: graph sync failed (the app keeps working): {e}");
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Watch the vault; call `on_change` after each burst of changes has
+    /// been scanned. Runs until the process exits.
+    pub fn watch(
+        self: &Arc<Self>,
+        on_change: impl Fn(Changes) + Send + 'static,
+    ) -> Result<(), AppError> {
+        let watcher = VaultWatcher::new(&self.root)?;
+        let app = Arc::clone(self);
+        thread::Builder::new()
+            .name("monk-watch".into())
+            .spawn(move || {
+                let debounce = Debounce {
+                    quiet: Duration::from_millis(200),
+                    ..Debounce::default()
+                };
+                loop {
+                    let batch = match watcher.next_batch(debounce, None) {
+                        Ok(Some(b)) => b,
+                        Ok(None) => return,
+                        Err(e) => {
+                            eprintln!("monk: watcher stopped: {e}");
+                            return;
+                        }
+                    };
+                    let mut paths: BTreeSet<String> =
+                        batch.paths.iter().map(|p| slash_path(p)).collect();
+                    match app.refresh() {
+                        Ok(changed) => paths.extend(changed),
+                        Err(e) => eprintln!("monk: re-scan failed: {e}"),
+                    }
+                    on_change(Changes {
+                        paths: paths.into_iter().collect(),
+                    });
+                }
+            })
+            .map_err(|e| AppError::Invalid(format!("cannot start the watcher: {e}")))?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------ reading
+
+    pub fn files(&self) -> Result<Vec<FileEntry>, AppError> {
+        Ok(self.vault.files()?)
+    }
+
+    pub fn note_index(&self) -> Vec<NoteMeta> {
+        self.notes()
+            .iter()
+            .map(|n| NoteMeta {
+                path: n.path.clone(),
+                id: n.id.as_str().to_owned(),
+                title: n.title.clone(),
+                aliases: n.aliases.clone(),
+                tags: n.tags.clone(),
+            })
+            .collect()
+    }
+
+    /// Every tag with how many notes use it, most used first.
+    pub fn tags(&self) -> Vec<(String, usize)> {
+        let mut counts = std::collections::BTreeMap::<String, usize>::new();
+        for n in self.notes().iter() {
+            for t in &n.tags {
+                *counts.entry(t.clone()).or_default() += 1;
+            }
+        }
+        let mut v: Vec<_> = counts.into_iter().collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        v
+    }
+
+    /// Every frontmatter key in use, with the values seen (for property
+    /// pickers and kanban columns), sorted.
+    pub fn properties(&self) -> Vec<(String, Vec<Value>)> {
+        let mut map = std::collections::BTreeMap::<String, Vec<Value>>::new();
+        for n in self.notes().iter() {
+            if let Value::Object(m) = &n.frontmatter {
+                for (k, v) in m {
+                    let seen = map.entry(k.clone()).or_default();
+                    if !v.is_null() && !seen.contains(v) && seen.len() < 50 {
+                        seen.push(v.clone());
+                    }
+                }
+            }
+        }
+        map.into_iter().collect()
+    }
+
+    pub fn read(&self, path: &str) -> Result<Doc, AppError> {
+        let (text, hash) = self.vault.read_text(path)?;
+        Ok(Doc {
+            path: path.to_owned(),
+            text,
+            hash,
+        })
+    }
+
+    pub fn read_bytes(&self, path: &str) -> Result<Vec<u8>, AppError> {
+        Ok(self.vault.read_bytes(path)?)
+    }
+
+    /// The note a `[[link]]` target points to, as a path.
+    pub fn resolve(&self, target: &str) -> Option<String> {
+        let notes = self.notes();
+        let resolver = Resolver::new(&notes);
+        match resolver.resolve(target) {
+            Target::Note(id) => notes.iter().find(|n| n.id == id).map(|n| n.path.clone()),
+            Target::Missing(_) => None,
+        }
+    }
+
+    pub fn backlinks(&self, path: &str) -> Vec<Backlink> {
+        let notes = self.notes();
+        let Some(target) = notes.iter().find(|n| n.path == path) else {
+            return Vec::new();
+        };
+        let resolver = Resolver::new(&notes);
+        let mut out = Vec::new();
+        for n in notes.iter().filter(|n| n.path != path) {
+            let link = n.links.iter().find(
+                |l| matches!(resolver.resolve(&l.target), Target::Note(ref id) if *id == target.id),
+            );
+            if let Some(link) = link {
+                let line = n
+                    .body
+                    .lines()
+                    .find(|l| l.contains(&link.target))
+                    .unwrap_or_default()
+                    .trim()
+                    .chars()
+                    .take(200)
+                    .collect();
+                out.push(Backlink {
+                    path: n.path.clone(),
+                    title: n.title.clone(),
+                    line,
+                });
+            }
+        }
+        out.sort_by_key(|a| a.title.to_lowercase());
+        out
+    }
+
+    /// Case-insensitive search: every word must appear in the title or
+    /// body. Title matches rank first.
+    pub fn search(&self, query: &str, limit: usize) -> Vec<Hit> {
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        if words.is_empty() {
+            return Vec::new();
+        }
+        let mut hits: Vec<(u8, Hit)> = Vec::new();
+        for n in self.notes().iter() {
+            let title = n.title.to_lowercase();
+            let body = n.body.to_lowercase();
+            if !words.iter().all(|w| title.contains(w) || body.contains(w)) {
+                continue;
+            }
+            let rank = u8::from(!words.iter().all(|w| title.contains(w)));
+            hits.push((
+                rank,
+                Hit {
+                    path: n.path.clone(),
+                    title: n.title.clone(),
+                    snippet: snippet(&n.body, &body, &words[0]),
+                },
+            ));
+        }
+        hits.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.title.cmp(&b.1.title)));
+        hits.into_iter().take(limit).map(|(_, h)| h).collect()
+    }
+
+    /// Run a view of a `.base` file. `view` is a view name or index; the
+    /// first view when `None`.
+    pub fn base(&self, path: &str, view: Option<&str>) -> Result<BaseResult, AppError> {
+        let (text, _) = self.vault.read_text(path)?;
+        self.base_text(&text, view)
+    }
+
+    /// Like [`App::base`] for `.base` text that is not saved yet.
+    pub fn base_text(&self, text: &str, view: Option<&str>) -> Result<BaseResult, AppError> {
+        let b = base::parse_base(text)?;
+        let index = match view {
+            None => 0,
+            Some(v) => b
+                .view_index(v)
+                .or_else(|| v.parse().ok())
+                .ok_or_else(|| AppError::Invalid(format!("no view named {v:?}")))?,
+        };
+        Ok(b.run(index, &self.notes(), &clock())?)
+    }
+
+    // ------------------------------------------------------------ writing
+
+    /// Save text the user typed. See [`Vault::write_text`].
+    pub fn save(&self, path: &str, base_hash: Option<&str>, text: &str) -> Result<Saved, AppError> {
+        let saved = self.vault.write_text(path, base_hash, text)?;
+        if matches!(saved, Saved::Written { .. }) {
+            self.note_written(path, text);
+        }
+        Ok(saved)
+    }
+
+    /// Set one frontmatter property, as a view cell edit does. The note is
+    /// read fresh and written only if it did not change in between, so the
+    /// edit merges with whatever else is in the file.
+    pub fn set_property(&self, path: &str, key: &str, value: &Value) -> Result<Saved, AppError> {
+        let key = key.strip_prefix("note.").unwrap_or(key);
+        if key.is_empty() || key.starts_with("file.") || key.starts_with("formula.") {
+            return Err(AppError::Invalid(format!("{key} cannot be edited")));
+        }
+        for _ in 0..3 {
+            let (text, hash) = self.vault.read_text(path)?;
+            let new = frontmatter::set_property(&text, key, value);
+            match self.save(path, Some(&hash), &new)? {
+                Saved::Conflict { .. } => continue,
+                written => return Ok(written),
+            }
+        }
+        Ok(Saved::Conflict { current: None })
+    }
+
+    /// Create a note in `folder` with `properties` in its frontmatter, from
+    /// a template when one is given.
+    pub fn create_note(
+        &self,
+        folder: &str,
+        title: &str,
+        template: Option<&str>,
+        properties: &serde_json::Map<String, Value>,
+    ) -> Result<Doc, AppError> {
+        let title = if title.trim().is_empty() {
+            "Untitled"
+        } else {
+            title.trim()
+        };
+        let mut text = match template {
+            Some(t) => template::render(&self.vault.read_text(t)?.0, title, &Local::now()),
+            None => String::new(),
+        };
+        for (k, v) in properties {
+            text = frontmatter::set_property(&text, k, v);
+        }
+        let path = self.vault.create_note(folder, title, &text)?;
+        self.note_written(&path, &text);
+        self.read(&path)
+    }
+
+    /// Create a `.base` or `.canvas` file.
+    pub fn create_file(
+        &self,
+        folder: &str,
+        title: &str,
+        ext: &str,
+        text: &str,
+    ) -> Result<Doc, AppError> {
+        let path = self.vault.create_file(folder, title, ext, text)?;
+        self.read(&path)
+    }
+
+    /// Templates: the notes in the configured templates folder.
+    pub fn templates(&self) -> Vec<String> {
+        let folder = format!("{}/", slash_path(&self.config.app.templates));
+        self.notes()
+            .iter()
+            .filter(|n| n.path.starts_with(&folder))
+            .map(|n| n.path.clone())
+            .collect()
+    }
+
+    /// Open today's (or `date`'s) daily note, creating it if needed from
+    /// `<templates>/Daily.md` when that exists.
+    pub fn daily(&self, date: Option<&str>) -> Result<Doc, AppError> {
+        let date = match date {
+            Some(d) => monk_vault::expr::parse_date(d)
+                .map(monk_vault::expr::date_string)
+                .ok_or_else(|| AppError::Invalid(format!("not a date: {d}")))?,
+            None => Local::now().format("%Y-%m-%d").to_string(),
+        };
+        let folder = slash_path(&self.config.app.daily_folder);
+        let path = if folder.is_empty() {
+            format!("{date}.md")
+        } else {
+            format!("{folder}/{date}.md")
+        };
+        if let Ok(doc) = self.read(&path) {
+            return Ok(doc);
+        }
+        let template = format!("{}/Daily.md", slash_path(&self.config.app.templates));
+        // `{{date}}` in a daily note means that note's day, not today.
+        let now = Local::now();
+        let when = chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d")
+            .ok()
+            .and_then(|d| d.and_time(now.time()).and_local_timezone(Local).single())
+            .unwrap_or(now);
+        let text = match self.vault.read_text(&template) {
+            Ok((t, _)) => template::render(&t, &date, &when),
+            Err(_) => format!("# {date}\n\n"),
+        };
+        match self.save(&path, None, &text)? {
+            // Created, or someone else created it a moment ago: open it.
+            Saved::Written { .. } | Saved::Conflict { .. } => self.read(&path),
+        }
+    }
+
+    /// Quick capture: see [`monk_core::AppConfig::capture`].
+    pub fn capture(&self, text: &str) -> Result<CaptureOutcome, AppError> {
+        capture::capture(self, text)
+    }
+
+    /// Keep the in-memory scan current right after our own write, before
+    /// the watcher reports it.
+    fn note_written(&self, path: &str, text: &str) {
+        if !path.to_ascii_lowercase().ends_with(".md") {
+            return;
+        }
+        let mut note = monk_vault::parse_note(Path::new(path), text);
+        note.mtime = Some(Local::now().timestamp_millis());
+        let mut notes = self.notes.write().unwrap_or_else(|e| e.into_inner());
+        match notes.iter_mut().find(|n| n.path == path) {
+            Some(slot) => *slot = note,
+            None => {
+                notes.push(note);
+                notes.sort_by(|a, b| a.id.cmp(&b.id));
+            }
+        }
+    }
+}
+
+pub(crate) fn clock() -> Clock {
+    let now = Local::now();
+    Clock {
+        today: now.format("%Y-%m-%d").to_string(),
+        // Local wall-clock time, so `now()` and dates in notes compare as the
+        // user reads them.
+        now_ms: now.naive_local().and_utc().timestamp_millis(),
+    }
+}
+
+fn slash_path(p: &Path) -> String {
+    p.components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// About 160 characters of `body` around the first match of `word`.
+fn snippet(body: &str, lower: &str, word: &str) -> String {
+    let Some(at) = lower.find(word) else {
+        return body
+            .chars()
+            .take(160)
+            .collect::<String>()
+            .replace('\n', " ");
+    };
+    // `lower` and `body` can differ in byte length for some scripts; map by
+    // characters.
+    let char_at = lower[..at].chars().count();
+    let start = char_at.saturating_sub(60);
+    body.chars()
+        .skip(start)
+        .take(160)
+        .collect::<String>()
+        .replace('\n', " ")
+        .trim()
+        .to_owned()
+}

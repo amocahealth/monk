@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.101"
 license = "Unlicense"
 repository = "https://github.com/amocahealth/monk-note"
 
@@ -14,6 +14,8 @@ monk-core = { path = "crates/monk-core" }
 monk-vault = { path = "crates/monk-vault" }
 monk-graph = { path = "crates/monk-graph" }
 monk-view = { path = "crates/monk-view" }
+monk-app = { path = "crates/monk-app" }
+monk-editor = { path = "crates/monk-editor" }
 
 anyhow = "1"
 blake3 = "1"
@@ -27,6 +29,13 @@ tempfile = "3"
 thiserror = "2"
 toml = "0.9"
 walkdir = "2"
+yaml-rust2 = "0.10"
+pulldown-cmark = { version = "0.13", default-features = false }
+dioxus = { version = "0.7", features = ["desktop"] }
+dioxus-ssr = "0.7"
+tokio = { version = "1", features = ["time", "sync"] }
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -34,6 +43,12 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+# Cargo's own lints (1.100): dependencies no target uses.
+[workspace.lints.cargo]
+unused_dependencies = "warn"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
+# Stabilized in 1.101 (RFC 3127): no home-directory paths in shipped binaries.
+trim-paths = "all"

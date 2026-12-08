@@ -7,10 +7,13 @@ already use Obsidian, your vault works unchanged. Monk ignores `.obsidian/`.
 my-vault/
 ├── .monk/
 │   ├── config.toml      # Monk settings (safe to commit)
-│   ├── .gitignore       # ignores graph/, views/ and *.env
+│   ├── .gitignore       # ignores graph/, views/, history/, trash.jsonl and *.env
 │   ├── graph/           # Relate harness graph (derived, git-ignored)
 │   ├── views/           # maps written by `monk map` (git-ignored)
+│   ├── history/         # earlier note versions (git-ignored, ADR 0008)
+│   ├── trash.jsonl      # where trashed files came from (git-ignored)
 │   └── neo4j.env        # Neo4j credentials (git-ignored, optional)
+├── .trash/              # deleted files, as in Obsidian (`monk rm`)
 ├── Welcome.md
 └── Projects/
     └── Monk.md
@@ -57,8 +60,10 @@ points to a `Missing` node. `monk stats` counts these as `missing_links`.
 
 ## What Monk never does to your files
 
-- It never rewrites a file during indexing.
+- It never rewrites a file during indexing or watching.
 - It never adds frontmatter on its own.
+- `monk fix-links` changes only link targets that use a renamed note's old
+  name, shows each line first, and writes only with `--apply`.
 - The agent (phase 3) changes files only through a diff you approve, and it
   keeps your formatting.
 

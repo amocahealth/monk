@@ -10,7 +10,9 @@ use clap::{Parser, Subcommand, ValueEnum};
 use monk_core::{Config, MONK_DIR, find_vault_root};
 use monk_graph::map::{self, MapOptions};
 use monk_graph::{IndexOutcome, Params, Relate, index_vault, queries};
-use monk_vault::{Debounce, Vault, VaultWatcher};
+use monk_vault::{
+    Applied, Debounce, FileOp, FixPlan, Patch, Resolver, TRASH_DIR, Target, Vault, VaultWatcher,
+};
 use monk_view::HtmlOptions;
 
 /// How often an index retries when another process holds the graph store.
@@ -48,6 +50,54 @@ enum Cmd {
         #[arg(long, default_value_t = 500, value_name = "MS")]
         debounce: u64,
     },
+    /// Fix links that still use a renamed note's old name. Shows the changes;
+    /// writes them only with --apply.
+    FixLinks {
+        /// Write the changes to the notes (each is skipped if the note changed
+        /// since it was read), then re-index.
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Move or rename a note and fix every link to it in one step. Shows the
+    /// changes; writes them only with --apply.
+    Mv {
+        /// Note to move (id, title, file name or alias).
+        note: String,
+        /// New vault-relative path. A folder (ending in `/`, or existing)
+        /// keeps the file name; `.md` is added if missing.
+        to: String,
+        /// Move the note and write the link fixes, then re-index.
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Move a note or attachment to the vault's `.trash/` folder, as
+    /// Obsidian does. Shows what happens; moves only with --apply.
+    Rm {
+        /// Note (id, file name or alias) or vault-relative file path.
+        path: String,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// List or restore what is in `.trash/`.
+    Trash {
+        #[command(subcommand)]
+        action: TrashCmd,
+    },
+    /// List the saved earlier versions of a note (`.monk/history/`).
+    History {
+        /// Note (id, file name or alias), or the path of a deleted one.
+        note: String,
+    },
+    /// Put an earlier version of a note back. Shows the change; writes it
+    /// only with --apply (the current version is saved first).
+    Restore {
+        /// Note (id, file name or alias), or the path of a deleted one.
+        note: String,
+        /// Which version: its number in `monk history`, or a hash prefix.
+        version: String,
+        #[arg(long)]
+        apply: bool,
+    },
     /// Show what a note links to and what links back to it.
     Links { note: String },
     /// Draw a mind map / graph of a note's neighbourhood or the whole vault.
@@ -74,6 +124,27 @@ enum Cmd {
         #[arg(long)]
         open: bool,
     },
+    /// Put a thought into the vault: a new note in the inbox, or a line in
+    /// today's daily note (`[app] capture` in the config). Reads stdin when
+    /// no text is given. Bind it to a desktop shortcut for quick capture.
+    Capture { text: Vec<String> },
+    /// Print today's (or DATE's) daily note path, creating the note if needed.
+    Daily {
+        /// `YYYY-MM-DD`
+        date: Option<String>,
+    },
+    /// Show a database view of a `.base` file as a table, JSON or CSV.
+    Base {
+        /// Path of the `.base` file, relative to the vault root.
+        file: String,
+        /// View name (default: the first view).
+        #[arg(long)]
+        view: Option<String>,
+        #[arg(short, long, value_enum, default_value_t = BaseFormat::Table)]
+        format: BaseFormat,
+    },
+    /// Open the desktop app on this vault (the `monk-app` program).
+    App,
     /// Full-text search over note titles and bodies.
     Search {
         text: String,
@@ -93,6 +164,29 @@ enum Cmd {
     },
     /// Check the toolchain, the vault and the optional Neo4j server.
     Doctor,
+}
+
+#[derive(Subcommand)]
+enum TrashCmd {
+    /// Files in `.trash/`, most recently deleted first.
+    List,
+    /// Put a file back where it was (or at --to). Moves only with --apply.
+    Restore {
+        /// Path inside `.trash/`, as `monk trash list` prints it.
+        path: String,
+        /// Restore to this vault-relative path instead.
+        #[arg(long)]
+        to: Option<String>,
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum BaseFormat {
+    Table,
+    Json,
+    Csv,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -121,8 +215,10 @@ fn main() -> Result<()> {
 fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
     match cmd {
         Cmd::Index => {
-            let outcome = index_vault(&Vault::open(root)?, relate, LOCK_RETRIES)?;
+            let vault = Vault::open(root)?;
+            let outcome = index_vault(&vault, relate, LOCK_RETRIES)?;
             print_outcome(&outcome);
+            prune_history(&vault, root);
             let r = &outcome.report;
             println!(
                 "{} links ({} to missing notes), {} tag uses",
@@ -130,7 +226,46 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
                 r.missing_links,
                 r.tags
             );
+            old_name_hint(&vault, relate, &outcome)?;
         }
+        Cmd::FixLinks { apply } => fix_links(root, relate, apply)?,
+        Cmd::Mv { note, to, apply } => move_note(root, relate, &note, &to, apply)?,
+        Cmd::Rm { path, apply } => trash_file(root, relate, &path, apply)?,
+        Cmd::History { note } => history_list(root, &note)?,
+        Cmd::Restore {
+            note,
+            version,
+            apply,
+        } => restore_version(root, relate, &note, &version, apply)?,
+        Cmd::Trash { action } => match action {
+            TrashCmd::List => trash_list(root)?,
+            TrashCmd::Restore { path, to, apply } => {
+                restore_file(root, relate, &path, to.as_deref(), apply)?;
+            }
+        },
+        Cmd::Capture { text } => {
+            let text = if text.is_empty() {
+                let mut buf = String::new();
+                std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf)?;
+                buf
+            } else {
+                text.join(" ")
+            };
+            let out = monk_app::App::open(root)?.capture(&text)?;
+            let verb = if out.created { "created" } else { "added to" };
+            println!("{verb} {}", out.path);
+        }
+        Cmd::Daily { date } => {
+            println!(
+                "{}",
+                monk_app::App::open(root)?.daily(date.as_deref())?.path
+            );
+        }
+        Cmd::Base { file, view, format } => {
+            let r = monk_app::App::open(root)?.base(&file, view.as_deref())?;
+            print_base(&r, format)?;
+        }
+        Cmd::App => launch_app(root)?,
         Cmd::Watch { debounce } => watch(root, relate, debounce)?,
         Cmd::Links { note } => {
             let id = queries::find_note(relate, &note)?
@@ -247,6 +382,99 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
     Ok(())
 }
 
+fn print_base(r: &monk_vault::base::BaseResult, format: BaseFormat) -> Result<()> {
+    for w in &r.warnings {
+        eprintln!("warning: {w}");
+    }
+    let cell = |v: &serde_json::Value| match v {
+        serde_json::Value::Null => String::new(),
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Array(a) => a
+            .iter()
+            .map(|i| i.as_str().map_or_else(|| i.to_string(), str::to_owned))
+            .collect::<Vec<_>>()
+            .join(", "),
+        other => other.to_string(),
+    };
+    match format {
+        BaseFormat::Json => println!("{}", serde_json::to_string_pretty(r)?),
+        BaseFormat::Csv => {
+            let esc = |s: String| {
+                if s.contains([',', '"', '\n']) {
+                    format!("\"{}\"", s.replace('"', "\"\""))
+                } else {
+                    s
+                }
+            };
+            let head: Vec<_> = r.columns.iter().map(|c| esc(c.label.clone())).collect();
+            println!("{}", head.join(","));
+            for row in &r.rows {
+                let cells: Vec<_> = r
+                    .columns
+                    .iter()
+                    .map(|c| esc(cell(&row.values[&c.key])))
+                    .collect();
+                println!("{}", cells.join(","));
+            }
+        }
+        BaseFormat::Table => {
+            let view = &r.views[r.view];
+            println!(
+                "{} ({}): {} of {} notes",
+                view.name,
+                view.kind,
+                r.rows.len(),
+                r.total
+            );
+            let grid: Vec<Vec<String>> =
+                std::iter::once(r.columns.iter().map(|c| c.label.clone()).collect())
+                    .chain(r.rows.iter().map(|row| {
+                        r.columns
+                            .iter()
+                            .map(|c| cell(&row.values[&c.key]).chars().take(40).collect())
+                            .collect()
+                    }))
+                    .collect();
+            let widths: Vec<usize> = (0..r.columns.len())
+                .map(|i| grid.iter().map(|l| l[i].chars().count()).max().unwrap_or(0))
+                .collect();
+            for (n, line) in grid.iter().enumerate() {
+                let cells: Vec<String> = line
+                    .iter()
+                    .zip(&widths)
+                    .map(|(c, w)| format!("{c:<w$}"))
+                    .collect();
+                println!("{}", cells.join("  ").trim_end());
+                if n == 0 {
+                    let rule: Vec<String> = widths.iter().map(|w| "-".repeat(*w)).collect();
+                    println!("{}", rule.join("  "));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Start `monk-app` (next to this binary, else on PATH) on the vault.
+fn launch_app(root: &Path) -> Result<()> {
+    let name = format!("monk-app{}", env::consts::EXE_SUFFIX);
+    let beside = env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join(&name)))
+        .filter(|p| p.is_file());
+    let program = beside.unwrap_or_else(|| PathBuf::from(&name));
+    std::process::Command::new(&program)
+        .arg(root)
+        .spawn()
+        .with_context(|| {
+            format!(
+                "cannot start {}; build it with `cargo build -p monk-desktop` (see docs/app.md)",
+                program.display()
+            )
+        })?;
+    Ok(())
+}
+
 /// A file-name-safe version of a note id: `Projects/My Note` -> `projects-my-note`.
 fn slug(id: &str) -> String {
     let s: String = id
@@ -295,9 +523,418 @@ fn print_outcome(o: &IndexOutcome) {
     }
     let r = &o.report;
     println!(
-        "indexed {} notes: {} added, {} updated, {} unchanged, {} removed",
-        o.notes, r.added, r.updated, r.unchanged, r.removed
+        "indexed {} notes: {} added, {} updated, {} unchanged, {} removed, {} renamed",
+        o.notes.len(),
+        r.added,
+        r.updated,
+        r.unchanged,
+        r.removed,
+        r.renamed.len()
     );
+    print_renames(o);
+}
+
+fn print_renames(o: &IndexOutcome) {
+    for (from, to) in &o.report.renamed {
+        println!("  renamed {from} -> {to}");
+    }
+}
+
+/// Links in the vault that still use a renamed note's old name.
+fn plan_fixes(vault: &Vault, relate: &Relate, notes: &[monk_core::Note]) -> Result<FixPlan> {
+    let renames = queries::former_names(&relate.clone().read_only())?;
+    if renames.is_empty() {
+        return Ok(FixPlan::default());
+    }
+    Ok(vault.plan_link_fixes(notes, &renames)?)
+}
+
+/// Point at `monk fix-links` when links use old names. Returns how many
+/// notes have them.
+fn old_name_hint(vault: &Vault, relate: &Relate, o: &IndexOutcome) -> Result<usize> {
+    let n = plan_fixes(vault, relate, &o.notes)?.patches.len();
+    if n > 0 {
+        println!(
+            "{n} note(s) link to a renamed note by its old name; `monk fix-links` shows the fix"
+        );
+    }
+    Ok(n)
+}
+
+fn fix_links(root: &Path, relate: &Relate, apply: bool) -> Result<()> {
+    let vault = Vault::open(root)?;
+    // Index first: renames since the last index must be known, and the plan
+    // must be made from the files as they are now.
+    let outcome = index_vault(&vault, relate, LOCK_RETRIES)?;
+    print_renames(&outcome);
+    let plan = plan_fixes(&vault, relate, &outcome.notes)?;
+    for s in &plan.skipped {
+        eprintln!("warning: skipped {}: {}", s.path, s.reason);
+    }
+    if plan.patches.is_empty() {
+        println!("no links use an old note name");
+        return Ok(());
+    }
+
+    let lines = print_patches(&plan.patches);
+    if !apply {
+        println!(
+            "{lines} line(s) in {} note(s) would change; run `monk fix-links --apply` to write them",
+            plan.patches.len()
+        );
+        return Ok(());
+    }
+
+    let mut written = 0;
+    for patch in &plan.patches {
+        match vault.apply_patch(patch)? {
+            Applied::Written => written += 1,
+            Applied::Skipped(why) => eprintln!("warning: skipped {}: {why}", patch.path),
+        }
+    }
+    println!("fixed {written} of {} note(s)", plan.patches.len());
+    let after = index_vault(&vault, relate, LOCK_RETRIES)?;
+    println!(
+        "re-indexed: {} links to missing notes remain",
+        after.report.missing_links
+    );
+    Ok(())
+}
+
+/// Print each patch's changed lines; returns how many there are.
+fn print_patches(patches: &[Patch]) -> usize {
+    for patch in patches {
+        println!("{}", patch.path);
+        for c in &patch.changes {
+            println!("  {:>4} - {}", c.line, c.before);
+            println!("       + {}", c.after);
+        }
+    }
+    patches.iter().map(|p| p.changes.len()).sum()
+}
+
+/// Re-index after a write. The files are already changed, so a failure here
+/// is a warning: `monk index` catches up later.
+fn reindex(vault: &Vault, relate: &Relate) {
+    match index_vault(vault, relate, LOCK_RETRIES) {
+        Ok(o) => {
+            print_renames(&o);
+            println!("re-indexed {} notes", o.notes.len());
+        }
+        Err(e) => eprintln!("warning: re-index failed ({e}); run `monk index`"),
+    }
+}
+
+/// The note a user named, from a fresh scan: id, file name or alias, or its
+/// path with `.md`.
+fn named_note<'a>(notes: &'a [monk_core::Note], name: &str) -> Result<&'a monk_core::Note> {
+    let Target::Note(id) = Resolver::new(notes).resolve(name) else {
+        bail!("no note named {name:?}");
+    };
+    Ok(notes
+        .iter()
+        .find(|n| n.id == id)
+        .expect("resolved to a scanned note"))
+}
+
+fn move_note(root: &Path, relate: &Relate, name: &str, to: &str, apply: bool) -> Result<()> {
+    let vault = Vault::open(root)?;
+    let scan = vault.scan()?;
+    let note = named_note(&scan.notes, name)?;
+    let file_name = note.path.rsplit('/').next().unwrap_or(&note.path);
+    let to = to.trim_start_matches("./");
+    let dest = if to.ends_with('/') || (!to.is_empty() && root.join(to).is_dir()) {
+        format!("{}/{file_name}", to.trim_end_matches('/'))
+    } else if to.to_ascii_lowercase().ends_with(".md") {
+        to.to_owned()
+    } else {
+        format!("{to}.md")
+    };
+    let plan = vault.plan_move(&scan.notes, &note.id, &dest)?;
+    println!("move {} -> {dest}", note.path);
+    for s in &plan.skipped {
+        eprintln!("warning: skipped {}: {}", s.path, s.reason);
+    }
+    for u in &plan.unfixable {
+        eprintln!("warning: {}: {}", u.path, u.reason);
+    }
+    let lines = print_patches(&plan.patches);
+    if !apply {
+        println!(
+            "{lines} line(s) in {} note(s) would change; run again with --apply to move and write them",
+            plan.patches.len()
+        );
+        return Ok(());
+    }
+
+    if let Applied::Skipped(why) = vault.apply_op(&plan.op)? {
+        bail!("not moved: {why}");
+    }
+    println!("moved {} -> {dest}", note.path);
+    // Index before the link fixes: the moved file still has its old content,
+    // so the graph sees a rename and keeps the note's identity.
+    reindex(&vault, relate);
+    let mut written = 0;
+    for patch in &plan.patches {
+        match vault.apply_patch(patch)? {
+            Applied::Written => written += 1,
+            Applied::Skipped(why) => eprintln!("warning: skipped {}: {why}", patch.path),
+        }
+    }
+    if !plan.patches.is_empty() {
+        println!("fixed links in {written} of {} note(s)", plan.patches.len());
+        reindex(&vault, relate);
+    }
+    Ok(())
+}
+
+fn trash_file(root: &Path, relate: &Relate, name: &str, apply: bool) -> Result<()> {
+    let vault = Vault::open(root)?;
+    let scan = vault.scan()?;
+    let rel = name.trim_start_matches("./");
+    let (path, id) = if root.join(rel).is_file() {
+        let id = scan
+            .notes
+            .iter()
+            .find(|n| n.path == rel)
+            .map(|n| n.id.clone());
+        (rel.to_owned(), id)
+    } else {
+        let note = named_note(&scan.notes, name)?;
+        (note.path.clone(), Some(note.id.clone()))
+    };
+    let op = vault.plan_trash(&path)?;
+    let FileOp::Trash { trashed, .. } = &op else {
+        unreachable!("plan_trash plans a trash")
+    };
+    println!("trash {path} -> {TRASH_DIR}/{trashed}");
+    if let Some(id) = &id {
+        let target = Target::Note(id.clone());
+        let mut from: Vec<&str> = Resolver::new(&scan.notes)
+            .resolve_all(&scan.notes)
+            .into_iter()
+            .filter(|l| l.from != id && l.target == target)
+            .map(|l| l.from.as_str())
+            .collect();
+        from.dedup();
+        if !from.is_empty() {
+            println!(
+                "{} note(s) link to it, and will link to a missing note: {}",
+                from.len(),
+                from.join(", ")
+            );
+        }
+    }
+    if !apply {
+        println!("run again with --apply to move it to the trash");
+        return Ok(());
+    }
+    match vault.apply_op(&op)? {
+        Applied::Written => println!("moved {path} to {TRASH_DIR}/{trashed}"),
+        Applied::Skipped(why) => bail!("not moved: {why}"),
+    }
+    reindex(&vault, relate);
+    Ok(())
+}
+
+fn trash_list(root: &Path) -> Result<()> {
+    let entries = Vault::open(root)?.trash()?;
+    if entries.is_empty() {
+        println!("the trash is empty");
+    }
+    for e in entries {
+        let when =
+            e.at.and_then(|s| chrono::DateTime::from_timestamp(i64::try_from(s).ok()?, 0))
+                .map_or_else(
+                    || "????-??-?? ??:??".to_owned(),
+                    |t| {
+                        t.with_timezone(&chrono::Local)
+                            .format("%Y-%m-%d %H:%M")
+                            .to_string()
+                    },
+                );
+        if e.original == e.trashed {
+            println!("{when}  {}", e.trashed);
+        } else {
+            println!("{when}  {}  (was {})", e.trashed, e.original);
+        }
+    }
+    Ok(())
+}
+
+fn restore_file(
+    root: &Path,
+    relate: &Relate,
+    trashed: &str,
+    to: Option<&str>,
+    apply: bool,
+) -> Result<()> {
+    let vault = Vault::open(root)?;
+    let op = vault.plan_restore(trashed, to)?;
+    let FileOp::Restore { trashed, to, .. } = &op else {
+        unreachable!("plan_restore plans a restore")
+    };
+    println!("restore {TRASH_DIR}/{trashed} -> {to}");
+    if !apply {
+        println!("run again with --apply to restore it");
+        return Ok(());
+    }
+    match vault.apply_op(&op)? {
+        Applied::Written => println!("restored {to}"),
+        Applied::Skipped(why) => bail!("not restored: {why}"),
+    }
+    reindex(&vault, relate);
+    Ok(())
+}
+
+/// Apply the history retention policy; a failure only warns.
+fn prune_history(vault: &Vault, root: &Path) {
+    let cfg = Config::load(root).unwrap_or_default().history;
+    match vault.history().prune(cfg.keep_days, cfg.max_mb) {
+        Ok(p) if p.snapshots > 0 => println!("history: pruned {} old version(s)", p.snapshots),
+        Ok(_) => {}
+        Err(e) => eprintln!("warning: could not prune the history: {e}"),
+    }
+}
+
+/// Save new note versions to the history (`watch`); a failure only warns.
+fn snapshot(vault: &Vault, notes: &[monk_core::Note]) {
+    if let Err(e) = vault.snapshot_notes(notes, "watch") {
+        eprintln!("warning: could not save note history: {e}");
+    }
+}
+
+/// The vault-relative path a user means by `name`: a note in the vault, or
+/// the path of one that only the history still has.
+fn history_path(vault: &Vault, name: &str) -> Result<String> {
+    let scan = vault.scan()?;
+    if let Ok(note) = named_note(&scan.notes, name) {
+        return Ok(note.path.clone());
+    }
+    let rel = name.trim_start_matches("./").trim_start_matches('/');
+    let rel = if rel.to_ascii_lowercase().ends_with(".md") {
+        rel.to_owned()
+    } else {
+        format!("{rel}.md")
+    };
+    if vault.history().latest(&rel)?.is_none() {
+        bail!("no note named {name:?}, and no history for {rel}");
+    }
+    Ok(rel)
+}
+
+fn when(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms).map_or_else(
+        || "????-??-?? ??:??:??".to_owned(),
+        |t| {
+            t.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string()
+        },
+    )
+}
+
+fn history_list(root: &Path, name: &str) -> Result<()> {
+    let vault = Vault::open(root)?;
+    let path = history_path(&vault, name)?;
+    let snaps = vault.history().of(&path)?;
+    if snaps.is_empty() {
+        println!("no saved versions of {path} yet (`monk watch` and every Monk write save them)");
+        return Ok(());
+    }
+    let current = fs::read(root.join(&path))
+        .ok()
+        .map(|b| monk_vault::history::hash_of(&b));
+    println!("{path}");
+    for (i, s) in snaps.iter().enumerate() {
+        let mark = if current.as_deref() == Some(s.hash.as_str()) {
+            "  (current)"
+        } else {
+            ""
+        };
+        println!(
+            "  {:>3}  {}  {:<7} {:>8}  {}{mark}",
+            i + 1,
+            when(s.at),
+            s.reason,
+            format!("{} B", s.size),
+            &s.hash[..12],
+        );
+    }
+    println!("`monk restore {name:?} <number>` puts one back");
+    Ok(())
+}
+
+fn restore_version(
+    root: &Path,
+    relate: &Relate,
+    name: &str,
+    version: &str,
+    apply: bool,
+) -> Result<()> {
+    let vault = Vault::open(root)?;
+    let path = history_path(&vault, name)?;
+    let snaps = vault.history().of(&path)?;
+    let snap = match version.parse::<usize>() {
+        Ok(n) if version.len() < 4 => snaps
+            .get(n.wrapping_sub(1))
+            .with_context(|| format!("{path} has {} saved version(s)", snaps.len()))?,
+        _ => {
+            let found: Vec<_> = snaps
+                .iter()
+                .filter(|s| s.hash.starts_with(&version.to_ascii_lowercase()))
+                .collect();
+            match found[..] {
+                [s] => s,
+                [] => bail!("no saved version of {path} matches {version:?}"),
+                _ => bail!("{version:?} matches several versions; give more of the hash"),
+            }
+        }
+    };
+    let old = String::from_utf8(vault.history().read(&snap.hash)?)
+        .context("that version is not UTF-8 text")?;
+    println!("restore {path} to the version of {}", when(snap.at));
+    let current = match vault.read_text(&path) {
+        Ok((text, _)) => Some(text),
+        Err(monk_vault::EditError::Io { source, .. })
+            if source.kind() == std::io::ErrorKind::NotFound =>
+        {
+            None
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let patch = match &current {
+        Some(text) if *text == old => {
+            println!("{path} already has this content");
+            return Ok(());
+        }
+        Some(text) => {
+            let patch = Patch::new(&path, text, old.clone());
+            let lines = print_patches(std::slice::from_ref(&patch));
+            println!("{lines} line(s) would change");
+            Some(patch)
+        }
+        None => {
+            println!("{path} does not exist; it would be created");
+            None
+        }
+    };
+    if !apply {
+        println!("run again with --apply to write it (the current version is saved first)");
+        return Ok(());
+    }
+    match &patch {
+        Some(patch) => match vault.apply_patch(patch)? {
+            Applied::Written => println!("restored {path}"),
+            Applied::Skipped(why) => bail!("not restored: {why}"),
+        },
+        None => match vault.write_text(&path, None, &old)? {
+            monk_vault::Saved::Written { .. } => println!("restored {path}"),
+            monk_vault::Saved::Conflict { .. } => bail!("not restored: {path} exists now"),
+        },
+    }
+    reindex(&vault, relate);
+    Ok(())
 }
 
 fn watch(root: &Path, relate: &Relate, debounce_ms: u64) -> Result<()> {
@@ -309,7 +946,11 @@ fn watch(root: &Path, relate: &Relate, debounce_ms: u64) -> Result<()> {
         quiet: Duration::from_millis(debounce_ms),
         ..Debounce::default()
     };
-    print_outcome(&index_vault(&vault, relate, LOCK_RETRIES)?);
+    let first = index_vault(&vault, relate, LOCK_RETRIES)?;
+    print_outcome(&first);
+    prune_history(&vault, root);
+    snapshot(&vault, &first.notes);
+    let mut hinted = old_name_hint(&vault, relate, &first)?;
     println!(
         "watching {} (debounce {debounce_ms} ms, Ctrl-C to stop)",
         root.display()
@@ -329,8 +970,9 @@ fn watch(root: &Path, relate: &Relate, debounce_ms: u64) -> Result<()> {
         for issue in &outcome.issues {
             eprintln!("warning: skipped {}: {}", issue.path.display(), issue.error);
         }
+        snapshot(&vault, &outcome.notes);
         let r = &outcome.report;
-        if r.added + r.updated + r.removed == 0 {
+        if r.added + r.updated + r.removed + r.renamed.len() == 0 {
             continue; // saved without changing content, or a non-note path
         }
         let what = match batch.paths.len() {
@@ -344,13 +986,28 @@ fn watch(root: &Path, relate: &Relate, debounce_ms: u64) -> Result<()> {
             n => format!("{n} paths"),
         };
         println!(
-            "{what}: {} added, {} updated, {} removed ({} notes, {} ms)",
+            "{what}: {} added, {} updated, {} removed, {} renamed ({} notes, {} ms)",
             r.added,
             r.updated,
             r.removed,
-            outcome.notes,
+            r.renamed.len(),
+            outcome.notes.len(),
             started.elapsed().as_millis()
         );
+        print_renames(&outcome);
+        // Say it once per change in the count, not after every save.
+        match plan_fixes(&vault, relate, &outcome.notes) {
+            Ok(plan) if plan.patches.len() != hinted => {
+                hinted = plan.patches.len();
+                if hinted > 0 {
+                    println!(
+                        "{hinted} note(s) link to a renamed note by its old name; `monk fix-links` shows the fix"
+                    );
+                }
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("warning: could not check for old link names: {e}"),
+        }
     }
     Ok(())
 }
@@ -380,8 +1037,12 @@ fn init(path: &Path) -> Result<()> {
     }
     fs::create_dir_all(&monk_dir)?;
     Config::default().save(path)?;
-    // The graph is derived and the env file holds secrets: never commit them.
-    fs::write(monk_dir.join(".gitignore"), "graph/\nviews/\n*.env\n")?;
+    // The graph is derived, history and the trash log are local state, and
+    // the env file holds secrets: never commit them.
+    fs::write(
+        monk_dir.join(".gitignore"),
+        "graph/\nviews/\nhistory/\ntrash.jsonl\n*.env\n",
+    )?;
     let has_notes = fs::read_dir(path)?
         .flatten()
         .any(|e| e.path().extension().is_some_and(|x| x == "md"));

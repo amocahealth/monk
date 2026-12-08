@@ -98,4 +98,7 @@ pub struct Note {
     /// BLAKE3 hex digest of the whole file, used to skip unchanged notes.
     pub hash: String,
     pub word_count: usize,
+    /// Last modification time, milliseconds since the Unix epoch, when known.
+    #[serde(default)]
+    pub mtime: Option<i64>,
 }

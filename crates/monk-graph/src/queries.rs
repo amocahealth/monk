@@ -12,16 +12,40 @@ pub struct Links {
     pub backlinks: Vec<String>,
 }
 
-/// Find a note id by exact id, then title or file name, case-insensitive.
+/// Find a note id, case-insensitive, preferring in this order: exact id,
+/// title, file name, then a name the note had before it was renamed
+/// (`former_ids`, by full id or file name). Ties go to the shortest id.
 pub fn find_note(relate: &Relate, name: &str) -> Result<Option<String>, GraphError> {
     let rows = relate.query(
-        "MATCH (n:Note)
-         WHERE toLower(n.id) = toLower($name) OR toLower(n.title) = toLower($name)
-            OR toLower(n.id) ENDS WITH '/' + toLower($name)
-         RETURN n.id AS id ORDER BY size(n.id) LIMIT 1",
+        "WITH toLower($name) AS q
+         MATCH (n:Note)
+         WITH n, q, [f IN coalesce(n.former_ids, []) | toLower(f)] AS former
+         WITH n, CASE
+             WHEN toLower(n.id) = q THEN 0
+             WHEN toLower(n.title) = q THEN 1
+             WHEN toLower(n.id) ENDS WITH '/' + q THEN 2
+             WHEN any(f IN former WHERE f = q OR f ENDS WITH '/' + q) THEN 3
+           END AS rank
+         WHERE rank IS NOT NULL
+         RETURN n.id AS id ORDER BY rank, size(n.id), n.id LIMIT 1",
         &params! { "name" => name },
     )?;
     Ok(rows.first().and_then(|r| str_field(r, "id")))
+}
+
+/// Every former name of every note: `(former id, current id)`, for fixing
+/// links that still use an old name.
+pub fn former_names(relate: &Relate) -> Result<Vec<(String, String)>, GraphError> {
+    Ok(relate
+        .query(
+            "MATCH (n:Note) WHERE size(coalesce(n.former_ids, [])) > 0
+             UNWIND n.former_ids AS former
+             RETURN former, n.id AS current ORDER BY former",
+            &params! {},
+        )?
+        .iter()
+        .filter_map(|r| Some((str_field(r, "former")?, str_field(r, "current")?)))
+        .collect())
 }
 
 pub fn links(relate: &Relate, id: &str) -> Result<Links, GraphError> {

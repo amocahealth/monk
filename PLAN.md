@@ -4,7 +4,12 @@ The roadmap, from the foundation to the "ultimate second brain". Each phase
 ends with something usable. Tick items as they land. When a decision gets made
 along the way, record it in `docs/adr/`.
 
-**Where we are:** phase 1 is mostly done; `monk watch` and `monk map` landed (2026-12-07).
+**Where we are:** phase 1 is mostly done; `monk watch`, `monk map` and rename
+detection landed (2026-12-07). Phase 1.5, the knowledge model that brings
+Obsidian and AnyType features to the CLI, is under way: ADRs 0006–0008 are
+decided and "Writing to the vault" (`mv`, `rm`/trash, history) landed
+(2026-12-08). Next: typed properties and types. The feature-by-feature map is
+[docs/parity.md](docs/parity.md).
 
 ---
 
@@ -26,14 +31,74 @@ Goal: any Obsidian-style vault becomes a queryable graph in one command.
 - [x] `monk watch`: file watcher (`notify`) that re-indexes on save; debounced (quiet window plus max wait); ignores `.monk/` and editor noise; retries when the store is locked
 - [x] `monk map`: mind map views. Offline interactive HTML (radial mind map plus force graph; re-center, depth, search, details panel), Mermaid `mindmap` and JSON; neighbourhood or whole vault, optional tag nodes
 - [ ] Map filters: `--tag`, `--folder`, and a saved-query scope for `monk map`
-- [ ] Rename detection: same hash with a new path → keep identity, offer to rewrite links (`watch` currently reports a rename as added + removed)
-- [ ] Block references (`[[Note#^id]]`, `^id` anchors) as `Block` nodes
-- [ ] Attachment nodes for `![[image.png]]`
+- [x] Rename detection: same hash with a new path keeps the node (`former_ids`); `index`/`watch` report it; old names still find the note; `monk fix-links [--apply]` rewrites links that use an old name (reviewed, hash-checked patches, ADR 0005)
+- [ ] Rename detection for a note edited and moved in one step (similarity match rather than an exact hash)
+- [ ] `monk fix-links`: Markdown links whose new path contains a space (write `%20` or `<...>`, and teach the parser to read them)
 - [ ] Incremental edge rebuild (only notes whose resolution can change), for vaults over 10k notes
 - [ ] Benchmark on a 10k-note synthetic vault; target: full index under 5 s, no-op re-index under 1 s
 
 **Exit criteria:** index a real 1k+-note Obsidian vault without errors, and
 `monk links`/`search` answers match what Obsidian shows.
+
+## Phase 1.5: Knowledge model (Obsidian and AnyType parity, headless)
+
+Goal: everything that structures knowledge in Obsidian and AnyType works from
+the CLI on plain files, before any UI. Formats stay Obsidian-compatible. See
+[docs/parity.md](docs/parity.md) for the full map.
+
+**Decisions first (done 2026-12-08):** [ADR 0006](docs/adr/0006-types-and-property-types.md)
+(types and property types), [ADR 0007](docs/adr/0007-base-files-for-database-views.md)
+(`.base` views, evaluated in Rust rather than compiled to Cypher),
+[ADR 0008](docs/adr/0008-history-snapshots.md) (history store).
+
+Writing to the vault:
+- [x] `monk_vault::edit` can create, move and trash files (create-if-absent, move with link fixes, delete into `.trash/`), all as reviewed patches (`FileOp`, `Vault::apply_op`)
+- [x] `monk mv <note> <path>`: move or rename and fix every link in one reviewed step (links keep reaching the note they reach today, including other notes a move would shadow)
+- [x] `monk rm`, `monk trash list|restore`; deletes go to `.trash/` like Obsidian, origin logged in `.monk/trash.jsonl`
+- [x] History: snapshots in `.monk/history/` (by `watch` and before every patch, move and trash); `monk history <note>`, `monk restore <note> <version>`; retention in `[history]`
+- [ ] `monk mv` for attachments and folders (links to `![[image.png]]` resolve by file name today; a folder move is many note moves)
+- [ ] History for app saves (`Vault::write_text`), throttled like Obsidian's file recovery
+- [ ] `monk restore` and patch previews: show a real line diff when lines are added or removed (today the preview compares line by line)
+
+Properties and types:
+- [ ] Typed properties: text, number, checkbox, date, datetime, list, link; types read from `.obsidian/types.json`; typed values in the graph; link-valued properties as `LINKS_TO {via}`
+- [ ] Types: `type:` frontmatter → `(:Type)`; definitions in `.monk/types/*.toml` (properties, template, folder, icon); `monk types`
+- [ ] `monk new <type> "<title>"`: create from the type's template in its folder
+- [ ] `monk check`: notes whose properties do not match their type
+- [ ] Collections: `Collection` notes with ordered `items:` links
+
+Databases:
+- [ ] `.base` files parsed (filters, formulas, sort, group, views) and evaluated over the scan (ADR 0007); parser and evaluator exist in `monk_vault::base`/`expr`, `summaries` still missing
+- [ ] `monk base <file> [--view NAME] [-f table|json|csv]`
+- [ ] ` ```base ` blocks inside notes indexed as embedded views
+- [ ] Monk view kinds `board` and `calendar` (rendered in phase 4)
+
+Capture and periodic notes:
+- [ ] Templates folder and variables (`{{title}}`, `{{date:FMT}}`, `{{time}}`, `{{type}}`, prompts)
+- [ ] Daily notes (`monk today`, `monk daily <date>`) using `.obsidian/daily-notes.json` if present; weekly and monthly notes
+- [ ] `Date` nodes: daily notes, date properties and date links meet on one node; `monk day <date>`
+- [ ] Tasks: `- [ ]` items as `Task` nodes (status, due via `📅 YYYY-MM-DD` or `due::`), `monk tasks [query]`, `monk done <task>` as a patch
+- [ ] `monk new --zettel` (timestamped unique notes)
+
+Links and content:
+- [ ] Block references (`[[Note#^id]]`, `^id` anchors) as `Block` nodes
+- [ ] Attachments as `File` nodes (images, PDF, audio, video), attachments-folder setting, orphan report
+- [ ] Callouts, footnotes, highlights; `%%comments%%` hide the links inside them
+- [ ] Unlinked mentions: `monk mentions <note>`, with link patches on request
+- [ ] `monk merge <a> <b>` and `monk extract <note> <heading>` (note composer), links rewritten
+- [ ] `monk outline <note>`, `monk random`
+
+Search:
+- [ ] Obsidian search operators (`tag:`, `path:`, `file:`, `line:`, `section:`, `task:`, `[prop:value]`, `/regex/`, `-`, `OR`) compiled to Cypher + full-text
+
+Canvas, import, export:
+- [ ] JSON Canvas (`.canvas`): cards, file nodes, groups and edges into the graph; render to offline HTML
+- [ ] Import: AnyType Markdown export (types and relations → types and properties), Notion export, Logseq
+- [ ] Export: Markdown bundle with attachments, JSON
+
+**Exit criteria:** the example vault grows typed notes (Book, Person, Task),
+a reading-list `.base` that gives the same rows in Monk and in Obsidian,
+daily notes and tasks; every command that writes shows its patch first.
 
 ## Phase 2: Long-term memory: Neo4j
 
@@ -75,23 +140,86 @@ record.
 
 ## Phase 4: The app
 
-Goal: a desktop experience competitive with Obsidian and AnyType.
+Goal: a desktop experience competitive with Obsidian and AnyType, on the
+phase 1.5 core. **Decided:** [ADR 0009](docs/adr/0009-dioxus-desktop-app.md):
+all Rust, Dioxus over the system webview, a block editor in `monk-editor`.
+Editor saves keep ADR 0005's hash check and ADR 0008's history, and detect
+edits made outside the app. See [docs/app.md](docs/app.md).
 
-- [ ] Tauri shell; the long-running core owns the Relate writer (move to the embedded or Bolt transport, per ADR 0002)
-- [ ] Editor with live preview, `[[` autocomplete from the graph, backlinks pane
+Shell:
+- [x] Desktop shell: `monk-app` (crate `monk-desktop`), one window per vault (`.monk/app.lock`), `monk app` starts it
+- [x] Strict CSP, no network, stylesheet compiled in, navigation refused; note text never parsed as HTML
+- [x] The app keeps the harness graph in sync after every change
+- [ ] Move graph sync to the embedded or Bolt transport (ADR 0002)
+- [ ] Bundled math, Mermaid and syntax highlighting (Rust-side, no CDN)
+- [ ] Vault switcher (AnyType spaces), settings, onboarding, `monk://` deep links
+
+Editor:
+- [x] Live preview at block grain: rendered blocks, the edited block as Markdown source; OS spell check
+- [x] Block handles (drag, turn into, duplicate, move, delete); `/` slash menu with templates
+- [x] `[[` and `#` autocomplete (titles, paths, aliases; tags in use)
+- [x] Render callouts, highlights, footnotes, tasks (tick to toggle), code, tables, image embeds, frontmatter as properties
+- [ ] Property autocomplete and a typed property editor
+- [ ] Render math, Mermaid, highlighted code; table editor; note/heading/block/PDF/audio/video embeds; ` ```base ` blocks
+- [ ] Whole-note source mode; Vim mode (dropped with CodeMirror, ADR 0009)
+- [ ] Hover page preview
+
+Navigation:
+- [x] File explorer, quick switcher (notes and files)
+- [ ] Command palette, customizable hotkeys
+- [ ] Tabs, split panes, stacked tabs, saved workspaces
+- [x] Panes: backlinks, search
+- [ ] Panes: outgoing links, unlinked mentions, outline, tags, bookmarks, history
+- [ ] Sidebar widgets: favourites, recent, pinned bases
+
+Views:
+- [x] Base table views, with a tab per view
+- [ ] Base views: cards/gallery, list, board (kanban), calendar; cell edits write frontmatter (`App::set_property` exists)
 - [ ] Graph view driven by Cypher (filters are queries, not just a picture); reuse `monk-view`'s mind-map and graph layouts, fed live instead of from a file
+- [ ] Canvas editor (JSON Canvas)
+- [ ] PDF viewer with highlights saved to a sidecar note
+
+Capture and agent:
+- [x] Quick capture box in the app and `monk capture` (inbox note or daily note)
+- [ ] Tray icon and global capture hotkey (`[app] capture_hotkey`)
 - [ ] Agent side panel with a streaming answer, citations and a diff-approval queue
-- [ ] Typed notes (AnyType-style): frontmatter `type:` plus per-type templates and property schemas
-- [ ] Daily notes, templates, quick capture (global hotkey)
+- [x] Light/dark theme from the system
+- [ ] CSS snippets in `.monk/snippets/`
+
+**Exit criteria:** a week of daily use of the example and a real vault with
+neither Obsidian nor AnyType open, and the vault still opens cleanly in
+Obsidian afterwards.
+
+## Phase 5: Sync, collaboration, publishing
+
+Goal: several devices and people, still with no server we run. **Decision
+first:** ADR 0010.
+
+- [ ] Built-in git: auto-commit on a schedule, history view, push/pull to a remote you own
+- [ ] File-sync friendliness (Syncthing, iCloud, Dropbox): detect conflict copies; `monk conflicts` resolves them by patch
+- [ ] Peer-to-peer device sync with end-to-end encryption (CRDT for concurrent edits)
+- [ ] Shared vaults: invites, viewer/editor roles
+- [ ] `monk publish`: static site (pages, backlinks, graph, client-side search) from `publish: true` notes, no CDN; you host it
+- [ ] Export to static HTML and print to PDF
+
+## Phase 6: Ecosystem and platforms
+
+**Decision first:** ADR 0011 (plugin runtime).
+
+- [ ] WASM plugin API (wasmtime), capability-scoped: read notes, propose patches, add commands and views; no network unless granted
+- [ ] Local HTTP API on loopback with a token (beside `monk mcp`)
+- [ ] Web clipper browser extension → local API → `Bookmark` notes
+- [ ] Mobile app (Dioxus mobile, ADR 0009): capture, read, edit
+- [ ] Canvas drawing cards (Excalidraw-like); slides from a note; audio recorder
+- [ ] Import from Roam and Evernote
+- [ ] Optional encryption at rest (ADR: weigh against plain files)
+- [ ] Accessibility pass and translations
 
 ## Later / ideas
 
-- Git-backed sync and history (the vault is already plain files)
-- Mobile capture (share sheet → inbox folder)
-- Import: Notion, AnyType export, Roam/Logseq JSON
 - Spaced repetition from `#flashcard` blocks
 - Scheduled digests ("what changed this week"), maybe on Managed Agents (needs its own ADR)
-- Plugin API (WASM) for custom tools and views
+- Chat inside shared vaults (AnyType-style), if phase 5 shared vaults land
 
 ---
 
@@ -103,6 +231,7 @@ Goal: a desktop experience competitive with Obsidian and AnyType.
 | Relate transport for long-running processes | C ABI (`librelate_ffi`) vs `relate serve --bolt` + a Bolt client vs an official Rust crate | Start of phase 4 |
 | Working-memory storage | Same store under separate labels (current) vs a separate Relate store in Markdown format | Phase 3 |
 | What gets promoted by default | Nothing (current) vs agent-suggested evergreen candidates | End of phase 2 |
+| Sync (ADR 0010) | Git and file-sync tools first, then P2P CRDT (Loro or Automerge over iroh) vs CRDT from the start | Start of phase 5 |
 
 ## Risks
 
@@ -112,4 +241,6 @@ Goal: a desktop experience competitive with Obsidian and AnyType.
 | One-writer limit causes "store locked" errors | Read-only handles for every reader; a long-running core owns writes |
 | Agent writes something unwanted | Approval on every file write; diffs; vault under git recommended |
 | Prompt injection from note contents | Notes are treated as data; write tools stay behind approval |
+| Parity scope creep stalls the core | Headless first; each phase has exit criteria; Obsidian formats instead of new ones |
+| Obsidian changes a file format (`.base`, properties) | Compatibility tests on sample files; formats parsed behind one module each |
 | Note bodies leaving the machine | The agent sends only the excerpts it reads; Neo4j stays local; bodies are not promoted by default |

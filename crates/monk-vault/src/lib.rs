@@ -1,8 +1,16 @@
 //! Reading a Markdown vault.
 //!
-//! The vault is the source of truth. This crate only reads it; writing notes
-//! is the agent's job and goes through explicit, user-approved edits.
+//! The vault is the source of truth. This crate reads it; the one way it
+//! writes is through `edit`: [`Vault::apply_patch`] and [`Vault::apply_op`],
+//! for a [`Patch`] or [`FileOp`] the user has reviewed (docs/adr/0005).
 
+pub mod base;
+mod edit;
+pub mod expr;
+mod files;
+mod fix;
+pub mod frontmatter;
+pub mod history;
 mod parse;
 mod resolve;
 pub mod watch;
@@ -13,6 +21,11 @@ use std::path::{Path, PathBuf};
 use monk_core::{MONK_DIR, Note};
 use walkdir::{DirEntry, WalkDir};
 
+pub use edit::{
+    Applied, EDITABLE, EditError, FileOp, LineChange, Patch, Saved, TRASH_DIR, file_stem_for,
+};
+pub use files::{MovePlan, TrashEntry};
+pub use fix::{FixPlan, FixSkip};
 pub use parse::parse_note;
 pub use resolve::{ResolvedLink, Resolver, Target};
 pub use watch::{Batch, Debounce, VaultWatcher, WatchError};
@@ -43,6 +56,46 @@ pub struct Scan {
 
 pub struct Vault {
     root: PathBuf,
+    history: history::History,
+}
+
+/// What a file in the vault is, for the app's file tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FileKind {
+    Folder,
+    Note,
+    Base,
+    Canvas,
+    Pdf,
+    Image,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct FileEntry {
+    /// Vault-relative, `/`-separated.
+    pub path: String,
+    pub kind: FileKind,
+}
+
+impl FileKind {
+    pub fn of(path: &Path) -> FileKind {
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase);
+        match ext.as_deref() {
+            Some("md") => FileKind::Note,
+            Some("base") => FileKind::Base,
+            Some("canvas") => FileKind::Canvas,
+            Some("pdf") => FileKind::Pdf,
+            Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "avif" | "bmp") => {
+                FileKind::Image
+            }
+            _ => FileKind::Other,
+        }
+    }
 }
 
 impl Vault {
@@ -51,11 +104,54 @@ impl Vault {
         if !root.is_dir() {
             return Err(VaultError::NotADirectory(root));
         }
-        Ok(Vault { root })
+        Ok(Vault {
+            history: history::History::new(&root),
+            root,
+        })
     }
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Earlier versions of the vault's notes (docs/adr/0008).
+    pub fn history(&self) -> &history::History {
+        &self.history
+    }
+
+    /// Every folder and file the scan would visit (not only notes), sorted
+    /// by path, for a file tree. Hidden files are left out.
+    pub fn files(&self) -> Result<Vec<FileEntry>, VaultError> {
+        let mut out = Vec::new();
+        let walker = WalkDir::new(&self.root)
+            .follow_links(false)
+            .into_iter()
+            .filter_entry(|e| e.depth() == 0 || !(skipped(e) || hidden(e)));
+        for entry in walker {
+            let entry = entry?;
+            if entry.depth() == 0 {
+                continue;
+            }
+            let rel = entry
+                .path()
+                .strip_prefix(&self.root)
+                .expect("walkdir yields paths under the root");
+            let path = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/");
+            let kind = if entry.file_type().is_dir() {
+                FileKind::Folder
+            } else if entry.file_type().is_file() {
+                FileKind::of(rel)
+            } else {
+                continue;
+            };
+            out.push(FileEntry { path, kind });
+        }
+        out.sort_by_key(|a| a.path.to_lowercase());
+        Ok(out)
     }
 
     /// Parse every `.md` file, sorted by id. Unreadable files (bad UTF-8,
@@ -76,7 +172,11 @@ impl Vault {
                 .strip_prefix(&self.root)
                 .expect("walkdir yields paths under the root");
             match fs::read_to_string(entry.path()) {
-                Ok(text) => scan.notes.push(parse_note(rel, &text)),
+                Ok(text) => {
+                    let mut note = parse_note(rel, &text);
+                    note.mtime = mtime_ms(entry.path());
+                    scan.notes.push(note);
+                }
                 Err(error) => scan.issues.push(ScanIssue {
                     path: entry.path().to_path_buf(),
                     error,
@@ -86,6 +186,23 @@ impl Vault {
         scan.notes.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(scan)
     }
+}
+
+/// Modification time in milliseconds since the Unix epoch.
+pub(crate) fn mtime_ms(path: &Path) -> Option<i64> {
+    let modified = fs::metadata(path).ok()?.modified().ok()?;
+    let ms = modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_millis();
+    i64::try_from(ms).ok()
+}
+
+fn hidden(entry: &DirEntry) -> bool {
+    entry
+        .file_name()
+        .to_str()
+        .is_some_and(|n| n.starts_with('.'))
 }
 
 fn skipped(entry: &DirEntry) -> bool {

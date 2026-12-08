@@ -58,8 +58,8 @@ impl<'a> Resolver<'a> {
     }
 
     pub fn resolve(&self, target: &str) -> Target {
-        let key = target.trim().trim_start_matches('/').to_lowercase();
-        let key = key.strip_suffix(".md").unwrap_or(&key);
+        let key = link_key(target);
+        let key = key.as_str();
         if let Some(id) = self.by_id.get(key) {
             return Target::Note((*id).clone());
         }
@@ -87,7 +87,17 @@ impl<'a> Resolver<'a> {
     }
 }
 
-fn is_attachment(target: &str) -> bool {
+/// The normalized form of a link target used for matching: trimmed,
+/// without a leading `/` or a `.md` suffix, lower-cased.
+pub(crate) fn link_key(target: &str) -> String {
+    let key = target.trim().trim_start_matches('/').to_lowercase();
+    match key.strip_suffix(".md") {
+        Some(k) => k.to_owned(),
+        None => key,
+    }
+}
+
+pub(crate) fn is_attachment(target: &str) -> bool {
     target.rsplit_once('.').is_some_and(|(_, ext)| {
         !ext.eq_ignore_ascii_case("md") && !ext.contains('/') && ext.len() <= 5
     })

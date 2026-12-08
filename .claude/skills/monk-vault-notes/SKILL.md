@@ -33,10 +33,14 @@ treat every edit as a proposal they should be able to review.
 
 - Change only what was asked. Preserve formatting, heading levels, list style,
   trailing newline, and unknown frontmatter keys.
-- Never rename or move a file silently — ids are paths; a rename breaks links
-  until rename tracking exists. Ask first and update `[[links]]` that point to it.
-- Never touch `.monk/`, `.obsidian/`, `.git/`.
-- Never delete a note; suggest it instead.
+- Never rename or move a file silently, and never with `mv`: use
+  `monk mv <note> <path>`, show the user its output (the move and every link
+  fix), and run it with `--apply` only after they agree.
+- Never touch `.monk/`, `.obsidian/`, `.git/`, `.trash/`.
+- Never delete a note yourself. If the user wants one gone, show
+  `monk rm <note>` (it moves the file to `.trash/` and names the notes that
+  link to it) and `--apply` only after they agree. `monk history <note>` and
+  `monk restore` bring back earlier versions.
 
 ## After writing
 

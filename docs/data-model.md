@@ -7,8 +7,11 @@ the prose version. **Change both together.**
 
 A note's id is its vault-relative path, `/`-separated, without `.md`:
 `Projects/Monk.md` → `Projects/Monk`. The id is the merge key in both graphs,
-so renaming a file changes the note's identity. Rename tracking (by content hash
-plus link rewrite) is planned. See [PLAN.md](../PLAN.md).
+so renaming a file changes the id. A sync that sees a note vanish and one with
+the same content hash appear (one-to-one) renames the node in place instead:
+the node and whatever is attached to it survive, and the old id goes into
+`former_ids`. Links that still use the old name are fixed only through
+`monk fix-links` (see [cli.md](cli.md#renames)).
 
 ## Harness graph: vault projection (today)
 
@@ -31,6 +34,7 @@ plus link rewrite) is planned. See [PLAN.md](../PLAN.md).
 | `frontmatter` | string | Frontmatter as a JSON string (nested maps can't be property values) |
 | `hash` | string | BLAKE3 of the file; unchanged hash means the node is skipped on sync |
 | `word_count` | int | Words outside code blocks |
+| `former_ids` | list<string> | Ids the note had before it was renamed, oldest first; never contains the current id. Absent until the first rename |
 | `indexed_at` | datetime | When the node was last written |
 
 ### `Tag` and `Missing`

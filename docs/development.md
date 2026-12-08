@@ -26,12 +26,18 @@ Tests in `crates/monk-graph/tests/` drive a real `relate` binary in a temp
 directory. Without `relate` on `PATH` they print `skipping:` and pass. CI must
 install `relate` so they actually run.
 
+The desktop app (`cargo build -p monk-desktop`, see [app.md](app.md)) needs
+the WebKitGTK and GTK development packages on Linux
+(`libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev` on Debian/Ubuntu). Its
+components are tested without a window by rendering them to HTML
+(`crates/monk-desktop/src/ui/tests.rs`).
+
 Try changes on a copy of the example vault, never on `examples/vault` itself
 (its `.monk/` is git-ignored, but keep it clean):
 
 ```bash
-cp -r examples/vault /tmp/monk-demo && cargo run -q -- init /tmp/monk-demo
-cargo run -q -- --vault /tmp/monk-demo index
+cp -r examples/vault /tmp/monk-demo && cargo run -q -p monk-cli -- init /tmp/monk-demo
+cargo run -q -p monk-cli -- --vault /tmp/monk-demo index
 ```
 
 ## Conventions
@@ -45,8 +51,9 @@ cargo run -q -- --vault /tmp/monk-demo index
 - **Schema changes**: edit `monk-graph/src/schema.rs` **and**
   `docs/data-model.md` together. Every label that may be promoted needs a
   uniqueness constraint.
-- **The vault is read-only** to everything except the agent's approved-write
-  path (phase 3).
+- **The vault is read-only** to everything except `Vault::apply_patch`, which
+  writes a patch the user has reviewed (ADR 0005). New write paths go through
+  it.
 - **No `unsafe`** (`forbid` at the workspace level). The future FFI binding to
   Relate will live in its own crate with a narrow, documented `unsafe` surface.
 - **Dependencies**: add them to `[workspace.dependencies]` and reference them
