@@ -208,7 +208,7 @@ Navigation:
 Views:
 - [x] Base table views, with a tab per view
 - [x] Base views: cards/gallery, list, kanban, calendar; cell edits write frontmatter (board drags change only the group property)
-- [ ] Graph view driven by Cypher (filters are queries, not just a picture); reuse `monk-view`'s mind-map and graph layouts, fed live instead of from a file
+- [x] Graph view driven by Cypher (filters are queries, not just a picture); reuse `monk-view`'s mind-map and graph layouts, fed live instead of from a file (positions computed in `monk_view::layout`)
 - [ ] Canvas editor (JSON Canvas)
 - [ ] PDF viewer with highlights saved to a sidecar note
 

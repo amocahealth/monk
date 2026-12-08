@@ -11,6 +11,7 @@ repository.workspace = true
 monk-core.workspace = true
 monk-vault.workspace = true
 monk-graph.workspace = true
+monk-view.workspace = true
 chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true

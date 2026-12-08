@@ -10,7 +10,7 @@ use chrono::Local;
 use dioxus::prelude::*;
 use monk_app::Changes;
 use monk_app::commands::Chord;
-use monk_app::layout::{Direction, Layout};
+use monk_app::layout::{Direction, GRAPH_TAB, Layout};
 use monk_editor::blocks::{BlockType, blocks_of, frontmatter_end};
 use monk_editor::path::{base_name, ext_of, is_image};
 use monk_editor::slash::{self, complete_link, insert_snippet};
@@ -59,7 +59,7 @@ pub fn with_layout(s: &Session, mut ui: Ui, change: impl FnOnce(&mut Layout)) {
     let mut layout = before.clone();
     change(&mut layout);
     layout.fix();
-    let shown = ui.view.peek().path().map(str::to_owned);
+    let shown = ui.view.peek().tab().map(str::to_owned);
     let wanted = layout.current().map(str::to_owned);
     if layout != before {
         ui.layout.set(layout.clone());
@@ -102,6 +102,10 @@ fn show(s: &Session, mut ui: Ui, path: &str) {
     ui.completion.set(None);
     ui.modal.set(Modal::None);
     ui.status.set(Status::Saved);
+    if path == GRAPH_TAB {
+        ui.view.set(View::Graph);
+        return;
+    }
     let view = match ext_of(path).as_str() {
         "md" => match s.app.read(path) {
             Ok(doc) => View::Note(NoteDoc {
@@ -460,6 +464,7 @@ pub fn run_command(s: &Session, mut ui: Ui, id: &str) {
         "pane.close" => with_layout(s, ui, Layout::close_pane),
         "tabs.stack" => with_layout(s, ui, Layout::toggle_stacked),
         "workspace.manage" => ui.modal.set(Modal::Workspaces),
+        "graph.open" => open_in_tab(s, ui, GRAPH_TAB),
         "note.random" => {
             let here = ui.view.peek().path().map(str::to_owned);
             match s.app.random_note(here.as_deref()) {
@@ -841,7 +846,7 @@ fn drop_gone_tabs(s: &Session, mut ui: Ui, changes: &Changes) {
     if gone.is_empty() {
         return;
     }
-    let shown = ui.view.peek().path().map(str::to_owned);
+    let shown = ui.view.peek().tab().map(str::to_owned);
     let mut layout = ui.layout.peek().clone();
     layout.retain(|p| shown.as_deref() == Some(p) || !gone.iter().any(|g| g.as_str() == p));
     _ = s.app.save_layout(&layout);

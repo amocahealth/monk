@@ -50,7 +50,7 @@ flowchart TB
 | `monk-core` | done | Plain data types and the config file | Do I/O beyond the config file |
 | `monk-vault` | done | Read Markdown into `Note`s and resolve links | Write to the vault |
 | `monk-graph` | done | Drive `relate`, own the harness schema, sync, queries | Interpolate values into Cypher |
-| `monk-view` | done | Render a map subgraph as offline HTML (mind map and graph views), Mermaid or JSON | Load anything from the network; query the graph itself |
+| `monk-view` | done | Render a map subgraph as offline HTML (mind map and graph views), Mermaid or JSON; lay it out (force-directed, deterministic) for the app's graph view | Load anything from the network; query the graph itself |
 | `monk-git` | done | Built-in git: commits, history, pulls planned with `merge-tree` and written as `FileOp`s, push | Let git write the working tree; commit to a vault where git is not enabled |
 | `monk-publish` | done | Static site from `publish: true` notes; single-note HTML/PDF export | Load anything remote; show a note that is not published |
 | `monk-cli` | done | The `monk` binary | Hold logic that belongs in a library crate |

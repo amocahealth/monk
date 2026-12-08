@@ -33,7 +33,7 @@ is missing, say that the graph tests were skipped; don't report them as passing.
 | `monk-core` | `Note`, `NoteId`, `Link`, `Config` (`.monk/config.toml`). Plain data |
 | `monk-vault` | Scan, parse (frontmatter, tags, links), resolve links, watch for changes, `.base` views, history. Writes only through `edit` (reviewed, hash-checked patches and file moves) |
 | `monk-graph` | `Relate` client (a `relate query` process, or HTTP to a running `relate serve`: `serve.rs`, [ADR 0014](docs/adr/0014-relate-transport.md)), `schema.rs`, `sync_vault`, `index_vault` (scan + sync + lock retry), `queries`, `map` (subgraphs for views), `semantic` (chunks, vector search, link suggestions) |
-| `monk-view` | Render map subgraphs: `map.html` template (offline, CSP-locked), Mermaid mindmap, JSON |
+| `monk-view` | Render map subgraphs: `map.html` template (offline, CSP-locked), Mermaid mindmap, JSON, and node positions computed in Rust (`layout.rs`) for the app's graph view |
 | `monk-git` | Built-in git through the `git` program: commits, log, pulls planned with `merge-tree` and written as `FileOp`s, push ([ADR 0010](docs/adr/0010-sync-with-git-and-file-sync-tools.md)) |
 | `monk-publish` | Static site from `publish: true` notes, single-note HTML/PDF export |
 | `monk-agent` | The agent: Messages API client (SSE, retries, refusals), read tools, write proposals, approvals logged to `.monk/agent/approvals.jsonl`, sessions, `monk mcp` (writes queued in `.monk/agent/pending/`), evals ([docs/agent.md](docs/agent.md)) |

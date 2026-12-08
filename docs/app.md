@@ -176,6 +176,7 @@ The status line shows *Edited*, *Saving…* or *Saved*.
 | Ctrl/Cmd+W | Close the tab |
 | Ctrl/Cmd+Tab, Ctrl/Cmd+Shift+Tab | Next, previous tab |
 | Ctrl/Cmd+\\ | Split right |
+| Ctrl/Cmd+G | Graph view, in a new tab |
 | Esc | Close a dialog |
 
 These are defaults. `[app.hotkeys]` in `.monk/config.toml` changes them, by
@@ -199,6 +200,19 @@ tabs at once, as columns that scroll sideways. The layout is kept in
 `.monk/workspace.json` and comes back when the vault opens again (tabs of
 files gone since are dropped). **Save or load a workspace** (palette)
 keeps the current layout under a name and switches between saved ones.
+
+**The graph view** (Ctrl/Cmd+G, or **Graph** in the sidebar) opens in a
+tab of its own. It draws notes and their links from the harness graph:
+the best-connected notes of the vault (up to 300), or the notes within
+**Depth** links of the note named in **Around a note**. The query box
+narrows it with Cypher: a statement that returns note ids as `id`
+(`MATCH (n:Note) WHERE 'book' IN n.tags RETURN n.id AS id`), or the name
+of a query saved in `[queries]`. Queries run read-only, with a 20 second
+limit. **Tags** adds the tags as nodes. The wheel or the buttons zoom,
+dragging the background pans, hovering a note lights its links, and a
+click opens the note (Ctrl/Cmd+click: in a new tab). The positions are
+computed in Rust (`monk_view::layout`), so the page runs no script for it.
+Without `relate` on PATH the view says so.
 
 **The right panel** has eight panes for the open note:
 - **Backlinks.**
@@ -259,7 +273,7 @@ These are tracked in [PLAN.md](../PLAN.md), phase 4:
 - several vaults in one window (each vault opens a window of its own);
 - `monk://` registration on macOS and Windows (no app bundle or installer yet);
 - a tray icon and a global capture hotkey;
-- the canvas editor and the graph view in the app;
+- the canvas editor in the app;
 - syntax colours inside source mode (code blocks are coloured in live preview).
 
 ## Code

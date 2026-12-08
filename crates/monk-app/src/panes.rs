@@ -12,7 +12,7 @@ use monk_vault::mentions::{Mention, find_mentions};
 use monk_vault::{Applied, Patch, Resolver, Target};
 use serde::{Deserialize, Serialize};
 
-use crate::layout::Layout;
+use crate::layout::{Layout, is_app_tab};
 use crate::{App, AppError};
 
 /// A link from the open note.
@@ -194,8 +194,12 @@ impl App {
     /// The layout as last left, without tabs of files that are gone.
     pub fn layout(&self) -> Layout {
         let mut l = self.workspace().layout.unwrap_or_default();
-        l.retain(|p| self.vault.file_path(p).is_ok_and(|f| f.is_file()));
+        l.retain(|p| self.tab_exists(p));
         l
+    }
+
+    fn tab_exists(&self, tab: &str) -> bool {
+        is_app_tab(tab) || self.vault.file_path(tab).is_ok_and(|f| f.is_file())
     }
 
     /// Keep `layout` for the next start.
@@ -222,7 +226,7 @@ impl App {
     /// The workspace `name`, without tabs of files that are gone.
     pub fn named_layout(&self, name: &str) -> Option<Layout> {
         let mut l = self.workspace().saved.remove(name)?;
-        l.retain(|p| self.vault.file_path(p).is_ok_and(|f| f.is_file()));
+        l.retain(|p| self.tab_exists(p));
         Some(l)
     }
 

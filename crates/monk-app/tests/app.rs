@@ -625,3 +625,85 @@ fn a_workspace_survives_a_restart() {
     app.touch_recent("Books/Dune.md").unwrap();
     assert_eq!(app.workspace().layout, Some(l));
 }
+
+#[test]
+fn the_graph_view_runs_typed_and_saved_queries_read_only() {
+    use monk_app::graph::GraphQuery;
+    let have_relate = std::process::Command::new("relate")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !have_relate {
+        eprintln!("skipping: `relate` not on PATH");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".monk")).unwrap();
+    fs::write(
+        root.join(".monk/config.toml"),
+        "[graph]\nserve = false\n[queries]\nbooks = \"MATCH (n:Note) WHERE 'book' IN n.tags RETURN n.id AS id\"\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("Books")).unwrap();
+    fs::write(
+        root.join("Books/Dune.md"),
+        "#book\nSee [[Arrakis]] and [[Herbert]].",
+    )
+    .unwrap();
+    fs::write(
+        root.join("Arrakis.md"),
+        "Desert in [[Dune]]. Near [[Giedi]].",
+    )
+    .unwrap();
+    fs::write(root.join("Giedi.md"), "Far away.").unwrap();
+    fs::write(root.join("Alone.md"), "No links.").unwrap();
+    let app = App::open(root).unwrap();
+    assert!(app.has_graph());
+
+    let all = app.graph_view(&GraphQuery::default()).unwrap();
+    let labels: Vec<&str> = all.nodes.iter().map(|n| n.label.as_str()).collect();
+    for l in ["Dune", "Arrakis", "Giedi", "Alone"] {
+        assert!(labels.contains(&l), "{l} in {labels:?}");
+    }
+    assert!(!all.edges.is_empty());
+
+    // Around a note, one link out.
+    let near = app
+        .graph_view(&GraphQuery {
+            center: Some("Arrakis.md".into()),
+            depth: 1,
+            ..GraphQuery::default()
+        })
+        .unwrap();
+    let labels: Vec<&str> = near.nodes.iter().map(|n| n.label.as_str()).collect();
+    assert_eq!(near.center, Some(0));
+    assert!(
+        labels.contains(&"Giedi") && !labels.contains(&"Alone"),
+        "{labels:?}"
+    );
+
+    // A saved query by name, and the same typed.
+    let books = app
+        .graph_view(&GraphQuery {
+            query: "books".into(),
+            ..GraphQuery::default()
+        })
+        .unwrap();
+    let notes: Vec<&str> = books
+        .nodes
+        .iter()
+        .filter(|n| n.path.is_some())
+        .map(|n| n.label.as_str())
+        .collect();
+    assert_eq!(notes, ["Dune"]);
+
+    // A typed write is refused: the handle is read-only.
+    let write = app.graph_view(&GraphQuery {
+        query: "CREATE (n:Note {id: 'x'}) RETURN n.id AS id".into(),
+        ..GraphQuery::default()
+    });
+    assert!(write.is_err(), "{write:?}");
+    let again = app.graph_view(&GraphQuery::default()).unwrap();
+    assert_eq!(again.nodes.len(), all.nodes.len());
+}

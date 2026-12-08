@@ -11,6 +11,7 @@ mod capture;
 pub mod commands;
 pub mod deeplink;
 pub mod embed;
+pub mod graph;
 pub mod layout;
 pub mod panes;
 pub mod props;
@@ -50,6 +51,8 @@ pub enum AppError {
     Base(#[from] base::BaseError),
     #[error(transparent)]
     Watch(#[from] monk_vault::WatchError),
+    #[error(transparent)]
+    Graph(#[from] monk_graph::GraphError),
     #[error("{0}")]
     Invalid(String),
 }

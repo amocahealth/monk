@@ -56,6 +56,7 @@ pub const COMMANDS: &[Command] = &[
     c("pane.close", "Close this pane", ""),
     c("tabs.stack", "Stack or unstack this pane's tabs", ""),
     c("workspace.manage", "Save or load a workspace", ""),
+    c("graph.open", "Open the graph view", "Mod+G"),
 ];
 
 pub fn find(id: &str) -> Option<&'static Command> {

@@ -86,7 +86,7 @@ Status: **done**, or the phase it is planned for.
 | Backlinks and outgoing links | ✓ | ✓ | `monk links`; backlinks and outgoing links panes in the app | done |
 | Unlinked mentions | ✓ | none | `monk mentions <note>`, optional link patches; app pane | done |
 | Missing ("wanted") notes | ✓ | none | `Missing` nodes, `monk stats` | done |
-| Graph view, global and local, filters, groups | ✓ | ✓ | `monk map` today; live, Cypher-filtered view in the app | done / 4 |
+| Graph view, global and local, filters, groups | ✓ | ✓ | `monk map`, and the app's graph view: whole vault or around a note, filtered by a Cypher query or a saved one | done |
 | Mind map | plugin | none | `monk map` | done |
 | Hover page preview | ✓ | ✓ | App: the note, section or block the link names | done |
 | Outline (headings) | ✓ | ✓ (TOC block) | App pane (click to go to a heading), `monk outline` | done |

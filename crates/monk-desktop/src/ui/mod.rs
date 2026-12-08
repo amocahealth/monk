@@ -2,6 +2,7 @@
 //! (status bar, quick switcher, new-note prompt, block menu, toasts).
 
 pub mod editor;
+pub mod graph;
 pub mod layout;
 pub mod markdown;
 pub mod palette;
@@ -132,6 +133,7 @@ pub(crate) fn ShownView() -> Element {
         Kind::Note => rsx! { editor::NoteEditor {} },
         Kind::Base => rsx! { panels::BaseView {} },
         Kind::File => rsx! { panels::FileView {} },
+        Kind::Graph => rsx! { graph::GraphView {} },
         Kind::Empty => rsx! { EmptyState {} },
     }
 }
@@ -142,6 +144,7 @@ enum Kind {
     Note,
     Base,
     File,
+    Graph,
 }
 
 fn ui_view_kind() -> Kind {
@@ -151,6 +154,7 @@ fn ui_view_kind() -> Kind {
         View::Note(_) => Kind::Note,
         View::Base { .. } => Kind::Base,
         View::Image { .. } | View::Other { .. } => Kind::File,
+        View::Graph => Kind::Graph,
     }
 }
 

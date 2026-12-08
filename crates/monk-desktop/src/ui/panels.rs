@@ -19,7 +19,7 @@ pub fn Sidebar() -> Element {
     let open_path = ui.view.read().path().map(str::to_owned);
     let files = ui.files.read().clone();
 
-    let s_today = s.clone();
+    let (s_today, s_graph) = (s.clone(), s.clone());
     rsx! {
         aside { class: "sidebar",
             div { class: "vault-name", title: "{s.app.root().display()}", "{s.name}" }
@@ -28,6 +28,7 @@ pub fn Sidebar() -> Element {
                 button { onclick: move |_| actions::daily(&s_today, ui), title: "Ctrl+D", "Today" }
                 button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Switcher); }, title: "Ctrl+O", "Open…" }
                 button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Palette); }, title: "Ctrl+P", "Commands" }
+                button { onclick: move |_| actions::run_command(&s_graph, ui, "graph.open"), title: "Ctrl+G", "Graph" }
             }
             div { class: "actions",
                 button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Vaults); }, title: "Ctrl+Shift+O", "Vaults" }

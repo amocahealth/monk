@@ -37,12 +37,22 @@ pub enum View {
     Other {
         path: String,
     },
+    /// The graph view (its tab is `monk_app::layout::GRAPH_TAB`).
+    Graph,
 }
 
 impl View {
+    /// What the layout's tab for this view holds.
+    pub fn tab(&self) -> Option<&str> {
+        match self {
+            View::Graph => Some(monk_app::layout::GRAPH_TAB),
+            other => other.path(),
+        }
+    }
+
     pub fn path(&self) -> Option<&str> {
         match self {
-            View::Empty => None,
+            View::Empty | View::Graph => None,
             View::Note(n) => Some(&n.path),
             View::Base { path, .. } | View::Image { path, .. } | View::Other { path } => Some(path),
         }

@@ -612,3 +612,24 @@ fn a_deep_link_opens_in_the_restored_layout() {
     let app = monk_app::App::open(vault.path()).unwrap();
     assert_eq!(app.layout().current(), Some("Reading.base"));
 }
+
+#[test]
+fn the_graph_view_draws_notes_as_svg_without_script() {
+    let vault = example_vault();
+    let has_graph = monk_app::App::open(vault.path()).unwrap().has_graph();
+    let html = render(vault.path(), Some(monk_app::layout::GRAPH_TAB), false);
+    assert!(html.contains(">Graph<"), "the tab");
+    assert!(html.contains("aria-label=\"Graph query\""));
+    if has_graph {
+        assert!(html.contains("<svg class=\"graph\""), "{html}");
+        assert!(html.contains("viewBox=\"0.0 0.0 1000.0 1000.0\""));
+        assert!(html.contains("class=\"gnode note"));
+        assert!(html.contains(">Dune<"), "a note's label");
+        assert!(html.contains("<line"), "links");
+    } else {
+        eprintln!("`relate` not on PATH: only the error is checked");
+        assert!(html.contains("needs the `relate` program"));
+    }
+    assert!(!html.contains("<script"));
+    assert!(!html.contains("https://"));
+}

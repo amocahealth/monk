@@ -6,6 +6,15 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The tab of the graph view. Tabs hold vault paths, or one of these
+/// `monk:` names for a view of the app's own.
+pub const GRAPH_TAB: &str = "monk:graph";
+
+/// A tab of the app's own, not a vault file.
+pub fn is_app_tab(tab: &str) -> bool {
+    tab.starts_with("monk:")
+}
+
 /// How the panes are split.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

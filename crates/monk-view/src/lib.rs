@@ -9,6 +9,7 @@
 //! - [`json`]: the subgraph as JSON, for other tools.
 //! - [`canvas_html`]: a JSON Canvas board as one offline page.
 
+pub mod layout;
 mod tree;
 
 use std::collections::{BTreeMap, HashMap};
