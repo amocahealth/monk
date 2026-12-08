@@ -200,7 +200,7 @@ Editor:
 Navigation:
 - [x] File explorer, quick switcher (notes and files)
 - [x] Command palette, customizable hotkeys
-- [ ] Tabs, split panes, stacked tabs, saved workspaces
+- [x] Tabs, split panes, stacked tabs, saved workspaces
 - [x] Panes: backlinks, search
 - [x] Panes: outgoing links, unlinked mentions, outline, tags, bookmarks, history
 - [x] Sidebar widgets: favourites, recent, pinned bases

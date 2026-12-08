@@ -83,6 +83,8 @@ pub enum Modal {
     Settings,
     /// The command palette.
     Palette,
+    /// Save the layout under a name, or switch to a saved one.
+    Workspaces,
     /// The block menu, at the pointer.
     Menu {
         x: f64,
@@ -218,6 +220,9 @@ pub struct Ui {
     pub files: Signal<Vec<FileEntry>>,
     pub notes: Signal<Vec<NoteMeta>>,
     pub view: Signal<View>,
+    /// Tabs and split panes. The active pane's shown tab is `view`; the
+    /// other panes show read-only previews.
+    pub layout: Signal<monk_app::layout::Layout>,
     pub status: Signal<Status>,
     pub toasts: Signal<VecDeque<Toast>>,
     pub modal: Signal<Modal>,
@@ -256,6 +261,7 @@ impl Ui {
             files: use_signal(Vec::new),
             notes: use_signal(Vec::new),
             view: use_signal(View::default),
+            layout: use_signal(monk_app::layout::Layout::default),
             status: use_signal(Status::default),
             toasts: use_signal(VecDeque::new),
             modal: use_signal(Modal::default),

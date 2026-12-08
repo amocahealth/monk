@@ -2,6 +2,7 @@
 //! (status bar, quick switcher, new-note prompt, block menu, toasts).
 
 pub mod editor;
+pub mod layout;
 pub mod markdown;
 pub mod palette;
 pub mod panels;
@@ -43,9 +44,8 @@ pub fn App() -> Element {
         let s = s.clone();
         move || {
             actions::refresh_lists(&s, ui);
-            if let Some(StartNote(Some(path))) = start {
-                actions::open(&s, ui, &path);
-            }
+            let start = start.and_then(|StartNote(p)| p);
+            actions::restore_layout(&s, ui, start.as_deref());
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
             if let Err(e) = s.app.watch(move |changes| {
                 _ = tx.send(changes);
@@ -91,7 +91,7 @@ pub fn App() -> Element {
             panels::Sidebar {}
             main { class: "main",
                 StatusBar {}
-                MainPane {}
+                layout::Panes {}
             }
             panels::RightPanel {}
             Modals {}
@@ -124,8 +124,9 @@ fn shortcut(s: &Session, mut ui: Ui, e: KeyboardEvent) {
     }
 }
 
+/// The live view of the active pane's shown tab.
 #[component]
-fn MainPane() -> Element {
+pub(crate) fn ShownView() -> Element {
     let view = ui_view_kind();
     match view {
         Kind::Note => rsx! { editor::NoteEditor {} },
@@ -213,6 +214,7 @@ fn Modals() -> Element {
         Modal::Vaults => rsx! { Shade { vaults::VaultSwitcher {} } },
         Modal::Settings => rsx! { Shade { settings::Settings {} } },
         Modal::Palette => rsx! { palette::Palette {} },
+        Modal::Workspaces => rsx! { layout::Workspaces {} },
         Modal::Menu { x, y, block } => rsx! { BlockMenu { x, y, block } },
     }
 }

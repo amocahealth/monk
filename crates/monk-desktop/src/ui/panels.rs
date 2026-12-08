@@ -59,7 +59,14 @@ pub fn Sidebar() -> Element {
                                 class,
                                 style: "{pad}",
                                 title: "{f.path}",
-                                onclick: move |_| if !folder { actions::open(&s, ui, &path) },
+                                onclick: move |e| if !folder {
+                                    let m = e.modifiers();
+                                    if m.ctrl() || m.meta() {
+                                        actions::open_in_tab(&s, ui, &path);
+                                    } else {
+                                        actions::open(&s, ui, &path);
+                                    }
+                                },
                                 "{name}"
                             }
                         }

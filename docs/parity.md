@@ -115,7 +115,7 @@ Status: **done**, or the phase it is planned for.
 | File explorer, folders | ✓ | none (flat) | App sidebar | done |
 | Tags, nested tags, tag pane | ✓ | tag relation | Parsed; tag pane in the app | done |
 | Quick switcher, command palette, custom hotkeys | ✓ | ✓ | Quick switcher (Ctrl/Cmd+O), command palette (Ctrl/Cmd+P), keys in `[app.hotkeys]` with conflicts reported | done |
-| Tabs, split panes, stacked tabs, workspaces | ✓ | partly | App; layouts saved in `.monk/workspace.json` | 4 |
+| Tabs, split panes, stacked tabs, workspaces | ✓ | partly | App: tabs, split right or down, stacked tabs, named workspaces; the layout is saved in `.monk/workspace.json` | done |
 | Bookmarks / favourites, pinned items, widgets | ✓ | ✓ | `.monk/bookmarks.toml`; sidebar widgets for bookmarks, pinned bases and recent notes | done |
 | Multiple vaults / spaces | ✓ | ✓ | Vault switcher; Neo4j links across vaults (`monk promote`, `monk recall`) | done / 4 |
 | Trash with restore | ✓ (`.trash/`) | ✓ (bin) | `monk rm` moves to `.trash/`; `monk trash list/restore` | done |

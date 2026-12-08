@@ -593,3 +593,35 @@ fn a_board_drag_changes_exactly_one_key() {
     );
     assert!(app.set_cell("Books/Dune.md", "file.name", "x").is_err());
 }
+
+#[test]
+fn a_workspace_survives_a_restart() {
+    use monk_app::layout::{Direction, Layout};
+    let (dir, app) = vault();
+    let mut l = Layout::default();
+    l.open("Books/Dune.md");
+    l.open_in_tab("Reading.base");
+    l.split(Direction::Down);
+    l.open_in_tab("Arrakis.md");
+    l.toggle_stacked();
+    app.save_layout(&l).unwrap();
+    let mut reading = Layout::default();
+    reading.open("Reading.base");
+    app.save_named_layout(" Reading ", &reading).unwrap();
+    assert!(app.save_named_layout("  ", &reading).is_err());
+    drop(app);
+
+    let app = App::open(dir.path()).unwrap();
+    assert_eq!(app.layout(), l);
+    assert_eq!(app.layout_names(), ["Reading"]);
+    assert_eq!(app.named_layout("Reading"), Some(reading));
+    // A file gone since: its tab is dropped.
+    fs::remove_file(dir.path().join("Arrakis.md")).unwrap();
+    let restored = app.layout();
+    assert_eq!(restored.panes[1].tabs, ["Reading.base"]);
+    app.delete_named_layout("Reading").unwrap();
+    assert!(app.layout_names().is_empty());
+    // Recent files and the layout share the file; one keeps the other.
+    app.touch_recent("Books/Dune.md").unwrap();
+    assert_eq!(app.workspace().layout, Some(l));
+}

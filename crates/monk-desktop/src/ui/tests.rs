@@ -44,11 +44,15 @@ fn Harness(
     let s = use_context::<Session>();
     let ui = Ui::provide();
     use_hook(|| {
+        // First: opening a file closes any dialog.
+        actions::refresh_lists(&s, ui);
+        actions::restore_layout(&s, ui, open.as_deref());
         let mut m = ui.modal;
         match modal.as_deref() {
             Some("vaults") => m.set(Modal::Vaults),
             Some("settings") => m.set(Modal::Settings),
             Some("palette") => m.set(Modal::Palette),
+            Some("workspaces") => m.set(Modal::Workspaces),
             Some(other) => {
                 // `panel:<n>`: show right-panel pane n.
                 if let Some(n) = other
@@ -71,10 +75,6 @@ fn Harness(
                 y: 20.0,
             }));
         }
-        actions::refresh_lists(&s, ui);
-        if let Some(path) = &open {
-            actions::open(&s, ui, path);
-        }
         if edit && let Some(note) = ui.note() {
             let first = blocks_of(&note.text)[0];
             actions::begin_edit(ui, first.from, first.to);
@@ -82,7 +82,7 @@ fn Harness(
     });
     rsx! {
         panels::Sidebar {}
-        MainPane {}
+        layout::Panes {}
         panels::RightPanel {}
         Modals {}
         markdown::HoverPreview {}
@@ -541,4 +541,74 @@ fn every_pane_draws_for_an_open_note() {
             "widgets"
         );
     }
+}
+
+#[test]
+fn the_saved_layout_comes_back_with_tabs_splits_and_stacks() {
+    use monk_app::layout::{Direction, Layout};
+    let vault = example_vault();
+    {
+        let app = monk_app::App::open(vault.path()).unwrap();
+        let mut l = Layout::default();
+        l.open("Books/Dune.md");
+        l.open_in_tab("Reading.base");
+        l.select(0, 0);
+        l.split(Direction::Right);
+        l.open("Concepts/Knowledge Graph.md");
+        l.open_in_tab("Books/Hyperion.md");
+        l.toggle_stacked();
+        l.select(1, 0);
+        app.save_layout(&l).unwrap();
+        app.save_named_layout("Reading", &l).unwrap();
+    }
+    let html = render(vault.path(), None, false);
+    assert_eq!(
+        html.matches("<section class=\"pane").count(),
+        2,
+        "two panes"
+    );
+    assert!(html.contains("class=\"panes\""));
+    // Each tab, named without `.md`.
+    for t in [
+        ">Dune<",
+        ">Reading.base<",
+        ">Knowledge Graph<",
+        ">Hyperion<",
+    ] {
+        assert!(html.contains(t), "tab {t}");
+    }
+    assert!(html.contains("class=\"tab shown active\""));
+    // The first pane is not active: its note is a preview.
+    assert!(html.contains("class=\"pane-preview\""));
+    assert!(html.contains("class=\"editor preview\""));
+    // The second is stacked: the live note and a preview column.
+    assert!(html.contains("class=\"stack-column live\""));
+    assert!(html.contains("class=\"stack-column\""));
+    assert!(html.contains("class=\"link-button on\""), "Stack is on");
+
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let html = render_with(vault.path(), None, false, Some("workspaces"), &recent);
+    assert!(html.contains("Workspaces") && html.contains(">Reading<"));
+}
+
+#[test]
+fn a_deep_link_opens_in_the_restored_layout() {
+    use monk_app::layout::Layout;
+    let vault = example_vault();
+    {
+        let app = monk_app::App::open(vault.path()).unwrap();
+        let mut l = Layout::default();
+        l.open("Books/Dune.md");
+        l.open_in_tab("Books/Hyperion.md");
+        app.save_layout(&l).unwrap();
+    }
+    let html = render(vault.path(), Some("Reading.base"), false);
+    assert!(html.contains(">Dune<") && html.contains(">Reading.base<"));
+    assert!(
+        !html.contains(">Hyperion<"),
+        "it took the shown tab's place"
+    );
+    // The window kept the layout the deep link made.
+    let app = monk_app::App::open(vault.path()).unwrap();
+    assert_eq!(app.layout().current(), Some("Reading.base"));
 }

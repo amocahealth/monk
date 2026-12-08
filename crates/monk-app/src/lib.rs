@@ -11,6 +11,7 @@ mod capture;
 pub mod commands;
 pub mod deeplink;
 pub mod embed;
+pub mod layout;
 pub mod panes;
 pub mod props;
 pub mod recent;

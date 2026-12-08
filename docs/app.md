@@ -173,6 +173,9 @@ The status line shows *Edited*, *Saving…* or *Saved*.
 | Ctrl/Cmd+Shift+B | Bookmark the open note, or remove its bookmark |
 | Ctrl/Cmd+Shift+O | Other vaults |
 | Ctrl/Cmd+, | Settings |
+| Ctrl/Cmd+W | Close the tab |
+| Ctrl/Cmd+Tab, Ctrl/Cmd+Shift+Tab | Next, previous tab |
+| Ctrl/Cmd+\\ | Split right |
 | Esc | Close a dialog |
 
 These are defaults. `[app.hotkeys]` in `.monk/config.toml` changes them, by
@@ -185,6 +188,17 @@ command id (the ids are in `crates/monk-app/src/commands.rs`):
 ```
 
 When two commands want one key, the one you set keeps it.
+
+**Tabs and panes.** Opening a file shows it in the current tab;
+Ctrl/Cmd+click in the file list opens it in a new tab. A middle click or
+the x closes a tab. **Split** puts a new pane beside the current one
+(the palette also splits down, moves to the next pane and closes one);
+the pane you clicked last is the one files open in, and the others show
+read-only previews until you click them. **Stack** shows all of a pane's
+tabs at once, as columns that scroll sideways. The layout is kept in
+`.monk/workspace.json` and comes back when the vault opens again (tabs of
+files gone since are dropped). **Save or load a workspace** (palette)
+keeps the current layout under a name and switches between saved ones.
 
 **The right panel** has eight panes for the open note:
 - **Backlinks.**
@@ -245,7 +259,6 @@ These are tracked in [PLAN.md](../PLAN.md), phase 4:
 - several vaults in one window (each vault opens a window of its own);
 - `monk://` registration on macOS and Windows (no app bundle or installer yet);
 - a tray icon and a global capture hotkey;
-- tabs and split panes;
 - the canvas editor and the graph view in the app;
 - syntax colours inside source mode (code blocks are coloured in live preview).
 

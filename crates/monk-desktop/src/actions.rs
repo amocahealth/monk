@@ -10,6 +10,7 @@ use chrono::Local;
 use dioxus::prelude::*;
 use monk_app::Changes;
 use monk_app::commands::Chord;
+use monk_app::layout::{Direction, Layout};
 use monk_editor::blocks::{BlockType, blocks_of, frontmatter_end};
 use monk_editor::path::{base_name, ext_of, is_image};
 use monk_editor::slash::{self, complete_link, insert_snippet};
@@ -40,8 +41,60 @@ pub fn refresh_lists(s: &Session, mut ui: Ui) {
     ui.notes.set(s.app.note_index());
 }
 
-/// Open a vault file in the main pane, saving the current note first.
-pub fn open(s: &Session, mut ui: Ui, path: &str) {
+/// Open a vault file in the active pane's shown tab, saving the current
+/// note first.
+pub fn open(s: &Session, ui: Ui, path: &str) {
+    with_layout(s, ui, |l| l.open(path));
+}
+
+/// Open a vault file in a new tab of the active pane.
+pub fn open_in_tab(s: &Session, ui: Ui, path: &str) {
+    with_layout(s, ui, |l| l.open_in_tab(path));
+}
+
+/// Change the layout, show what its active pane now shows, and keep it
+/// for the next start.
+pub fn with_layout(s: &Session, mut ui: Ui, change: impl FnOnce(&mut Layout)) {
+    let before = ui.layout.peek().clone();
+    let mut layout = before.clone();
+    change(&mut layout);
+    layout.fix();
+    let shown = ui.view.peek().path().map(str::to_owned);
+    let wanted = layout.current().map(str::to_owned);
+    if layout != before {
+        ui.layout.set(layout.clone());
+    }
+    match wanted {
+        Some(p) if shown.as_deref() != Some(p.as_str()) => show(s, ui, &p),
+        Some(_) => ui.modal.set(Modal::None),
+        None => {
+            if *ui.status.peek() == Status::Dirty {
+                save_now(s, ui);
+            }
+            ui.edit.set(None);
+            ui.status.set(Status::Saved);
+            ui.view.set(View::Empty);
+        }
+    }
+    if layout != before {
+        // Only a convenience: a vault that cannot be written still works.
+        _ = s.app.save_layout(&layout);
+    }
+}
+
+/// The layout as last left, at start. `start`, if given, then opens in
+/// the shown tab (a deep link).
+pub fn restore_layout(s: &Session, mut ui: Ui, start: Option<&str>) {
+    ui.layout.set(s.app.layout());
+    match start {
+        Some(p) => open(s, ui, p),
+        None => with_layout(s, ui, |_| {}),
+    }
+}
+
+/// Show a vault file in the main pane (not touching the layout), saving
+/// the current note first.
+fn show(s: &Session, mut ui: Ui, path: &str) {
     if *ui.status.peek() == Status::Dirty {
         save_now(s, ui);
     }
@@ -398,6 +451,15 @@ pub fn run_command(s: &Session, mut ui: Ui, id: &str) {
         "pane.tags" => show(Panel::Tags),
         "pane.bookmarks" => show(Panel::Bookmarks),
         "pane.history" => show(Panel::History),
+        "tab.close" => with_layout(s, ui, Layout::close_current),
+        "tab.next" => with_layout(s, ui, |l| l.cycle(false)),
+        "tab.prev" => with_layout(s, ui, |l| l.cycle(true)),
+        "split.right" => with_layout(s, ui, |l| l.split(Direction::Right)),
+        "split.down" => with_layout(s, ui, |l| l.split(Direction::Down)),
+        "pane.next" => with_layout(s, ui, Layout::focus_next),
+        "pane.close" => with_layout(s, ui, Layout::close_pane),
+        "tabs.stack" => with_layout(s, ui, Layout::toggle_stacked),
+        "workspace.manage" => ui.modal.set(Modal::Workspaces),
         "note.random" => {
             let here = ui.view.peek().path().map(str::to_owned);
             match s.app.random_note(here.as_deref()) {
@@ -465,7 +527,7 @@ pub fn restore_version(s: &Session, ui: Ui, path: &str, hash: &str) {
     match s.app.restore_version(path, hash) {
         Ok(Applied::Written) => {
             ui.toast(format!("Restored {path}"), false);
-            open(s, ui, path);
+            show(s, ui, path);
         }
         Ok(Applied::Skipped(why)) => ui.error(format!("Not restored: {why}")),
         Err(e) => ui.error(e.to_string()),
@@ -716,6 +778,7 @@ pub fn on_changes(s: &Session, mut ui: Ui, changes: &Changes) {
     IMAGES.with_borrow_mut(HashMap::clear);
     refresh_lists(s, ui);
     ui.rev.with_mut(|r| *r += 1);
+    drop_gone_tabs(s, ui, changes);
     let open_path = ui.view.peek().path().map(str::to_owned);
     let Some(path) = open_path.filter(|p| changes.paths.contains(p)) else {
         return;
@@ -762,13 +825,36 @@ pub fn on_changes(s: &Session, mut ui: Ui, changes: &Changes) {
     }
 }
 
+/// Tabs of files deleted or moved away close, except the shown one: a
+/// note deleted under its editor stays, to be saved again or let go.
+fn drop_gone_tabs(s: &Session, mut ui: Ui, changes: &Changes) {
+    let gone: Vec<&String> = {
+        let files = ui.files.peek();
+        let layout = ui.layout.peek();
+        changes
+            .paths
+            .iter()
+            .filter(|p| layout.panes.iter().any(|pane| pane.tabs.contains(p)))
+            .filter(|p| !files.iter().any(|f| &f.path == *p))
+            .collect()
+    };
+    if gone.is_empty() {
+        return;
+    }
+    let shown = ui.view.peek().path().map(str::to_owned);
+    let mut layout = ui.layout.peek().clone();
+    layout.retain(|p| shown.as_deref() == Some(p) || !gone.iter().any(|g| g.as_str() == p));
+    _ = s.app.save_layout(&layout);
+    ui.layout.set(layout);
+}
+
 /// Conflict: drop our changes and load what is on disk.
 pub fn reload(s: &Session, mut ui: Ui) {
     let Some(path) = ui.view.peek().path().map(str::to_owned) else {
         return;
     };
     ui.status.set(Status::Saved);
-    open(s, ui, &path);
+    show(s, ui, &path);
 }
 
 /// Conflict: write our text over what is on disk.

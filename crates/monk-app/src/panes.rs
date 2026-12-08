@@ -12,6 +12,7 @@ use monk_vault::mentions::{Mention, find_mentions};
 use monk_vault::{Applied, Patch, Resolver, Target};
 use serde::{Deserialize, Serialize};
 
+use crate::layout::Layout;
 use crate::{App, AppError};
 
 /// A link from the open note.
@@ -189,6 +190,54 @@ impl App {
         let text = serde_json::to_string_pretty(w).map_err(|e| AppError::Invalid(e.to_string()))?;
         write_atomic(&self.monk_file(WORKSPACE), text.as_bytes())
     }
+
+    /// The layout as last left, without tabs of files that are gone.
+    pub fn layout(&self) -> Layout {
+        let mut l = self.workspace().layout.unwrap_or_default();
+        l.retain(|p| self.vault.file_path(p).is_ok_and(|f| f.is_file()));
+        l
+    }
+
+    /// Keep `layout` for the next start.
+    pub fn save_layout(&self, layout: &Layout) -> Result<(), AppError> {
+        let mut w = self.workspace();
+        if w.layout.as_ref() == Some(layout) {
+            return Ok(());
+        }
+        w.layout = Some(layout.clone());
+        self.save_workspace(&w)
+    }
+
+    /// Save `layout` as the workspace `name` (replacing one of that name).
+    pub fn save_named_layout(&self, name: &str, layout: &Layout) -> Result<(), AppError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(AppError::Invalid("a workspace needs a name".into()));
+        }
+        let mut w = self.workspace();
+        w.saved.insert(name.to_owned(), layout.clone());
+        self.save_workspace(&w)
+    }
+
+    /// The workspace `name`, without tabs of files that are gone.
+    pub fn named_layout(&self, name: &str) -> Option<Layout> {
+        let mut l = self.workspace().saved.remove(name)?;
+        l.retain(|p| self.vault.file_path(p).is_ok_and(|f| f.is_file()));
+        Some(l)
+    }
+
+    pub fn delete_named_layout(&self, name: &str) -> Result<(), AppError> {
+        let mut w = self.workspace();
+        if w.saved.remove(name).is_some() {
+            self.save_workspace(&w)?;
+        }
+        Ok(())
+    }
+
+    /// The saved workspaces' names, sorted.
+    pub fn layout_names(&self) -> Vec<String> {
+        self.workspace().saved.into_keys().collect()
+    }
 }
 
 const BOOKMARKS: &str = "bookmarks.toml";
@@ -212,9 +261,10 @@ struct Bookmark {
 pub struct Workspace {
     /// Notes opened lately, newest first.
     pub recent: Vec<String>,
-    /// The tabs and splits, and saved layouts by name.
-    pub layout: Option<serde_json::Value>,
-    pub saved: std::collections::BTreeMap<String, serde_json::Value>,
+    /// The tabs and splits as last left.
+    pub layout: Option<Layout>,
+    /// Layouts saved by name.
+    pub saved: std::collections::BTreeMap<String, Layout>,
 }
 
 fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<(), AppError> {

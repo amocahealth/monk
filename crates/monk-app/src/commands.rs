@@ -47,6 +47,15 @@ pub const COMMANDS: &[Command] = &[
     c("pane.bookmarks", "Show bookmarks", ""),
     c("pane.history", "Show this note's history", ""),
     c("note.random", "Open a random note", ""),
+    c("tab.close", "Close this tab", "Mod+W"),
+    c("tab.next", "Go to the next tab", "Mod+Tab"),
+    c("tab.prev", "Go to the previous tab", "Mod+Shift+Tab"),
+    c("split.right", "Split right", "Mod+\\"),
+    c("split.down", "Split down", ""),
+    c("pane.next", "Focus the next pane", ""),
+    c("pane.close", "Close this pane", ""),
+    c("tabs.stack", "Stack or unstack this pane's tabs", ""),
+    c("workspace.manage", "Save or load a workspace", ""),
 ];
 
 pub fn find(id: &str) -> Option<&'static Command> {
