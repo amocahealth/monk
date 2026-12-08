@@ -48,6 +48,12 @@ impl PartialEq for Cx {
 }
 
 impl Cx {
+    /// Whether this is the open note itself, as the editor draws it: the
+    /// only text whose task boxes write back to it.
+    pub fn live(&self) -> bool {
+        self.depth == 0 && self.this.is_none()
+    }
+
     pub fn new(s: Session, ui: Ui) -> Cx {
         let known = ui
             .notes
@@ -205,16 +211,21 @@ fn item(i: &Item, cx: &Cx) -> Element {
     };
     let (s, ui) = (cx.s.clone(), cx.ui);
     let class = if task.checked { "task done" } else { "task" };
+    let live = cx.live();
     rsx! {
         li { class,
             input {
                 r#type: "checkbox",
                 checked: task.checked,
-                // An embedded task belongs to another note.
-                disabled: cx.depth > 0,
+                // Only the open note's own tasks tick: an embedded or
+                // previewed task belongs to another note.
+                disabled: !cx.live(),
                 "aria-label": if task.checked { "Done" } else { "To do" },
                 onclick: move |e| {
                     e.stop_propagation();
+                    if !live {
+                        return;
+                    }
                     let Some(note) = ui.note() else { return };
                     if let Some(change) = toggle_task(&note.text, task.bracket) {
                         actions::apply_change(&s, ui, &change);
@@ -313,7 +324,10 @@ fn inline(i: &Inline, cx: &Cx) -> Element {
 /// missing target, or too many embeds deep).
 fn embedded(link: &LinkRef, cx: &Cx) -> Option<Element> {
     let name = if link.target.is_empty() {
-        cx.ui.note()?.path.trim_suffix(".md").to_owned()
+        match &cx.this {
+            Some(this) => this.trim_suffix(".md").to_owned(),
+            None => cx.ui.note()?.path.trim_suffix(".md").to_owned(),
+        }
     } else {
         link.target.clone()
     };

@@ -67,6 +67,8 @@ pub fn GraphView() -> Element {
     let mut screen_width = use_signal(|| 800.0f64);
     let mut svg = use_signal(|| None::<Rc<MountedData>>);
 
+    // Which run is the latest: an older one that ends later is dropped.
+    let mut round = use_signal(|| 0u64);
     let run = {
         let s = s.clone();
         move || {
@@ -78,9 +80,26 @@ pub fn GraphView() -> Element {
                 tags: *tags.peek(),
                 ..GraphQuery::default()
             };
-            result.set(Some(s.app.graph_view(&q).map_err(|e| e.to_string())));
-            camera.set(Camera::HOME);
-            hovered.set(None);
+            let this = *round.peek() + 1;
+            round.set(this);
+            result.set(None);
+            // The query (up to its time limit) and the layout run on a
+            // thread of their own, so the window keeps answering.
+            let app = s.app.clone();
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            std::thread::spawn(move || {
+                _ = tx.send(app.graph_view(&q).map_err(|e| e.to_string()));
+            });
+            spawn(async move {
+                let out = rx
+                    .await
+                    .unwrap_or_else(|_| Err("the graph query stopped".to_owned()));
+                if *round.peek() == this {
+                    result.set(Some(out));
+                    camera.set(Camera::HOME);
+                    hovered.set(None);
+                }
+            });
         }
     };
     // The whole vault, the first time.

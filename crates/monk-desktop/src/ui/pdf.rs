@@ -69,7 +69,11 @@ pub fn PdfView(path: String) -> Element {
                 h2 { class: "pdf-title", "{base_name(&path)}" }
                 div { class: "pdf-go",
                     label { class: "muted", "Page " }
+                    // Keyed by the page: a page button redraws the field
+                    // (an uncontrolled field keeps what was typed otherwise).
+                    for k in [shown] {
                     input {
+                        key: "{k}",
                         r#type: "number",
                         min: "1",
                         "aria-label": "Page",
@@ -80,6 +84,7 @@ pub fn PdfView(path: String) -> Element {
                                 typed_page.set(n);
                             }
                         },
+                    }
                     }
                 }
                 h3 { "Highlights" }
@@ -112,12 +117,17 @@ pub fn PdfView(path: String) -> Element {
                     h3 { "Add a highlight" }
                     label { class: "muted",
                         "Page "
-                        input {
-                            r#type: "number",
-                            min: "1",
-                            "aria-label": "Highlight page",
-                            initial_value: "{shown}",
-                            oninput: move |e| typed_page.set(e.value().parse().unwrap_or(0)),
+                        // Redrawn whenever the shown page changes, so it
+                        // never shows one page while another is saved.
+                        for k in [shown] {
+                            input {
+                                key: "{k}",
+                                r#type: "number",
+                                min: "1",
+                                "aria-label": "Highlight page",
+                                initial_value: "{k}",
+                                oninput: move |e| typed_page.set(e.value().parse().unwrap_or(0)),
+                            }
                         }
                     }
                     textarea {

@@ -165,6 +165,9 @@ fn desktop_config(title: &str) -> Config {
                 .unwrap_or_default()
         })
         .with_disable_context_menu(true)
+        // On Windows, wry's file-drop handler swallows HTML drag and drop
+        // (the board's cards, canvas cards); the app takes no file drops.
+        .with_disable_drag_drop_handler(cfg!(windows))
         .with_navigation_handler(|_| false)
         .with_menu(None)
 }

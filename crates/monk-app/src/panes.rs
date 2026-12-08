@@ -178,17 +178,28 @@ impl App {
         self.save_workspace(&w)
     }
 
-    /// `.monk/workspace.json`, or an empty one.
+    /// `.monk/workspace.json`, or an empty one. Read entry by entry: a
+    /// layout this version cannot read (hand-edited, or from a newer Monk)
+    /// is skipped, and the rest is kept.
     pub fn workspace(&self) -> Workspace {
         std::fs::read_to_string(self.monk_file(WORKSPACE))
             .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .map(|v| Workspace::lenient(&v))
             .unwrap_or_default()
     }
 
+    /// Write `.monk/workspace.json`. A file there that is not JSON at all
+    /// is kept beside it as `workspace.broken.json` first.
     pub fn save_workspace(&self, w: &Workspace) -> Result<(), AppError> {
+        let path = self.monk_file(WORKSPACE);
+        if let Ok(old) = std::fs::read_to_string(&path)
+            && serde_json::from_str::<serde_json::Value>(&old).is_err()
+        {
+            write_atomic(&self.monk_file(WORKSPACE_BROKEN), old.as_bytes())?;
+        }
         let text = serde_json::to_string_pretty(w).map_err(|e| AppError::Invalid(e.to_string()))?;
-        write_atomic(&self.monk_file(WORKSPACE), text.as_bytes())
+        write_atomic(&path, text.as_bytes())
     }
 
     /// The layout as last left, without tabs of files that are gone.
@@ -246,6 +257,7 @@ impl App {
 
 const BOOKMARKS: &str = "bookmarks.toml";
 const WORKSPACE: &str = "workspace.json";
+const WORKSPACE_BROKEN: &str = "workspace.broken.json";
 const RECENT: usize = 20;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -269,6 +281,31 @@ pub struct Workspace {
     pub layout: Option<Layout>,
     /// Layouts saved by name.
     pub saved: std::collections::BTreeMap<String, Layout>,
+}
+
+impl Workspace {
+    fn lenient(v: &serde_json::Value) -> Workspace {
+        let layout = |v: &serde_json::Value| serde_json::from_value::<Layout>(v.clone()).ok();
+        Workspace {
+            recent: v["recent"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|p| p.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            layout: layout(&v["layout"]),
+            saved: v["saved"]
+                .as_object()
+                .map(|m| {
+                    m.iter()
+                        .filter_map(|(k, l)| Some((k.clone(), layout(l)?)))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        }
+    }
 }
 
 fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<(), AppError> {

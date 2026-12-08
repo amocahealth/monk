@@ -68,6 +68,20 @@ fn table(r: &BaseResult, s: &Session, ui: Ui) -> Element {
                                 for (i, c) in r.columns.iter().enumerate() {
                                     if c.editable {
                                         td { key: "{c.key}",
+                                            // The first column opens the row's note; when it
+                                            // is a property to edit, a button does.
+                                            if i == 0 {
+                                                button {
+                                                    class: "row-open link-button",
+                                                    title: "Open {row.path}",
+                                                    "aria-label": "Open {row.path}",
+                                                    onclick: {
+                                                        let (s, p) = (s.clone(), p.clone());
+                                                        move |_| actions::open(&s, ui, &p)
+                                                    },
+                                                    "\u{2197}"
+                                                }
+                                            }
                                             Cell { path: row.path.clone(), column: c.key.clone(), text: cell(row.values.get(&c.key)) }
                                         }
                                     } else if i == 0 {

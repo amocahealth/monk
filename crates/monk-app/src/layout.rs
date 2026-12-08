@@ -81,6 +81,9 @@ impl Layout {
         }
         self.active = self.active.min(self.panes.len() - 1);
         for p in &mut self.panes {
+            // Each file once per pane (a hand-edited file may repeat one).
+            let mut seen = std::collections::HashSet::new();
+            p.tabs.retain(|t| seen.insert(t.clone()));
             p.active = p.active.min(p.tabs.len().saturating_sub(1));
         }
     }
@@ -173,6 +176,7 @@ impl Layout {
     /// A new pane after the active one, showing what it shows, and active.
     /// All panes then split `direction`.
     pub fn split(&mut self, direction: Direction) {
+        self.fix();
         let shown = self.current().map(str::to_owned);
         self.direction = direction;
         let at = self.active + 1;
@@ -217,13 +221,21 @@ impl Layout {
                 .and_then(|s| p.tabs.iter().position(|t| *t == s))
                 .unwrap_or(0);
         }
-        let active = self.panes.get(self.active).cloned();
         if self.panes.len() > 1 {
-            self.panes.retain(|p| !p.tabs.is_empty());
+            // By position, not by value: two panes can show the same tabs.
+            let before = self.active;
+            let mut kept_before = 0;
+            let mut i = 0;
+            self.panes.retain(|p| {
+                let keep = !p.tabs.is_empty();
+                if keep && i < before {
+                    kept_before += 1;
+                }
+                i += 1;
+                keep
+            });
+            self.active = kept_before;
         }
-        self.active = active
-            .and_then(|a| self.panes.iter().position(|p| *p == a))
-            .unwrap_or(0);
         self.fix();
     }
 }
@@ -231,6 +243,35 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retain_keeps_the_active_pane_among_equal_ones() {
+        let mut l = Layout::default();
+        l.open("a.md");
+        l.split(Direction::Right);
+        l.split(Direction::Right);
+        assert_eq!(l.active, 2);
+        l.retain(|_| true);
+        assert_eq!(l.active, 2, "three panes show a.md; the third stays active");
+        // A pane emptied before the active one shifts it left.
+        l.panes[0].tabs = vec!["gone.md".into()];
+        l.retain(|t| t != "gone.md");
+        assert_eq!((l.panes.len(), l.active), (2, 1));
+        // The active pane emptied: the one after it takes over.
+        l.active = 0;
+        l.panes[0].tabs = vec!["gone.md".into()];
+        l.retain(|t| t != "gone.md");
+        assert_eq!((l.panes.len(), l.active), (1, 0));
+    }
+
+    #[test]
+    fn split_survives_an_active_index_out_of_range() {
+        let mut l = Layout::default();
+        l.open("a.md");
+        l.active = 9;
+        l.split(Direction::Down);
+        assert_eq!((l.panes.len(), l.active), (2, 1));
+    }
 
     fn tabs(l: &Layout) -> Vec<Vec<&str>> {
         l.panes

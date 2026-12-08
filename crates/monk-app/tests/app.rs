@@ -627,6 +627,37 @@ fn a_workspace_survives_a_restart() {
 }
 
 #[test]
+fn a_bad_entry_in_the_workspace_file_loses_only_itself() {
+    let (dir, app) = vault();
+    let file = dir.path().join(".monk/workspace.json");
+    let good = json!({"panes": [{"tabs": ["Books/Dune.md"], "active": 0, "stacked": false}],
+                      "active": 0, "direction": "right"});
+    let bad = json!({"panes": [], "active": 0, "direction": "up"});
+    fs::write(
+        &file,
+        json!({"recent": ["Books/Dune.md", 3], "layout": bad, "saved": {"good": good, "bad": bad}})
+            .to_string(),
+    )
+    .unwrap();
+    assert_eq!(app.recent_files(), ["Books/Dune.md"]);
+    assert_eq!(app.layout_names(), ["good"]);
+    app.touch_recent("Arrakis.md").unwrap();
+    assert_eq!(
+        app.layout_names(),
+        ["good"],
+        "a save keeps what was readable"
+    );
+
+    // A file that is not JSON at all is kept aside before it is replaced.
+    fs::write(&file, "{ not json").unwrap();
+    assert!(app.recent_files().is_empty());
+    app.touch_recent("Arrakis.md").unwrap();
+    let kept = fs::read_to_string(dir.path().join(".monk/workspace.broken.json")).unwrap();
+    assert_eq!(kept, "{ not json");
+    assert_eq!(app.recent_files(), ["Arrakis.md"]);
+}
+
+#[test]
 fn the_graph_view_runs_typed_and_saved_queries_read_only() {
     use monk_app::graph::GraphQuery;
     let have_relate = std::process::Command::new("relate")

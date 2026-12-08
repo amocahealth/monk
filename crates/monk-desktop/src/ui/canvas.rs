@@ -108,9 +108,10 @@ fn shown_rect(
                         && y + h <= r.1 + r.3
                 });
             if moving {
+                // Rounded as `move_node` rounds: the move, not the place.
                 (
-                    (x + (to.0 - from.0) / zoom).round(),
-                    (y + (to.1 - from.1) / zoom).round(),
+                    x + ((to.0 - from.0) / zoom).round(),
+                    y + ((to.1 - from.1) / zoom).round(),
                     w,
                     h,
                 )
@@ -410,9 +411,9 @@ pub fn CanvasView() -> Element {
                         picked: picked.clone(),
                         on_pick: move |id: String| selected.set(vec![id]),
                     }
-                    for n in doc.canvas.nodes.iter() {
+                    for (i, n) in doc.canvas.nodes.iter().enumerate() {
                         CardView {
-                            key: "{n.id}",
+                            key: "{i}:{n.id}",
                             node: n.clone(),
                             rect: shown_rect(n, &d, cam.zoom, &doc),
                             picked: picked.contains(&n.id),
@@ -477,7 +478,8 @@ fn Edges(
     };
     rsx! {
         svg { class: "canvas-edges", width: "1", height: "1",
-            for e in doc.canvas.edges.iter() {
+            // Keyed by place as well as id: a hand-edited file can repeat an id.
+            for (i, e) in doc.canvas.edges.iter().enumerate() {
                 {
                     match (rect_of(&e.from_node), rect_of(&e.to_node)) {
                         (Some(a), Some(b)) => {
@@ -505,7 +507,7 @@ fn Edges(
                             );
                             let id = e.id.clone();
                             rsx! {
-                                g { key: "{e.id}", class,
+                                g { key: "{i}:{e.id}", class,
                                     line { x1: "{p.0:.1}", y1: "{p.1:.1}", x2: "{q.0:.1}", y2: "{q.1:.1}" }
                                     if arrow_at_end { polygon { points: "{head(q, p)}" } }
                                     if arrow_at_start { polygon { points: "{head(p, q)}" } }

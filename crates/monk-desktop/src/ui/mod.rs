@@ -151,7 +151,8 @@ pub(crate) fn ShownView() -> Element {
         Kind::File => rsx! { panels::FileView {} },
         Kind::Graph => rsx! { graph::GraphView {} },
         Kind::Canvas => rsx! { canvas::CanvasView {} },
-        Kind::Pdf(path) => rsx! { pdf::PdfView { path } },
+        // Keyed: another PDF starts on its first page, with an empty form.
+        Kind::Pdf(path) => rsx! { pdf::PdfView { key: "{path}", path } },
         Kind::Empty => rsx! { EmptyState {} },
     }
 }

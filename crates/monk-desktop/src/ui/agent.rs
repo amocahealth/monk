@@ -35,7 +35,11 @@ pub fn AgentPanel() -> Element {
         sent.with_mut(|n| *n += 1);
     };
     let mut ask_key = ask.clone();
-    let cx = Cx::new(s.clone(), ui);
+    // An answer is not a note: its task boxes and embeds are read-only.
+    let cx = Cx {
+        depth: 1,
+        ..Cx::new(s.clone(), ui)
+    };
 
     rsx! {
         div { class: "agent",

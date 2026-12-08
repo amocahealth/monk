@@ -191,6 +191,7 @@ fn Preview(path: String) -> Element {
             };
             let (_, body) = monk_app::embed::body(&doc.text);
             let cx = Cx {
+                depth: 1,
                 this: Some(path.clone()),
                 ..Cx::new(s.clone(), ui)
             };

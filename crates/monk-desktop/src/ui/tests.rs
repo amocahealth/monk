@@ -100,6 +100,23 @@ fn render(vault: &Path, open: Option<&str>, edit: bool) -> String {
     )
 }
 
+/// Render, then let spawned work finish (a worker thread's answer) until
+/// the page passes `done`, or give up after 30 seconds.
+fn render_until(vault: &Path, open: Option<&str>, done: impl Fn(&str) -> bool) -> String {
+    let recent = Recent::new(vault.join(".monk/test-config"));
+    let mut dom = dom_with(vault, open, false, None, &recent);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        dom.process_events();
+        dom.render_immediate_to_vec();
+        let html = dioxus_ssr::render(&dom);
+        if done(&html) || std::time::Instant::now() > deadline {
+            return html;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 fn render_with(
     vault: &Path,
     open: Option<&str>,
@@ -107,6 +124,17 @@ fn render_with(
     modal: Option<&str>,
     recent: &Recent,
 ) -> String {
+    let dom = dom_with(vault, open, edit, modal, recent);
+    dioxus_ssr::render(&dom)
+}
+
+fn dom_with(
+    vault: &Path,
+    open: Option<&str>,
+    edit: bool,
+    modal: Option<&str>,
+    recent: &Recent,
+) -> VirtualDom {
     let session = Session::open(vault).unwrap();
     let props = HarnessProps {
         open: open.map(str::to_owned),
@@ -119,7 +147,7 @@ fn render_with(
         .with_root_context(session)
         .with_root_context(vaults::RecentStore(recent.clone()));
     dom.rebuild_in_place();
-    dioxus_ssr::render(&dom)
+    dom
 }
 
 #[test]
@@ -545,6 +573,48 @@ fn every_pane_draws_for_an_open_note() {
 }
 
 #[test]
+fn a_previewed_notes_task_boxes_cannot_be_ticked() {
+    use monk_app::layout::{Direction, Layout};
+    let vault = example_vault();
+    let tasks = "Tasks/Write the types guide.md";
+    {
+        let app = monk_app::App::open(vault.path()).unwrap();
+        let mut l = Layout::default();
+        l.open(tasks);
+        l.split(Direction::Right);
+        l.open("Books/Dune.md");
+        app.save_layout(&l).unwrap();
+    }
+    let html = render(vault.path(), None, false);
+    let preview = html
+        .split("class=\"pane-preview\"")
+        .nth(1)
+        .expect("the first pane is a preview");
+    assert!(
+        preview.contains("type=\"checkbox\""),
+        "the task list is drawn"
+    );
+    for b in preview.split("type=\"checkbox\"").skip(1) {
+        let tag = b.split('>').next().unwrap();
+        assert!(
+            tag.contains("disabled=true"),
+            "a preview's box is inert: {tag}"
+        );
+    }
+    // Open in the active pane, the same note's boxes tick.
+    let html = render(vault.path(), Some(tasks), false);
+    let live = html.split("<section class=\"pane active\"").nth(1).unwrap();
+    let tag = live
+        .split("type=\"checkbox\"")
+        .nth(1)
+        .unwrap()
+        .split('>')
+        .next()
+        .unwrap();
+    assert!(!tag.contains("disabled=true"), "{tag}");
+}
+
+#[test]
 fn the_saved_layout_comes_back_with_tabs_splits_and_stacks() {
     use monk_app::layout::{Direction, Layout};
     let vault = example_vault();
@@ -618,7 +688,12 @@ fn a_deep_link_opens_in_the_restored_layout() {
 fn the_graph_view_draws_notes_as_svg_without_script() {
     let vault = example_vault();
     let has_graph = monk_app::App::open(vault.path()).unwrap().has_graph();
-    let html = render(vault.path(), Some(monk_app::layout::GRAPH_TAB), false);
+    // The query runs on a thread: the page says so, then draws it.
+    let first = render(vault.path(), Some(monk_app::layout::GRAPH_TAB), false);
+    assert!(first.contains("Loading the graph"), "{first}");
+    let html = render_until(vault.path(), Some(monk_app::layout::GRAPH_TAB), |h| {
+        !h.contains("Loading the graph")
+    });
     assert!(html.contains(">Graph<"), "the tab");
     assert!(html.contains("aria-label=\"Graph query\""));
     if has_graph {

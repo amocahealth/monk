@@ -62,16 +62,23 @@ pub fn with_layout(s: &Session, mut ui: Ui, change: impl FnOnce(&mut Layout)) {
     layout.fix();
     let shown = ui.view.peek().tab().map(str::to_owned);
     let wanted = layout.current().map(str::to_owned);
+    // Text that could not be saved stays on screen, and so does the layout.
+    if wanted != shown && !settle(s, ui) {
+        return;
+    }
     if layout != before {
         ui.layout.set(layout.clone());
     }
     match wanted {
-        Some(p) if shown.as_deref() != Some(p.as_str()) => show(s, ui, &p),
+        Some(p) if shown.as_deref() != Some(p.as_str()) => {
+            // Not shown after all: the tabs go back to what is on screen.
+            if !show(s, ui, &p) {
+                ui.layout.set(before);
+                return;
+            }
+        }
         Some(_) => ui.modal.set(Modal::None),
         None => {
-            if *ui.status.peek() == Status::Dirty {
-                save_now(s, ui);
-            }
             ui.edit.set(None);
             ui.status.set(Status::Saved);
             ui.view.set(View::Empty);
@@ -94,11 +101,30 @@ pub fn restore_layout(s: &Session, mut ui: Ui, start: Option<&str>) {
     }
 }
 
-/// Show a vault file in the main pane (not touching the layout), saving
-/// the current note first.
-fn show(s: &Session, mut ui: Ui, path: &str) {
+/// Save the open note before something takes its place. `false` when it
+/// could not be saved (a conflict, a failed write): the caller must then
+/// leave the view alone, or the unsaved text would be dropped.
+fn settle(s: &Session, ui: Ui) -> bool {
     if *ui.status.peek() == Status::Dirty {
         save_now(s, ui);
+    }
+    match *ui.status.peek() {
+        Status::Saved => true,
+        Status::Conflict { .. } => {
+            ui.error("This note changed on disk: load the disk version or keep yours first");
+            false
+        }
+        // The save failed and said why; the text stays.
+        Status::Dirty | Status::Saving => false,
+    }
+}
+
+/// Show a vault file in the main pane (not touching the layout), saving
+/// the current note first. `false` when it is not shown: the note could
+/// not be saved, or the file not read.
+fn show(s: &Session, mut ui: Ui, path: &str) -> bool {
+    if !settle(s, ui) {
+        return false;
     }
     ui.edit.set(None);
     ui.completion.set(None);
@@ -106,7 +132,7 @@ fn show(s: &Session, mut ui: Ui, path: &str) {
     ui.status.set(Status::Saved);
     if path == GRAPH_TAB {
         ui.view.set(View::Graph);
-        return;
+        return true;
     }
     let view = match ext_of(path).as_str() {
         "md" => match s.app.read(path) {
@@ -115,7 +141,10 @@ fn show(s: &Session, mut ui: Ui, path: &str) {
                 text: doc.text,
                 hash: doc.hash,
             }),
-            Err(e) => return ui.error(format!("cannot open {path}: {e}")),
+            Err(e) => {
+                ui.error(format!("cannot open {path}: {e}"));
+                return false;
+            }
         },
         "base" => View::Base {
             path: path.to_owned(),
@@ -145,6 +174,7 @@ fn show(s: &Session, mut ui: Ui, path: &str) {
     ui.view.set(view);
     // Only a convenience: a vault that cannot be written still opens.
     _ = s.app.touch_recent(path);
+    true
 }
 
 /// Run another view of the open `.base` file.
@@ -545,8 +575,8 @@ pub fn toggle_bookmark(s: &Session, mut ui: Ui) {
 /// Put back a saved version of `path` (a reviewed, hash-checked patch).
 /// Unsaved edits are saved first, so they go to the history too.
 pub fn restore_version(s: &Session, ui: Ui, path: &str, hash: &str) {
-    if *ui.status.peek() == Status::Dirty {
-        save_now(s, ui);
+    if !settle(s, ui) {
+        return;
     }
     match s.app.restore_version(path, hash) {
         Ok(Applied::Written) => {

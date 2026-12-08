@@ -598,3 +598,7 @@ pre.diff { font-size: 0.8em; max-height: 40vh; overflow: auto; }
 .proposal .diff { max-height: 260px; overflow: auto; font-size: 12px; margin: 0; }
 .proposal-edit { min-height: 140px; font-family: var(--mono, monospace); font-size: 12px; }
 .proposal-reason { font-size: 13px; }
+
+/* A base table row whose first column is a property to edit */
+.row-open { margin-right: 4px; padding: 0 2px; }
+.row-open + .cell { display: inline-block; min-width: 4em; }

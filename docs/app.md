@@ -199,7 +199,11 @@ the pane you clicked last is the one files open in, and the others show
 read-only previews until you click them. **Stack** shows all of a pane's
 tabs at once, as columns that scroll sideways. The layout is kept in
 `.monk/workspace.json` and comes back when the vault opens again (tabs of
-files gone since are dropped). **Save or load a workspace** (palette)
+files gone since are dropped, and so is a saved layout the app cannot
+read, without touching the others; a file that is not JSON at all is kept
+as `workspace.broken.json` before it is replaced). A note that could not
+be saved (it changed on disk, or the write failed) stays on screen: tabs
+and panes do not switch away from it until it is saved or reloaded. **Save or load a workspace** (palette)
 keeps the current layout under a name and switches between saved ones.
 
 **CSS snippets** restyle the app: put `.css` files in `.monk/snippets/`
@@ -222,6 +226,8 @@ limit. **Tags** adds the tags as nodes. The wheel or the buttons zoom,
 dragging the background pans, hovering a note lights its links, and a
 click opens the note (Ctrl/Cmd+click: in a new tab). The positions are
 computed in Rust (`monk_view::layout`), so the page runs no script for it.
+The query and the layout run off the window's thread, so a slow query
+does not freeze the app.
 Without `relate` on PATH the view says so.
 
 **The right panel** has nine panes for the open note:
@@ -263,9 +269,10 @@ and recent notes above the file list. Bookmarks live in
   shortcut.
 - **`.base` files** open as their views, a tab per view, evaluated over
   the vault ([ADR 0007](adr/0007-base-files-for-database-views.md)). Each
-  view type draws its own way: `table` (click a property cell to edit it;
-  Enter or leaving the cell writes the note's frontmatter, Esc drops the
-  change), `cards` (a grid, with the view's `image` property as the cover),
+  view type draws its own way: `table` (the first column opens the row's
+  note, through a small arrow when that column is a property; click a
+  property cell to edit it; Enter or leaving the cell writes the note's
+  frontmatter, Esc drops the change), `cards` (a grid, with the view's `image` property as the cover),
   `list`, `kanban` (a column per `groupBy` value; drag a card to another
   column and only that property changes) and `calendar` (a month of the
   view's `date` property, Monday first, with undated notes under it).
