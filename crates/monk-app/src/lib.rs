@@ -101,7 +101,7 @@ impl App {
             )));
         }
         let config = Config::load(&root)?;
-        let vault = Vault::open(&root)?;
+        let vault = Vault::open(&root)?.with_save_interval(config.history.save_interval_secs);
         let relate = Relate::new(&config.graph.relate_bin, config.graph_path(&root));
         // The graph is optional for the app: without `relate` everything but
         // the harness graph still works.

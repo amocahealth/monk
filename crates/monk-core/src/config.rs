@@ -105,6 +105,9 @@ pub struct HistoryConfig {
     /// Size cap of the stored versions; the oldest go first. A note's
     /// newest snapshot is always kept.
     pub max_mb: u64,
+    /// App saves keep at most one version per note per this many seconds
+    /// (0: every save).
+    pub save_interval_secs: u64,
 }
 
 impl Default for HistoryConfig {
@@ -112,6 +115,7 @@ impl Default for HistoryConfig {
         HistoryConfig {
             keep_days: 30,
             max_mb: 500,
+            save_interval_secs: 300,
         }
     }
 }

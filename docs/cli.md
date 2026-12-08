@@ -204,7 +204,8 @@ Monk keeps earlier versions of notes in `.monk/history/`
 ([ADR 0008](adr/0008-history-snapshots.md)): `monk watch` saves each new
 version of a note it sees, and every write Monk makes (`fix-links`, `mv`,
 `rm`, `restore`, a save in the desktop app) saves the version it replaces
-first.
+first. App saves of the app's own earlier saves are throttled to one version
+per note per `[history] save_interval_secs` (default 300).
 
 ```
 $ monk history Graphs

@@ -21,6 +21,7 @@ confirm_writes = true        # false skips approval for `remember` only
 [history]                    # earlier note versions in .monk/history/ (ADR 0008)
 keep_days = 30               # keep every version this long, then one per note per day
 max_mb = 500                 # size cap; the oldest go first, a note's newest stays
+save_interval_secs = 300     # app saves keep one version per note per 5 min (0: every save)
 
 [git]                        # built-in git (ADR 0010); `monk git init` turns it on
 enabled = false              # let Monk commit to the vault's repository

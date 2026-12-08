@@ -58,7 +58,17 @@ pub struct Scan {
 pub struct Vault {
     root: PathBuf,
     history: history::History,
+    /// Saves ([`Vault::write_text`]) keep at most one history version per
+    /// note per this many milliseconds.
+    save_interval_ms: i64,
+    /// The hash each path got from this process's last save: only such a
+    /// version may be replaced without a snapshot.
+    own_saves: std::sync::Mutex<std::collections::HashMap<String, String>>,
 }
+
+/// Default of `[history] save_interval_secs`: Obsidian's file recovery
+/// interval.
+pub const SAVE_INTERVAL_SECS: u64 = 300;
 
 /// What a file in the vault is, for the app's file tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -108,7 +118,16 @@ impl Vault {
         Ok(Vault {
             history: history::History::new(&root),
             root,
+            save_interval_ms: SAVE_INTERVAL_SECS as i64 * 1000,
+            own_saves: Default::default(),
         })
+    }
+
+    /// Keep one history version per note per `secs` of saves
+    /// (`[history] save_interval_secs`); 0 keeps every save.
+    pub fn with_save_interval(mut self, secs: u64) -> Self {
+        self.save_interval_ms = i64::try_from(secs.saturating_mul(1000)).unwrap_or(i64::MAX);
+        self
     }
 
     pub fn root(&self) -> &Path {

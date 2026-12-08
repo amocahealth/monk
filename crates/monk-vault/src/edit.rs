@@ -333,8 +333,12 @@ impl Vault {
 
     /// A save the user made (editor, view cell, canvas, capture). Writes only
     /// if the file still has `base_hash`; with `base_hash = None` it creates
-    /// the file and fails if one already exists. Atomic either way, and the
-    /// version it replaces goes to the history first (reason `save`).
+    /// the file and fails if one already exists. Atomic either way. The
+    /// version it replaces goes to the history first (reason `save`), with
+    /// one exception so typing does not flood the history: a version this
+    /// process saved itself is skipped while the note has a snapshot younger
+    /// than the save interval ([`Vault::with_save_interval`]). A version
+    /// written by anything else is always kept.
     pub fn write_text(
         &self,
         rel: &str,
@@ -351,16 +355,20 @@ impl Vault {
         if current.as_deref() != base_hash {
             return Ok(Saved::Conflict { current });
         }
+        let mut own = self.own_saves.lock().unwrap_or_else(|e| e.into_inner());
         match old {
             Some(old) => {
-                self.history().snapshot(rel, &old, "save")?;
+                let ours = current.is_some() && own.get(rel) == current.as_ref();
+                let interval = if ours { self.save_interval_ms } else { 0 };
+                self.history()
+                    .snapshot_unless_recent(rel, &old, "save", interval)?;
                 atomic_replace(&path, text.as_bytes())?;
             }
             None => create_new(&path, text.as_bytes())?,
         }
-        Ok(Saved::Written {
-            hash: hash_bytes(text.as_bytes()),
-        })
+        let hash = hash_bytes(text.as_bytes());
+        own.insert(rel.to_owned(), hash.clone());
+        Ok(Saved::Written { hash })
     }
 
     /// Create a new note named after `title` in `folder` (created if
@@ -668,6 +676,48 @@ mod tests {
             vault.write_text("N/New.md", Some(&hash), "x").unwrap(),
             Saved::Conflict { current: None }
         );
+    }
+
+    #[test]
+    fn saves_keep_one_version_per_interval() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::open(dir.path()).unwrap();
+        let save = |vault: &Vault, text: &str| {
+            let base = vault.read_text("N.md").ok().map(|(_, h)| h);
+            assert!(matches!(
+                vault.write_text("N.md", base.as_deref(), text).unwrap(),
+                Saved::Written { .. }
+            ));
+        };
+        save(&vault, "v1");
+        save(&vault, "v2"); // keeps v1: the first version of a session
+        save(&vault, "v3"); // within the interval: v2 is not kept
+        save(&vault, "v4");
+        let kept: Vec<Vec<u8>> = vault
+            .history()
+            .of("N.md")
+            .unwrap()
+            .iter()
+            .map(|s| vault.history().read(&s.hash).unwrap())
+            .collect();
+        assert_eq!(kept, [b"v1".to_vec()]);
+
+        // A version another program wrote is always kept, interval or not.
+        fs::write(dir.path().join("N.md"), "from elsewhere").unwrap();
+        save(&vault, "v4b");
+        assert_eq!(
+            vault
+                .history()
+                .read(&vault.history().of("N.md").unwrap()[0].hash)
+                .unwrap(),
+            b"from elsewhere"
+        );
+
+        // With no interval every replaced version is kept.
+        let vault = Vault::open(dir.path()).unwrap().with_save_interval(0);
+        save(&vault, "v5");
+        save(&vault, "v6");
+        assert_eq!(vault.history().of("N.md").unwrap().len(), 4);
     }
 
     #[test]

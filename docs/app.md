@@ -59,7 +59,10 @@ The status line shows *Edited*, *Saving…* or *Saved*.
 - A save writes only if the file is still the version the app read
   (hash-checked, atomic), and the version it replaces goes to
   `.monk/history/` first, so `monk history` and `monk restore` can undo it
-  ([ADR 0008](adr/0008-history-snapshots.md)).
+  ([ADR 0008](adr/0008-history-snapshots.md)). While you type, the app keeps
+  one version per note per 5 minutes (`[history] save_interval_secs`), like
+  Obsidian's file recovery; a version written by another program is always
+  kept.
 - When another program changes the open note and you have no unsaved
   edits, the app loads the new version. If you have unsaved edits, the status
   line shows **Changed on disk since you opened it** with two choices:

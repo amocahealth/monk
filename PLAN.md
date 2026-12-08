@@ -72,7 +72,7 @@ Writing to the vault:
 - [x] `monk rm`, `monk trash list|restore`; deletes go to `.trash/` like Obsidian, origin logged in `.monk/trash.jsonl`
 - [x] History: snapshots in `.monk/history/` (by `watch` and before every patch, move and trash); `monk history <note>`, `monk restore <note> <version>`; retention in `[history]`
 - [ ] `monk mv` for attachments and folders (links to `![[image.png]]` resolve by file name today; a folder move is many note moves)
-- [ ] History for app saves (`Vault::write_text`), throttled like Obsidian's file recovery *(partial: every save snapshots; throttling missing)*
+- [x] History for app saves (`Vault::write_text`), throttled like Obsidian's file recovery (`[history] save_interval_secs`; versions written by other programs are always kept)
 - [x] `monk restore` and patch previews: show a real line diff when lines are added or removed (unified hunks via `similar`, `monk_vault::diff`)
 
 Properties and types:
