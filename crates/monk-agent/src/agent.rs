@@ -156,7 +156,24 @@ impl Agent {
                 .unwrap_or_default()
         );
         let first = if start == 0 { context } else { String::new() };
-        self.push(session, json!({"role": "user", "content": [{"type": "text", "text": format!("{first}{question}")}]}))?;
+        let asked = json!({"role": "user", "content": [{"type": "text", "text": format!("{first}{question}")}]});
+        let result = self
+            .push(session, asked)
+            .and_then(|()| self.work(session, start, ui));
+        if result.is_err() {
+            // An answer cut short would leave tool calls without results,
+            // which the API refuses on every later turn: forget the question.
+            session.messages.truncate(start);
+        }
+        result
+    }
+
+    fn work(
+        &mut self,
+        session: &mut Session,
+        start: usize,
+        ui: &mut dyn Display,
+    ) -> Result<Turn, AgentError> {
         let mut proposals = Vec::new();
         for _ in 0..self.config.max_steps.max(1) {
             let body = self.body(&session.messages);
@@ -181,8 +198,14 @@ impl Agent {
                 });
             }
             let content = echoable(&msg.content);
+            // Only calls in what is sent back: after a fallback, the calls
+            // the declining model made are dropped, and never run.
+            let uses: Vec<Value> = content
+                .iter()
+                .filter(|b| b["type"] == "tool_use")
+                .cloned()
+                .collect();
             self.push(session, json!({"role": "assistant", "content": content}))?;
-            let uses: Vec<Value> = msg.tool_uses().cloned().collect();
             if uses.is_empty() {
                 let ending = match msg.stop_reason.as_deref() {
                     Some("max_tokens") => Ending::Truncated,
@@ -229,24 +252,32 @@ impl Agent {
                 continue;
             }
             ui.tool(name, &u["input"]);
-            let (text, ok) = match self.tools.call(name, &u["input"])? {
-                Outcome::Done(t) => (t, true),
-                Outcome::Failed(t) => (t, false),
-                Outcome::Propose(p) => {
+            // A tool that fails is the model's to hear about, not the
+            // loop's to abort on: every call gets a result.
+            let (text, ok) = match self.tools.call(name, &u["input"]) {
+                Err(e) => (e.to_string(), false),
+                Ok(Outcome::Done(t)) => (t, true),
+                Ok(Outcome::Failed(t)) => (t, false),
+                Ok(Outcome::Propose(p)) => {
                     let decision = self.decide(&p);
-                    let carried = !matches!(decision, Decision::Reject(_));
-                    let text = approval::settle(
+                    let rejected = matches!(decision, Decision::Reject(_));
+                    let settled = approval::settle(
                         &self.tools.vault,
                         &self.graph,
                         &session.row.id,
                         &p,
                         &decision,
-                    )?;
-                    if carried {
-                        self.tools.refresh();
+                    );
+                    self.tools.refresh();
+                    let ok = settled.is_ok();
+                    proposals.push((p.tool().to_owned(), p.target().to_owned(), ok && !rejected));
+                    match settled {
+                        Ok(text) => (text, true),
+                        Err(e) => (
+                            format!("Approved, but it could not be carried out: {e}"),
+                            false,
+                        ),
                     }
-                    proposals.push((p.tool().to_owned(), p.target().to_owned(), carried));
-                    (text, true)
                 }
             };
             ui.tool_done(name, ok);

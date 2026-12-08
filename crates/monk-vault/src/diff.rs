@@ -111,46 +111,80 @@ pub fn apply_unified(old: &str, diff: &str) -> Result<String, String> {
         start: usize,
         from: Vec<String>,
         to: Vec<String>,
+        // Lines the header says are still to come (old side, new side);
+        // `None` when the header gives no counts.
+        left: Option<(usize, usize)>,
+    }
+    // `-12,3` gives (12, 3); `-12` gives (12, 1).
+    fn range(part: Option<&str>) -> Option<(usize, usize)> {
+        let part = part?;
+        let mut it = part.splitn(2, ',');
+        let start = it.next()?.parse().ok()?;
+        let count = match it.next() {
+            Some(c) => c.parse().ok()?,
+            None => 1,
+        };
+        Some((start, count))
     }
     let mut hunks: Vec<H> = Vec::new();
     for raw in diff.lines() {
         let line = raw.trim_end_matches('\r');
         if let Some(rest) = line.strip_prefix("@@") {
-            let start = rest
-                .trim()
-                .strip_prefix('-')
-                .and_then(|r| r.split([',', ' ']).next())
-                .and_then(|n| n.parse::<usize>().ok())
-                .unwrap_or(1);
+            let mut parts = rest.split_whitespace();
+            let old = range(parts.next().and_then(|p| p.strip_prefix('-')));
+            let new = range(parts.next().and_then(|p| p.strip_prefix('+')));
             hunks.push(H {
-                start,
+                start: old.map_or(1, |o| o.0),
                 from: vec![],
                 to: vec![],
+                left: old.zip(new).map(|(o, n)| (o.1, n.1)),
             });
             continue;
         }
         let Some(h) = hunks.last_mut() else {
             continue; // headers before the first hunk
         };
-        if line.starts_with("--- ") || line.starts_with("+++ ") {
-            continue;
-        }
         if line.starts_with('\\') {
             continue;
         }
-        match line.chars().next() {
-            Some('+') => h.to.push(line[1..].to_owned()),
-            Some('-') => h.from.push(line[1..].to_owned()),
+        match h.left {
+            // The hunk is complete: what follows is a file header or noise.
+            Some((0, 0)) => continue,
+            // Without counts, a `---`/`+++` line can only be read as a header.
+            None if line.starts_with("--- ") || line.starts_with("+++ ") => continue,
+            _ => {}
+        }
+        let (old, new) = match line.chars().next() {
+            Some('+') => {
+                h.to.push(line[1..].to_owned());
+                (0, 1)
+            }
+            Some('-') => {
+                h.from.push(line[1..].to_owned());
+                (1, 0)
+            }
             Some(' ') => {
                 h.from.push(line[1..].to_owned());
                 h.to.push(line[1..].to_owned());
+                (1, 1)
             }
             // A blank line in a hunk is an empty context line.
             None => {
                 h.from.push(String::new());
                 h.to.push(String::new());
+                (1, 1)
             }
             Some(_) => return Err(format!("not a diff line: {line:?}")),
+        };
+        if let Some((o, n)) = h.left.as_mut() {
+            if *o < old || *n < new {
+                return Err(format!(
+                    "hunk {} is longer than its header says",
+                    hunks.len()
+                ));
+            }
+            *o -= old;
+            *n -= new;
         }
     }
     if hunks.is_empty() {
@@ -161,7 +195,9 @@ pub fn apply_unified(old: &str, diff: &str) -> Result<String, String> {
     for (i, h) in hunks.iter().enumerate() {
         let n = h.from.len();
         let fits = |at: usize| at + n <= lines.len() && lines[at..at + n] == h.from[..];
-        let want = (h.start.max(1) - 1).saturating_add_signed(shift).max(floor);
+        // `-a,0` inserts after line `a`; otherwise the hunk starts at line `a`.
+        let first = if n == 0 { h.start } else { h.start.max(1) - 1 };
+        let want = first.saturating_add_signed(shift).max(floor);
         let at = if n == 0 {
             Some(want.min(lines.len()))
         } else {
@@ -260,5 +296,18 @@ mod tests {
             apply_unified("", "@@ -0,0 +1 @@\n+hello\n").unwrap(),
             "hello\n"
         );
+        // A hunk with no context inserts after the line its header names.
+        assert_eq!(
+            apply_unified(old, "@@ -2,0 +3 @@\n+new\n").unwrap(),
+            "# T\na\nnew\nb\nc\n"
+        );
+        // Lines that look like file headers inside a hunk are content.
+        let md = "# T\n-- x\nend\n";
+        let d = "@@ -2,2 +2,2 @@\n--- x\n+++ y\n end\n";
+        assert_eq!(apply_unified(md, d).unwrap(), "# T\n++ y\nend\n");
+        // A second file's headers after a complete hunk are skipped.
+        let d = "@@ -2 +2 @@\n-a\n+A\n--- a/U.md\n+++ b/U.md\n";
+        assert_eq!(apply_unified(old, d).unwrap(), "# T\nA\nb\nc\n");
+        assert!(apply_unified(old, "@@ -2 +2 @@\n-a\n-b\n+A\n").is_err());
     }
 }

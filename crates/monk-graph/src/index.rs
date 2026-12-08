@@ -66,10 +66,10 @@ fn index(
         let lock = crate::sync_lock(vault.root());
         let scan = vault.scan()?;
         let (canvases, bad) = monk_vault::canvas::load_all(vault, &scan.files, &scan.notes);
-        let synced = sync_vault_with(relate, &scan.notes, &canvases, full);
+        let synced = sync_vault_with(relate, &scan.notes, &canvases, full)
+            .and_then(|report| Ok((report, crate::working::restore(relate, vault.root())?)));
         match synced {
-            Ok(report) => {
-                let restored = crate::working::restore(relate, vault.root())?;
+            Ok((report, restored)) => {
                 return Ok(IndexOutcome {
                     restored,
                     notes: scan.notes,

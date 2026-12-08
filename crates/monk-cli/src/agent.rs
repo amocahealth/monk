@@ -16,6 +16,25 @@ use monk_vault::Vault;
 use monk_vault::diff::DiffLine;
 use serde_json::Value;
 
+/// Text from the model or a note, made safe for a terminal: control
+/// characters other than newline and tab (an escape sequence could hide or
+/// rewrite what the approval prompt shows) are printed escaped.
+fn safe(s: &str) -> std::borrow::Cow<'_, str> {
+    if !s.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+        return s.into();
+    }
+    s.chars()
+        .map(|c| {
+            if c.is_control() && c != '\n' && c != '\t' {
+                c.escape_default().to_string()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect::<String>()
+        .into()
+}
+
 struct Terminal {
     thinking: bool,
     in_thought: bool,
@@ -27,7 +46,7 @@ impl Events for Terminal {
             eprintln!();
             self.in_thought = false;
         }
-        print!("{t}");
+        print!("{}", safe(t));
         let _ = std::io::stdout().flush();
     }
     fn thinking(&mut self, t: &str) {
@@ -36,12 +55,12 @@ impl Events for Terminal {
                 eprint!("\x1b[2m· ");
                 self.in_thought = true;
             }
-            eprint!("{t}");
+            eprint!("{}", safe(t));
             eprint!("\x1b[0m");
         }
     }
     fn fallback(&mut self, from: &str, to: &str) {
-        eprintln!("\n({from} declined; {to} continues)");
+        eprintln!("\n({} declined; {} continues)", safe(from), safe(to));
     }
 }
 
@@ -51,7 +70,7 @@ impl Display for Terminal {
         if shown.len() > 100 {
             shown = format!("{}…", shown.chars().take(100).collect::<String>());
         }
-        eprintln!("\x1b[2m→ {name} {shown}\x1b[0m");
+        eprintln!("\x1b[2m→ {} {}\x1b[0m", safe(name), safe(&shown));
     }
 }
 
@@ -63,7 +82,11 @@ impl Approver for Ask {
         eprintln!();
         match p {
             Proposal::Edit { patch, reason } => {
-                eprintln!("Claude proposes an edit to {}: {reason}", patch.path);
+                eprintln!(
+                    "Claude proposes an edit to {}: {}",
+                    safe(&patch.path),
+                    safe(reason)
+                );
                 for h in &patch.hunks {
                     eprintln!(
                         "@@ -{},{} +{},{} @@",
@@ -71,9 +94,9 @@ impl Approver for Ask {
                     );
                     for l in &h.lines {
                         match l {
-                            DiffLine::Context(t) => eprintln!(" {t}"),
-                            DiffLine::Removed(t) => eprintln!("\x1b[31m-{t}\x1b[0m"),
-                            DiffLine::Added(t) => eprintln!("\x1b[32m+{t}\x1b[0m"),
+                            DiffLine::Context(t) => eprintln!(" {}", safe(t)),
+                            DiffLine::Removed(t) => eprintln!("\x1b[31m-{}\x1b[0m", safe(t)),
+                            DiffLine::Added(t) => eprintln!("\x1b[32m+{}\x1b[0m", safe(t)),
                         }
                     }
                 }
@@ -83,25 +106,29 @@ impl Approver for Ask {
                 content,
                 reason,
             } => {
-                eprintln!("Claude proposes a new note {path}: {reason}");
+                eprintln!(
+                    "Claude proposes a new note {}: {}",
+                    safe(path),
+                    safe(reason)
+                );
                 for l in content.lines() {
-                    eprintln!("\x1b[32m+{l}\x1b[0m");
+                    eprintln!("\x1b[32m+{}\x1b[0m", safe(l));
                 }
             }
             Proposal::Remember { record } => {
                 eprintln!("Claude wants to remember:");
                 for e in &record.entities {
-                    eprintln!("  {} ({})", e.name, e.kind);
+                    eprintln!("  {} ({})", safe(&e.name), safe(&e.kind));
                 }
                 for (n, k) in &record.mentions {
-                    eprintln!("  [[{n}]] mentions {k}");
+                    eprintln!("  [[{}]] mentions {}", safe(n), safe(k));
                 }
                 for o in &record.observations {
                     eprintln!(
                         "  \"{}\" about {} from {}",
-                        o.text,
-                        o.about.join(", "),
-                        o.note_ids.join(", ")
+                        safe(&o.text),
+                        safe(&o.about.join(", ")),
+                        safe(&o.note_ids.join(", "))
                     );
                 }
             }
@@ -264,5 +291,16 @@ pub fn doctor_line() -> (bool, String) {
     match Credentials::resolve() {
         Ok(c) => (true, format!("credentials found ({})", c.describe())),
         Err(e) => (false, e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe;
+
+    #[test]
+    fn escapes_hide_nothing() {
+        assert_eq!(safe("plain\ttext\n"), "plain\ttext\n");
+        assert_eq!(safe("a\x1b[2Kb\rc"), "a\\u{1b}[2Kb\\rc");
     }
 }

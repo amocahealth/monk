@@ -512,3 +512,81 @@ fn nothing_is_written_without_an_approval_record() {
     assert_eq!(n.len(), 1);
     assert_eq!(n[0]["k"], "person:frank herbert");
 }
+
+#[test]
+fn a_failed_request_mid_turn_leaves_the_session_usable() {
+    if !relate_available() {
+        return;
+    }
+    let bad_request = Reply {
+        status: 400,
+        headers: vec![],
+        body: r#"{"type":"error","error":{"type":"invalid_request_error","message":"nope"}}"#
+            .into(),
+    };
+    let (url, seen) = serve(vec![
+        tool_reply("toolu_1", "read_note", r#"{"note": "Dune"}"#),
+        bad_request,
+        text_reply("Hi."),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = agent(&url, dir.path(), vec![], Arc::default());
+    let mut s = a.start("t").unwrap();
+    assert!(a.ask(&mut s, "Read Dune", &mut Screen::default()).is_err());
+    assert!(s.messages.is_empty(), "the failed turn is dropped whole");
+    let turn = a.ask(&mut s, "hello", &mut Screen::default()).unwrap();
+    assert_eq!(turn.text, "Hi.");
+    // No unanswered tool_use goes back to the API.
+    let third = &seen.lock().unwrap()[2].1["messages"];
+    assert_eq!(third.as_array().unwrap().len(), 1, "{third}");
+    assert_eq!(third[0]["role"], "user");
+    assert!(third[0].to_string().contains("hello"), "{third}");
+}
+
+#[test]
+fn calls_made_before_a_fallback_never_run() {
+    if !relate_available() {
+        return;
+    }
+    let mut e = vec![
+        start("msg_f"),
+        block(
+            0,
+            json!({"type":"tool_use","id":"toolu_x","name":"create_note","input":{}}),
+        ),
+        delta(
+            0,
+            json!({"type":"input_json_delta","partial_json":"{\"path\": \"X.md\", \"content\": \"x\", \"reason\": \"r\"}"}),
+        ),
+        stop(0),
+        block(
+            1,
+            json!({"type":"fallback","from":{"model":"claude-opus-5-5"},"to":{"model":"claude-opus-5"}}),
+        ),
+        stop(1),
+        block(2, json!({"type":"text","text":""})),
+        delta(2, json!({"type":"text_delta","text":"I can't do that."})),
+        stop(2),
+    ];
+    e.extend(end("end_turn"));
+    let (url, seen) = serve(vec![ok(&e), text_reply("Hi.")]);
+    let dir = tempfile::tempdir().unwrap();
+    let asked = Arc::<Mutex<Vec<String>>>::default();
+    let mut a = agent(&url, dir.path(), vec![Decision::Approve], asked.clone());
+    let mut s = a.start("t").unwrap();
+    let mut screen = Screen::default();
+    let turn = a.ask(&mut s, "make X", &mut screen).unwrap();
+    assert_eq!(turn.ending, Ending::Answered);
+    assert!(screen.tools.is_empty());
+    assert!(asked.lock().unwrap().is_empty());
+    assert!(!dir.path().join("vault/X.md").exists());
+    a.ask(&mut s, "hello", &mut Screen::default()).unwrap();
+    let sent = &seen.lock().unwrap()[1].1["messages"][1]["content"];
+    assert!(
+        sent.as_array()
+            .unwrap()
+            .iter()
+            .all(|b| b["type"] != "tool_use"),
+        "{sent}"
+    );
+}

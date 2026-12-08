@@ -124,13 +124,11 @@ pub fn settle(
                 None => patch.clone(),
             };
             match vault.apply_patch(&patch)? {
-                Applied::Written => {
-                    reindex(vault, graph)?;
-                    Ok(format!(
-                        "Applied to {} (the earlier version is in its history).",
-                        patch.path
-                    ))
-                }
+                Applied::Written => Ok(format!(
+                    "Applied to {} (the earlier version is in its history).{}",
+                    patch.path,
+                    reindex(vault, graph)
+                )),
                 Applied::Skipped(why) => Ok(format!("Not applied: {why}. Read the note again.")),
             }
         }
@@ -142,10 +140,7 @@ pub fn settle(
                 content: content.into_bytes(),
             };
             match vault.apply_op(&op)? {
-                Applied::Written => {
-                    reindex(vault, graph)?;
-                    Ok(format!("Created {path}."))
-                }
+                Applied::Written => Ok(format!("Created {path}.{}", reindex(vault, graph))),
                 Applied::Skipped(why) => Ok(format!("Not created: {why}.")),
             }
         }
@@ -163,9 +158,13 @@ pub fn settle(
     }
 }
 
-fn reindex(vault: &Vault, graph: &Relate) -> Result<(), AgentError> {
-    monk_graph::index_vault(vault, graph, LOCK_RETRIES)?;
-    Ok(())
+/// Bring the graph up to date after a write. The write stands either way,
+/// so a failure here is reported, not raised.
+fn reindex(vault: &Vault, graph: &Relate) -> String {
+    match monk_graph::index_vault(vault, graph, LOCK_RETRIES) {
+        Ok(_) => String::new(),
+        Err(e) => format!(" The graph was not updated ({e}); `monk index` will catch up."),
+    }
 }
 
 /// Retry a graph write a few times while another process holds the store.

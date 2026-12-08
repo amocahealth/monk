@@ -81,6 +81,17 @@ fn working_memory_survives_index_rename_and_rebuild() {
 
     // A deleted store is rebuilt from the vault plus the logs.
     fs::remove_dir_all(&db).unwrap();
+    // An agent session that starts before the first index must not hide
+    // what the logs hold.
+    monk_graph::schema::ensure(&relate).unwrap();
+    working::write_session(
+        &relate,
+        &SessionRow {
+            id: "s2".into(),
+            ..session.clone()
+        },
+    )
+    .unwrap();
     let out = index_vault(&vault, &relate, 0).unwrap();
     assert_eq!((out.restored.sessions, out.restored.records), (1, 1));
     assert_eq!(
@@ -90,7 +101,7 @@ fn working_memory_survives_index_rename_and_rebuild() {
         ),
         1
     );
-    assert_eq!(count(&relate, "MATCH (s:Session) RETURN count(s) AS n"), 1);
+    assert_eq!(count(&relate, "MATCH (s:Session) RETURN count(s) AS n"), 2);
     // The renamed note is not the one the log names, so only its id is kept.
     assert_eq!(
         count(
