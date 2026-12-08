@@ -90,7 +90,7 @@ Status: **done**, or the phase it is planned for.
 | Hover page preview | ✓ | ✓ | App | 4 |
 | Outline (headings) | ✓ | ✓ (TOC block) | App pane, `monk outline` | done / 4 |
 | Random note | ✓ | none | `monk random`, app command | done / 4 |
-| Related notes / link suggestions | plugin | none | Agent `SUGGESTED_LINK` + semantic search | 3 |
+| Related notes / link suggestions | plugin | none | `SUGGESTED_LINK` from embeddings, reviewed with `monk suggest-links` | done |
 
 ### Structure: properties, types, databases
 
@@ -150,7 +150,7 @@ Status: **done**, or the phase it is planned for.
 | Full-text search | ✓ | ✓ | `monk search`, the app's search; Relate full-text index for Cypher (`note_text`) | done |
 | Operators: `tag:` `path:` `file:` `line:` `section:` `task:` `[prop:value]`, regex, `-`, `OR` | ✓ | filters | Obsidian's syntax, evaluated over the notes (`monk search`, app) | done |
 | Saved and embedded searches | ✓ | sets | Bases, ` ```query ` blocks | 1.5 / 4 |
-| Semantic search | plugins | none | Embeddings + Relate vector index | 3 |
+| Semantic search | plugins | none | Local embeddings + Relate vector index (`monk search --semantic`, ADR 0012) | done |
 | Ask questions with citations | plugins | none | `monk ask` | 3 |
 
 ### History, safety and privacy
@@ -180,7 +180,7 @@ Status: **done**, or the phase it is planned for.
 | Feature | O | A | Monk | Status |
 |---|---|---|---|---|
 | Plugins | ✓ (JS) | none | WASM plugins, capability-scoped (read, propose patches, add views/commands), no network by default | 6 |
-| Local API | plugin | ✓ (local API + MCP) | `monk mcp` (3); loopback HTTP API with a token (6) | 3 / 6 |
+| Local API | plugin | ✓ (local API + MCP) | `monk mcp` (done); loopback HTTP API with a token (6) | done / 6 |
 | URI scheme / deep links | ✓ | ✓ | `monk://open?vault=…&note=…` | 4 |
 | Themes, CSS snippets | ✓ | light/dark | Light/dark, `.monk/snippets/*.css` | 4 |
 | Desktop (Linux, macOS, Windows) | ✓ | ✓ | `monk-app`, Dioxus over the system webview ([app.md](app.md)) | done / 4 |

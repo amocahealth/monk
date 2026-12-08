@@ -80,7 +80,7 @@ executed.
 | `note_links(id)` | `queries::links` |
 | `graph_query(cypher, params_json)` | `Relate::read_only()`, with `[agent] query_timeout_secs` and `query_rows` |
 | `recall(cypher, params_json)` | Neo4j, read-only, when `[neo4j] enabled` ([memory.md](memory.md)) |
-| `semantic_search(text, k)` | Vector index over `Chunk.embedding` (planned) |
+| `semantic_search(text, limit)` | The vector index over `Chunk.embedding` ([ADR 0012](adr/0012-embedding-provider.md)); offered when an embedder is set up |
 
 ### Write (each needs approval)
 
@@ -121,8 +121,14 @@ most cause a *proposal* that you then reject.
 
 - `monk ask "…"`: one question, streamed answer.
 - `monk chat`: an interactive session with approval prompts in the terminal.
-- `monk mcp` (planned): an MCP server exposing the same read tools (and write tools with
-  approval) to other agents, Claude Code included.
+- `monk mcp`: the same tools for other agents (Claude Code included) over
+  MCP on stdio. Writes are queued in `.monk/agent/pending/` and wait for
+  `monk proposals review`, where they are approved like any other
+  ([cli.md](cli.md#monk-mcp)).
+- `monk eval`: a fixed question set scored on citations and required terms,
+  to run before and after a prompt, tool or model change
+  ([cli.md](cli.md#monk-eval---set-file---only-id)). The set is
+  `crates/monk-agent/evals/questions.json`; live scores need a key.
 - The desktop app (phase 4) uses the same loop, with a diff viewer for
   approvals.
 

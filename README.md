@@ -10,8 +10,9 @@ tidy your notes. Any change it wants to make to a file waits for your approval.
 > **Status: early (v0.1).** The vault indexer, the Relate harness graph, the
 > `monk` CLI and a first desktop app ([docs/app.md](docs/app.md)) work today.
 > Neo4j long-term memory ([docs/memory.md](docs/memory.md)) and the agent
-> (`monk ask`, `monk chat`, [docs/agent.md](docs/agent.md)) work; semantic
-> search, MCP and more of the app are planned. See
+> (`monk ask`, `monk chat`, [docs/agent.md](docs/agent.md)) work, with
+> semantic search (a local model), link suggestions and an MCP server for
+> other agents (`monk mcp`); more of the app is planned. See
 > [PLAN.md](PLAN.md) and [docs/parity.md](docs/parity.md).
 
 ---
@@ -123,6 +124,11 @@ monk doctor
 | `monk memory status` | What each vault has promoted |
 | `monk ask "<QUESTION>"` | Ask the agent about your notes; answers cite them, and any change waits for your approval |
 | `monk chat` | A conversation with the agent, saved as a session |
+| `monk mcp` | Serve Monk's tools to other agents (Claude Code, ...) over MCP; their writes wait for `monk proposals review` |
+| `monk proposals [review]` | Writes that MCP clients proposed: list them, or approve, edit or reject each |
+| `monk eval [--only ID]` | Score the agent on a fixed question set (citations and required terms) |
+| `monk model fetch` / `status` | Download the local embedding model once (30 MB, checked against pinned digests) |
+| `monk suggest-links [--pick N,...] [--dismiss N,...] [--apply]` | Notes alike in meaning but not linked; add the chosen links under `## Related` |
 | `monk links <NOTE>` | Outgoing links (including to missing notes) and backlinks |
 | `monk attachments [--orphans]` | Files that are not notes, and which notes use them |
 | `monk mentions <NOTE> [--link [N,...]] [--apply]` | Where other notes name a note without linking it; turn them into links |
@@ -141,10 +147,10 @@ monk doctor
 | `monk done <TASK> [--apply]` | Mark a task done, as a reviewed patch |
 | `monk base <FILE> [--view V] [--block N] [-f table\|json\|csv]` | A `.base` database view, or a note's ` ```base ` block, with summaries and groups |
 | `monk app` | Open the desktop app on the vault ([docs/app.md](docs/app.md)) |
-| `monk search <QUERY>` | Search with Obsidian's syntax (`tag:`, `path:`, `line:`, `[prop:value]`, `/regex/`, `OR`, `-`), showing matching lines |
+| `monk search <QUERY>` | Search with Obsidian's syntax (`tag:`, `path:`, `line:`, `[prop:value]`, `/regex/`, `OR`, `-`), showing matching lines; `--semantic` finds notes by meaning |
 | `monk stats` | Notes, tags, links, missing links |
 | `monk query <CYPHER> [--write]` | Raw openCypher on the harness graph, read-only by default |
-| `monk doctor` | Check `relate`, the vault, Neo4j and Claude credentials |
+| `monk doctor` | Check `relate`, the vault, Neo4j, the embedding model and Claude credentials |
 
 Full reference: [docs/cli.md](docs/cli.md).
 

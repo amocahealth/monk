@@ -10,10 +10,12 @@ repository.workspace = true
 [dependencies]
 monk-core.workspace = true
 monk-graph.workspace = true
+monk-embed.workspace = true
 monk-memory.workspace = true
 monk-vault.workspace = true
 blake3.workspace = true
 chrono.workspace = true
+regex.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

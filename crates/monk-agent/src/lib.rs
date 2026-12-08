@@ -8,12 +8,17 @@
 //! - [`approval`]: the decision, its record in `.monk/agent/approvals.jsonl`,
 //!   and the write through `monk-vault`'s checked paths.
 //! - [`Agent`]: sessions, the tool loop, refusals.
+//! - [`mcp`]: the same tools for other agents; their writes wait in
+//!   [`pending`] for review.
 
 mod agent;
 pub mod approval;
 mod client;
 mod credentials;
 mod error;
+pub mod eval;
+pub mod mcp;
+pub mod pending;
 pub mod sse;
 pub mod tools;
 

@@ -99,6 +99,51 @@ pub(crate) fn highlights(prose: &str) -> Vec<String> {
         .collect()
 }
 
+/// `text` with `[[link]]` added as a list item under its `## Related`
+/// heading, made at the end of the note when there is none. The line ending
+/// (LF or CRLF) of the note is kept.
+pub fn add_related_link(text: &str, link: &str) -> String {
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let item = format!("- [[{link}]]");
+    let mut lines: Vec<&str> = text.lines().collect();
+    let heading = outline(text)
+        .into_iter()
+        .find(|h| h.text.trim().eq_ignore_ascii_case("related"));
+    match heading {
+        Some(h) => {
+            // After the section's last non-blank line, before the next heading.
+            let next = outline(text)
+                .into_iter()
+                .find(|o| o.line > h.line && o.level <= h.level)
+                .map_or(lines.len(), |o| o.line - 1);
+            let mut at = h.line;
+            for (i, l) in lines.iter().enumerate().take(next).skip(h.line) {
+                if !l.trim().is_empty() {
+                    at = i + 1;
+                }
+            }
+            lines.insert(at, &item);
+            let mut out = lines.join(nl);
+            if text.ends_with('\n') || at == lines.len() - 1 {
+                out.push_str(nl);
+            }
+            out
+        }
+        None => {
+            let mut out = text.trim_end().to_owned();
+            if !out.is_empty() {
+                out.push_str(nl);
+                out.push_str(nl);
+            }
+            out.push_str("## Related");
+            out.push_str(nl);
+            out.push_str(&item);
+            out.push_str(nl);
+            out
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -119,6 +164,8 @@ mod tests {
     }
 
     use std::path::Path;
+
+    use super::add_related_link;
 
     use crate::parse_note;
 
@@ -144,5 +191,26 @@ mod tests {
         assert_eq!(n.callouts, ["warning", "tip"]);
         assert_eq!(n.footnotes, ["1", "long-note"]);
         assert_eq!(n.highlights, ["that", "also this"]);
+    }
+
+    #[test]
+    fn related_links_go_under_their_heading() {
+        assert_eq!(
+            add_related_link("# A\nText.\n", "B"),
+            "# A\nText.\n\n## Related\n- [[B]]\n"
+        );
+        assert_eq!(
+            add_related_link("# A\n\n## Related\n- [[B]]\n\n## Later\nx\n", "C"),
+            "# A\n\n## Related\n- [[B]]\n- [[C]]\n\n## Later\nx\n"
+        );
+        assert_eq!(
+            add_related_link("## related\n- [[B]]", "C"),
+            "## related\n- [[B]]\n- [[C]]\n"
+        );
+        assert_eq!(
+            add_related_link("x\r\n", "Y"),
+            "x\r\n\r\n## Related\r\n- [[Y]]\r\n"
+        );
+        assert_eq!(add_related_link("", "Y"), "## Related\n- [[Y]]\n");
     }
 }

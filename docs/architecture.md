@@ -8,7 +8,7 @@ flowchart TB
     subgraph Interfaces
         CLI["monk-cli<br/>(today)"]
         APP["monk-desktop<br/>desktop app (phase 4)"]
-        MCP["MCP server<br/>(phase 3)"]
+        MCP["monk mcp<br/>MCP server for other agents"]
     end
     subgraph Intelligence
         AGENT["monk-agent<br/>Claude loop + tools"]
@@ -21,6 +21,7 @@ flowchart TB
         GRAPH["monk-graph<br/>Relate client, schema, sync, queries"]
         VIEW["monk-view<br/>mind map / graph rendering"]
         LTM["monk-memory<br/>Neo4j promotion + recall"]
+        EMBED["monk-embed<br/>chunks, local embedding model"]
     end
     subgraph Sharing
         GIT["monk-git<br/>commits, reviewed pulls"]
@@ -40,6 +41,7 @@ flowchart TB
     MCP --> AGENT
     AGENT --> GRAPH & LTM & VAULT
     LTM --> GRAPH
+    GRAPH --> EMBED
     GRAPH --> VAULT --> CORE
 ```
 
@@ -53,7 +55,8 @@ flowchart TB
 | `monk-publish` | done | Static site from `publish: true` notes; single-note HTML/PDF export | Load anything remote; show a note that is not published |
 | `monk-cli` | done | The `monk` binary | Hold logic that belongs in a library crate |
 | `monk-memory` | done | Promote to and recall from Neo4j (HTTP Query API; `relate push` from a staging store) | Delete a note in Neo4j; write in a recall |
-| `monk-agent` | done | Claude Messages API loop (raw HTTPS, SSE, retries), tools, approvals and their log, sessions | Write without an approved, recorded proposal |
+| `monk-agent` | done | Claude Messages API loop (raw HTTPS, SSE, retries), tools, approvals and their log, sessions, the MCP server and its queue of proposals, evals | Write without an approved, recorded proposal |
+| `monk-embed` | done | Cut notes into chunks; embed them with the local Model2Vec model or the hashed fallback; fetch the pinned model on request ([ADR 0012](adr/0012-embedding-provider.md)) | Download anything on its own |
 | `monk-app` | phase 4 | The app's core, no GUI: vault state, hash-checked saves, `.base` views, capture, watching, graph sync | Write except through `monk-vault`'s checked paths |
 | `monk-editor` | phase 4 | The editor model, no GUI: blocks, moves, turn into, live-preview rendering, slash menu, fuzzy matching | Do I/O |
 | `monk-desktop` | phase 4 | The `monk-app` window (Dioxus): draws state, forwards events ([app.md](app.md)) | Hold logic that belongs in `monk-app` or `monk-editor`; load anything from the network |

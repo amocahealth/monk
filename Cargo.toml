@@ -20,6 +20,7 @@ monk-git = { path = "crates/monk-git" }
 monk-publish = { path = "crates/monk-publish" }
 monk-memory = { path = "crates/monk-memory" }
 monk-agent = { path = "crates/monk-agent" }
+monk-embed = { path = "crates/monk-embed", default-features = false }
 
 anyhow = "1"
 blake3 = "1"
@@ -40,6 +41,8 @@ tokio = { version = "1", features = ["time", "sync"] }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 similar = "2"
+# Model2Vec static embeddings, pure Rust (docs/adr/0012).
+model2vec-rs = { version = "0.6", default-features = false, features = ["fancy-regex"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 
 [workspace.lints.rust]

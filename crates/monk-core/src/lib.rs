@@ -9,7 +9,7 @@ pub mod note;
 pub mod property;
 
 pub use config::{
-    AgentConfig, AppConfig, CaptureMode, Config, ConfigError, GitConfig, MemoryConfig,
+    AgentConfig, AppConfig, CaptureMode, Config, ConfigError, EmbedConfig, GitConfig, MemoryConfig,
     PeriodicConfig, PublishConfig, ScopeConfig, TasksConfig, VaultConfig, ZettelConfig,
     find_vault_root,
 };

@@ -38,6 +38,7 @@ pub struct Config {
     pub neo4j: Neo4jConfig,
     pub memory: MemoryConfig,
     pub agent: AgentConfig,
+    pub embed: EmbedConfig,
     pub app: AppConfig,
     pub history: HistoryConfig,
     pub git: GitConfig,
@@ -314,6 +315,34 @@ impl Default for AgentConfig {
             max_steps: 25,
             query_rows: 200,
             query_timeout_secs: 10,
+        }
+    }
+}
+
+/// Embeddings for semantic search and link suggestions (docs/adr/0012).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EmbedConfig {
+    /// `potion-base-8M` (a local model, fetched once with `monk model
+    /// fetch`), `hash` (lexical, no download) or `off`.
+    pub model: String,
+    /// Where the model files are; empty means the user cache
+    /// (`$XDG_CACHE_HOME/monk/models/<model>`).
+    pub model_dir: PathBuf,
+    /// A chunk grows by paragraphs up to about this many characters.
+    pub chunk_chars: usize,
+    /// `monk suggest-links` proposes pairs scoring at least this (0..1,
+    /// where 0.5 is unrelated).
+    pub suggest_min_score: f64,
+}
+
+impl Default for EmbedConfig {
+    fn default() -> Self {
+        EmbedConfig {
+            model: "potion-base-8M".into(),
+            model_dir: PathBuf::new(),
+            chunk_chars: 1200,
+            suggest_min_score: 0.8,
         }
     }
 }

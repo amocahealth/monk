@@ -590,3 +590,42 @@ fn calls_made_before_a_fallback_never_run() {
         "{sent}"
     );
 }
+
+#[test]
+fn the_eval_harness_scores_each_answer() {
+    if !relate_available() {
+        return;
+    }
+    use monk_agent::eval::{self, EvalSet};
+    let set = EvalSet::parse(
+        r#"{"cases": [
+            {"id": "a", "question": "Who wrote Dune?", "cite": ["Books/Dune.md"], "mention": ["Frank Herbert"]},
+            {"id": "b", "question": "Status of Dune?", "cite": ["Books/Dune.md"], "mention": ["reading"]}
+        ]}"#,
+    )
+    .unwrap();
+    let (url, seen) = serve(vec![
+        text_reply("Frank Herbert wrote it ([[Dune]])."),
+        text_reply("No idea."),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = agent(&url, dir.path(), vec![], Arc::default());
+    let notes = Vault::open(dir.path().join("vault"))
+        .unwrap()
+        .scan()
+        .unwrap()
+        .notes;
+    let mut heard = Vec::new();
+    let scores = eval::run(&mut a, &set, None, &notes, &mut |c, answer, _| {
+        heard.push((c.id.clone(), answer.to_owned()))
+    })
+    .unwrap();
+    assert_eq!(heard[1], ("b".into(), "No idea.".into()));
+    assert_eq!(
+        scores.iter().map(|s| s.passed).collect::<Vec<_>>(),
+        [true, false]
+    );
+    // Each case starts fresh: the second request carries one question.
+    let second = &seen.lock().unwrap()[1].1["messages"];
+    assert_eq!(second.as_array().unwrap().len(), 1, "{second}");
+}

@@ -1,6 +1,6 @@
 ---
 title: "Phase 11: Semantic search, link suggestions, MCP, evals (PLAN.md phase 3, part 2)"
-status: todo
+status: completed
 priority: P2
 effort: "5d"
 dependencies: [10]
@@ -61,10 +61,57 @@ set guards prompt and model changes.
 
 ## Todo
 
-- [ ] ADR 0012 embedding provider
-- [ ] Chunk nodes + vector index
-- [ ] monk search --semantic + agent tool
-- [ ] SUGGESTED_LINK + monk suggest-links
-- [ ] monk mcp
-- [ ] Eval set + scorer
-- [ ] Docs + PLAN.md ticks
+- [x] ADR 0012 embedding provider
+- [x] Chunk nodes + vector index
+- [x] monk search --semantic + agent tool
+- [x] SUGGESTED_LINK + monk suggest-links
+- [x] monk mcp
+- [x] Eval set + scorer
+- [x] Docs + PLAN.md ticks
+
+## Outcome
+
+Built 2026-12-08: ADR 0012, `crates/monk-embed` (chunker, hashed embedder,
+Model2Vec loader, pinned fetch), `crates/monk-graph/src/semantic.rs`,
+`monk model fetch|status`, `monk search --semantic`, `monk suggest-links`,
+the agent's `semantic_search`, `monk mcp` with `monk proposals [review]`,
+`monk eval` with `crates/monk-agent/evals/questions.json`.
+
+Deviations, and why:
+
+- **Model2Vec, not fastembed/ONNX.** `potion-base-8M` loads in about 100 ms,
+  embeds the example vault in 4 ms, is MIT, and builds as pure Rust; `ort`
+  downloads a native runtime at build time. Numbers in ADR 0012. The
+  second candidate benchmarked is the built-in hashed embedder, which tests
+  use and users can pick (`[embed] model = "hash"`).
+- **The model is pinned by BLAKE3 digests**, checked on fetch and on every
+  load, instead of trusting the Hub's ETags; `blake3` was already a
+  dependency.
+- **Suggestions compare notes by their mean chunk vector**, not chunk by
+  chunk: one pass over n notes instead of all chunk pairs, and a note's
+  overall subject is what a link is about.
+- **MCP is dual-era.** The 2026-07-28 revision dropped `initialize`; Claude
+  Code and most clients in use still send it. The server answers both
+  (`server/discover`, per-request `_meta`, `UnsupportedProtocolVersion`
+  -32022; and the `initialize` handshake for 2025-11-25 and earlier).
+- **MCP writes are queued, not approved in the server.** A stdio server has
+  no terminal of its own. The queue stores the tool call, and `monk
+  proposals review` rebuilds the proposal against the vault as it is then,
+  so what is approved is what is written, through the same log-then-write
+  path as chat.
+- **Templates are not embedded** (`[app] templates`): they are scaffolding,
+  and showed up as suggestions in the first e2e run.
+
+Verified: `cargo fmt`, `clippy -D warnings`, `cargo test` (real `relate`);
+`crates/monk-embed/tests/model.rs` with the real model; e2e on a copy of
+`examples/vault`: `monk model fetch` into a scratch cache (3 files, then
+"already there and intact"), `monk index` embedding 16 chunks then 0,
+semantic search ranking Dune first for "science fiction about deserts",
+suggest-links pick (dry run, then `--apply` with a history snapshot) and
+dismiss, `monk mcp` over real stdio (legacy handshake, `semantic_search`, a
+rejected bad diff, a queued `create_note` with no file written), `monk
+proposals review` approving it through a pty, and `monk eval` against a mock
+API (the agent's `create_note` rejected and logged, nothing written).
+
+Pending: live eval scores need Claude credentials (`ant auth login` or
+`ANTHROPIC_API_KEY`, then `monk eval` on a copy of `examples/vault`).

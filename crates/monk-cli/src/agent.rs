@@ -189,9 +189,31 @@ fn edit(p: &Proposal) -> Result<String> {
 }
 
 fn build(root: &Path, relate: &Relate) -> Result<Agent> {
+    let approver: Box<dyn Approver> = if std::io::stdin().is_terminal() {
+        Box::new(Ask)
+    } else {
+        Box::new(RejectAll("no terminal to approve on".into()))
+    };
+    build_with(root, relate, approver)
+}
+
+fn build_with(root: &Path, relate: &Relate, approver: Box<dyn Approver>) -> Result<Agent> {
     let cfg = Config::load(root)?;
     let creds = Credentials::resolve()?;
     let client = Client::new(creds, None)?;
+    let tools = tools(root, relate, &cfg)?;
+    Ok(Agent::new(
+        client,
+        cfg.agent,
+        tools,
+        relate.clone(),
+        approver,
+    ))
+}
+
+/// The agent's tools over an up-to-date graph: indexed and embedded first,
+/// with long-term memory and semantic search when they are set up.
+fn tools(root: &Path, relate: &Relate, cfg: &Config) -> Result<Tools> {
     let memory = if cfg.neo4j.enabled {
         monk_memory::Neo4jEnv::load(&cfg.neo4j_env_path(root))
             .ok()
@@ -202,25 +224,102 @@ fn build(root: &Path, relate: &Relate) -> Result<Agent> {
     } else {
         None
     };
-    let tools = Tools::new(
-        Vault::open(root)?,
+    let vault = Vault::open(root)?;
+    let outcome = monk_graph::index_vault(&vault, relate, crate::LOCK_RETRIES)?;
+    let mut tools = Tools::new(
+        vault,
         relate.clone(),
         cfg.agent.query_timeout_secs,
         cfg.agent.query_rows,
         memory,
     );
-    let approver: Box<dyn Approver> = if std::io::stdin().is_terminal() {
-        Box::new(Ask)
-    } else {
-        Box::new(RejectAll("no terminal to approve on".into()))
+    if let Ok(embedder) = crate::semantic::open(root, cfg)
+        && crate::semantic::sync(root, cfg, relate, &outcome.notes, embedder.as_ref()).is_ok()
+    {
+        tools = tools.with_embedder(embedder);
+    }
+    Ok(tools)
+}
+
+/// `monk mcp`: serve the tools on stdin/stdout until the client closes.
+/// Nothing but protocol messages goes to stdout; problems go to stderr.
+pub fn mcp(root: &Path, relate: &Relate) -> Result<()> {
+    let cfg = Config::load(root)?;
+    let tools = tools(root, relate, &cfg)?;
+    let (root, relate) = (root.to_path_buf(), relate.clone());
+    // Before each call: index what changed since, so reads see the vault
+    // as it is now.
+    let refresh = move |t: &mut Tools| {
+        t.refresh();
+        match monk_graph::index_vault(&t.vault, &relate, crate::LOCK_RETRIES) {
+            Ok(outcome) => {
+                if let Some(e) = &t.embedder
+                    && let Err(err) =
+                        crate::semantic::sync(&root, &cfg, &relate, &outcome.notes, e.as_ref())
+                {
+                    eprintln!("monk mcp: embedding failed: {err:#}");
+                }
+            }
+            Err(e) => eprintln!("monk mcp: index failed, answering from the last one: {e}"),
+        }
     };
-    Ok(Agent::new(
-        client,
-        cfg.agent,
-        tools,
-        relate.clone(),
-        approver,
-    ))
+    eprintln!(
+        "monk mcp: serving {} on stdio (MCP {} and {})",
+        tools.vault.root().display(),
+        monk_agent::mcp::MODERN,
+        monk_agent::mcp::LEGACY.join(", ")
+    );
+    monk_agent::mcp::Server::new(tools, Box::new(refresh))
+        .run(std::io::stdin().lock(), std::io::stdout().lock())?;
+    Ok(())
+}
+
+/// `monk proposals`: what MCP clients asked to write. With `review`, each is
+/// shown and decided like a chat approval.
+pub fn proposals(root: &Path, relate: &Relate, review: bool) -> Result<()> {
+    let queue = monk_agent::pending::list(root)?;
+    if queue.is_empty() {
+        println!("no proposals waiting");
+        return Ok(());
+    }
+    if !review {
+        for p in &queue {
+            let what = p
+                .input
+                .get("path")
+                .or_else(|| p.input.get("note"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("working memory");
+            let from = if p.client.is_empty() {
+                String::new()
+            } else {
+                format!(" from {}", safe(&p.client))
+            };
+            println!("{}  {}  {} {}{from}", p.id, p.at, p.tool, safe(what));
+        }
+        println!(
+            "{} waiting; review them with `monk proposals review`",
+            queue.len()
+        );
+        return Ok(());
+    }
+    anyhow::ensure!(
+        std::io::stdin().is_terminal(),
+        "monk proposals review asks on the terminal; run it in one"
+    );
+    let cfg = Config::load(root)?;
+    let mut tools = tools(root, relate, &cfg)?;
+    for (p, r) in monk_agent::pending::review(&mut tools, relate, &mut Ask)? {
+        match r {
+            monk_agent::pending::Reviewed::Settled(text) => {
+                println!("{}: {}", p.id, safe(&text));
+            }
+            monk_agent::pending::Reviewed::Stale(why) => {
+                println!("{}: dropped, it no longer applies: {}", p.id, safe(&why));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn finish(turn: &monk_agent::Turn) {
@@ -292,6 +391,75 @@ pub fn doctor_line() -> (bool, String) {
         Ok(c) => (true, format!("credentials found ({})", c.describe())),
         Err(e) => (false, e.to_string()),
     }
+}
+
+/// `monk eval`: ask the eval set's questions and score the answers. Every
+/// proposed write is rejected. Results go to `.monk/agent/evals/`.
+pub fn eval(root: &Path, relate: &Relate, set: Option<&Path>, only: Option<&str>) -> Result<()> {
+    use monk_agent::eval::{self, EvalSet};
+    let text = match set {
+        Some(p) => {
+            std::fs::read_to_string(p).with_context(|| format!("cannot read {}", p.display()))?
+        }
+        None => eval::BUILTIN.to_owned(),
+    };
+    let set = EvalSet::parse(&text).context("not an eval set")?;
+    if let Some(o) = only {
+        anyhow::ensure!(
+            set.cases.iter().any(|c| c.id == o),
+            "no case {o:?} in the set"
+        );
+    }
+    if !set.vault.is_empty() && set.vault.ends_with("examples/vault") {
+        eprintln!("note: these questions are about examples/vault; run on a copy of it");
+    }
+    let mut agent = build_with(
+        root,
+        relate,
+        Box::new(RejectAll("evals never write".into())),
+    )?;
+    let notes = Vault::open(root)?.scan()?.notes;
+    let scores = eval::run(&mut agent, &set, only, &notes, &mut |case, answer, s| {
+        println!(
+            "{} {:<18} {:.2}{}{}",
+            if s.passed { "pass" } else { "FAIL" },
+            case.id,
+            s.score,
+            if s.missing.is_empty() {
+                String::new()
+            } else {
+                format!("  missing: {}", s.missing.join(", "))
+            },
+            if s.cited.is_empty() {
+                "  cites none of the expected notes".to_owned()
+            } else {
+                String::new()
+            }
+        );
+        if !s.passed {
+            let short: String = answer.chars().take(300).collect();
+            println!("      {}", safe(&short.replace('\n', " ")));
+        }
+    })?;
+    let (passed, mean) = eval::summary(&scores);
+    println!("{passed}/{} passed, mean score {mean:.2}", scores.len());
+    let cfg = Config::load(root)?;
+    let dir = root.join(monk_graph::working::AGENT_DIR).join("evals");
+    std::fs::create_dir_all(&dir)?;
+    let file = dir.join(format!("{}.json", chrono_stamp()));
+    std::fs::write(
+        &file,
+        serde_json::to_vec_pretty(&serde_json::json!({
+            "model": cfg.agent.model, "effort": cfg.agent.effort,
+            "passed": passed, "cases": scores.len(), "mean": mean, "scores": scores,
+        }))?,
+    )?;
+    println!("saved {}", file.display());
+    Ok(())
+}
+
+fn chrono_stamp() -> String {
+    chrono::Utc::now().format("%Y%m%dT%H%M%SZ").to_string()
 }
 
 #[cfg(test)]

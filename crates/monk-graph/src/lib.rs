@@ -15,6 +15,7 @@ pub mod map;
 pub mod queries;
 mod relate;
 pub mod schema;
+pub mod semantic;
 mod sync;
 pub mod working;
 
@@ -83,6 +84,17 @@ pub enum GraphError {
     Io(#[from] std::io::Error),
     #[error("unexpected output from relate: {0}")]
     Json(#[from] serde_json::Error),
+    /// Semantic search was asked of a graph whose chunks were embedded with
+    /// another model, or not at all.
+    #[error("{}", not_embedded(want, have.as_deref()))]
+    NotEmbedded { want: String, have: Option<String> },
+}
+
+fn not_embedded(want: &str, have: Option<&str>) -> String {
+    match have {
+        None => format!("no notes are embedded yet: run `monk index` (model {want})"),
+        Some(h) => format!("notes are embedded with {h}, not {want}: run `monk index`"),
+    }
 }
 
 impl GraphError {

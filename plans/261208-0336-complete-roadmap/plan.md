@@ -41,7 +41,7 @@ steps, and each starts with a scout pass before code.
 | 8 | [Canvas, import, export](./phase-08-canvas-import-export.md) | 1.5 exit | Completed |
 | 9 | [Neo4j long-term memory](./phase-09-neo4j-long-term-memory.md) | 2 | Completed |
 | 10 | [Agent core](./phase-10-agent-core.md) | 3 | Completed |
-| 11 | [Semantic search, MCP, evals](./phase-11-agent-search-and-mcp.md) | 3 | Pending |
+| 11 | [Semantic search, MCP, evals](./phase-11-agent-search-and-mcp.md) | 3 | Completed |
 | 12 | [App shell and transport](./phase-12-app-shell-and-transport.md) | 4 | Pending |
 | 13 | [App editor](./phase-13-app-editor.md) | 4 | Pending |
 | 14 | [App navigation and views](./phase-14-app-navigation-and-views.md) | 4 | Pending |

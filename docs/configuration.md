@@ -39,6 +39,12 @@ max_steps = 25               # model calls per question, tool round trips includ
 query_rows = 200             # rows a graph_query / recall tool call returns at most
 query_timeout_secs = 10      # a graph_query tool call gives up after this long
 
+[embed]                      # semantic search and link suggestions (ADR 0012)
+model = "potion-base-8M"     # the local model (`monk model fetch` once) | "hash" (lexical, no download) | "off"
+model_dir = ""               # where the model files are; empty: $XDG_CACHE_HOME/monk/models/<model>
+chunk_chars = 1200           # a chunk grows by paragraphs up to about this many characters
+suggest_min_score = 0.8      # `monk suggest-links` threshold, 0..1 (0.5 is unrelated)
+
 [history]                    # earlier note versions in .monk/history/ (ADR 0008)
 keep_days = 30               # keep every version this long, then one per note per day
 max_mb = 500                 # size cap; the oldest go first, a note's newest stays

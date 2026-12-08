@@ -152,9 +152,31 @@ Code: `crates/monk-graph/src/working.rs`.
 | `entity_key` | uniqueness | `Entity.key` |
 | `observation_id` | uniqueness | `Observation.id` |
 
-Planned (phase 3, later): `Chunk {id, embedding}` with `(:Note)-[:HAS_CHUNK]->(:Chunk)`
-for semantic search, and `(:Note)-[:SUGGESTED_LINK {score, status}]->(:Note)`
-for link suggestions you review.
+## Semantic search
+
+Written by `monk index` when an embedder is set up ([ADR 0012](adr/0012-embedding-provider.md)).
+Derived from the vault, so `monk index` rebuilds it; never promoted to Neo4j.
+Code: `crates/monk-graph/src/semantic.rs`.
+
+| Label | Key | Properties |
+|---|---|---|
+| `Chunk` | `id` (`<note id>#<ordinal>`) | `note_id`, `ordinal`, `heading`, `text`, `line` (from 1, in the body), `hash` (BLAKE3 of the model name and the embedded text), `embedding` (unit vector) |
+| `Meta {key: 'embed'}` | `key` | `model`, `dim`: what the chunks were embedded with |
+
+| Relationship | Meaning |
+|---|---|
+| `(:Note)-[:HAS_CHUNK]->(:Chunk)` | The note's text, cut by heading and paragraph |
+| `(:Note)-[:SUGGESTED_LINK {score, status}]->(:Note)` | `monk suggest-links`: alike, not linked. `status`: `open`, `applied`, `dismissed`; only `open` ones are recomputed |
+
+| Index | Kind | On |
+|---|---|---|
+| `chunk_id` | uniqueness | `Chunk.id` |
+| `chunk_embedding` | vector, cosine, the model's dimension | `Chunk.embedding` |
+
+A chunk is embedded again only when its hash changes. A different model (or
+dimension) drops every chunk and the vector index, then rebuilds them.
+`SUGGESTED_LINK` edges survive re-indexing (sync never deletes them, except
+with their note), so a dismissal holds until the store is rebuilt.
 
 ## Neo4j long-term memory
 

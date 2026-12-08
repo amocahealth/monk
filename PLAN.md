@@ -153,10 +153,10 @@ approval.
 - [x] Approval UX in the terminal: diff view, approve / edit / reject with a reason
 - [x] `monk ask` (one-shot) and `monk chat` (session); transcripts saved as `Session` nodes
 - [x] Working memory: `Entity`, `Observation`, `MENTIONS`, provenance edges
-- [ ] Semantic search: `Chunk` nodes with embeddings plus a Relate vector index (embedding provider: decide in an ADR)
-- [ ] Link suggestions: `SUGGESTED_LINK` edges you review in bulk
-- [ ] `monk mcp`: MCP server exposing the tools to other agents (Claude Code included)
-- [ ] Evals: a fixed question set over the example vault, scored before prompt or model changes
+- [x] Semantic search: `Chunk` nodes with embeddings plus a Relate vector index; a local Model2Vec model fetched once on request, or a hashed fallback (ADR 0012); `monk search --semantic` and the agent's `semantic_search`
+- [x] Link suggestions: `SUGGESTED_LINK` edges you review in bulk (`monk suggest-links`, `--pick`/`--apply`, `--dismiss`)
+- [x] `monk mcp`: MCP server exposing the tools to other agents (Claude Code included), MCP 2026-07-28 and the `initialize` revisions; writes wait in a queue for `monk proposals review`
+- [x] Evals: a fixed question set over the example vault, scored before prompt or model changes (`monk eval`; live scores need a key)
 
 **Exit criteria:** "What did I decide about X, and where?" is answered
 correctly with citations, and no file is ever changed without an approval
@@ -166,7 +166,10 @@ Status 2026-12-08: the approval half is met
 (`crates/monk-agent/tests/mock.rs`, against a mock API and real Relate). The
 citation half is pending credentials: `ant auth login` (or set
 `ANTHROPIC_API_KEY`), then `cargo test -p monk-agent --test live -- --ignored`
-or `monk ask "What did I decide about X, and where?"` in a vault.
+or `monk ask "What did I decide about X, and where?"` in a vault. The eval
+set (`monk eval` on a copy of `examples/vault`) scores the same thing over 16
+questions; its harness and scorer are tested offline, live scores pending
+the same credentials.
 
 ## Phase 4: The app
 
@@ -269,7 +272,7 @@ intact; and the mobile app captures, reads and edits a note in a synced vault
 
 | Question | Options | Decide by |
 |---|---|---|
-| Embedding provider for semantic search | Local model (fastembed/ONNX) vs an API | Start of phase 3 (ADR 0012) |
+| Embedding provider for semantic search | Resolved: a local Model2Vec model, fetched once on request ([ADR 0012](docs/adr/0012-embedding-provider.md)) | Done |
 | Relate transport for long-running processes | C ABI (`librelate_ffi`) vs `relate serve --bolt` + a Bolt client vs an official Rust crate | Start of phase 4 (ADR 0014) |
 | Working-memory storage | Decided: same store under separate labels, replayed from `.monk/agent/` logs ([ADR 0013](docs/adr/0013-working-memory-storage.md)) | Done |
 | What gets promoted by default | Nothing (current) vs agent-suggested evergreen candidates | End of phase 2 |

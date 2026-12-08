@@ -32,6 +32,11 @@ optionally `NEO4J_HTTP_URI`) for a **scratch** server; otherwise it prints
 `skipping:`. It deletes the nodes it writes, but never point it at a
 database you care about.
 
+`crates/monk-embed/tests/model.rs` loads the real embedding model when
+`MONK_TEST_MODEL_DIR` names a folder holding it (`monk model fetch` puts it
+in `~/.cache/monk/models/potion-base-8M`); otherwise it prints `skipping:`.
+Every other semantic test uses the built-in hashed embedder, offline.
+
 The desktop app (`cargo build -p monk-desktop`, see [app.md](app.md)) needs
 the WebKitGTK and GTK development packages on Linux
 (`libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev` on Debian/Ubuntu). Its

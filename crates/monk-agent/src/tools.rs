@@ -34,6 +34,8 @@ pub struct Tools {
     pub query_rows: usize,
     /// Long-term memory, when `[neo4j] enabled`.
     pub memory: Option<QueryApi>,
+    /// Semantic search, when `[embed]` has a model (docs/adr/0012).
+    pub embedder: Option<Box<dyn monk_embed::Embedder>>,
     notes: Option<Vec<Note>>,
 }
 
@@ -67,21 +69,36 @@ impl Tools {
                 .with_timeout(format!("{query_timeout_secs}s")),
             query_rows,
             memory,
+            embedder: None,
             notes: None,
         }
+    }
+
+    /// Offer `semantic_search`, over chunks embedded with `embedder`.
+    pub fn with_embedder(mut self, embedder: Box<dyn monk_embed::Embedder>) -> Tools {
+        self.embedder = Some(embedder);
+        self
     }
 
     /// The tool list, in a fixed order (it is part of the cached prefix).
     pub fn definitions(&self) -> Vec<Value> {
         let s = json!({"type": "string"});
         let strings = json!({"type": "array", "items": {"type": "string"}});
-        let mut out = vec![
-            tool(
-                "search_notes",
-                "Search the vault's notes; call this first to find notes on a topic, person or decision before answering. Obsidian search syntax: words, \"phrases\", OR, -exclude, tag:#t, path:folder, file:name, line:(a b), section:(...), [property:value], /regex/. Returns paths, titles and matching lines.",
-                json!({"query": s, "limit": {"type": "integer", "description": "At most this many notes (1-50)"}}),
-                &["query", "limit"],
-            ),
+        let mut out = vec![tool(
+            "search_notes",
+            "Search the vault's notes; call this first to find notes on a topic, person or decision before answering. Obsidian search syntax: words, \"phrases\", OR, -exclude, tag:#t, path:folder, file:name, line:(a b), section:(...), [property:value], /regex/. Returns paths, titles and matching lines.",
+            json!({"query": s, "limit": {"type": "integer", "description": "At most this many notes (1-50)"}}),
+            &["query", "limit"],
+        )];
+        if self.embedder.is_some() {
+            out.push(tool(
+                "semantic_search",
+                "Find notes by meaning rather than by words: for questions phrased differently from the notes, or to find related notes. `text` is plain language (no search syntax). Returns notes best first, with the passage that matched and a score from 0.5 (unrelated) to 1.",
+                json!({"text": s, "limit": {"type": "integer", "description": "At most this many notes (1-20)"}}),
+                &["text", "limit"],
+            ));
+        }
+        out.extend([
             tool(
                 "read_note",
                 "Read a note's full current text from disk (frontmatter included), with its id and content hash. Call before quoting or proposing an edit. `note` is an id, file name, alias or vault path.",
@@ -135,7 +152,7 @@ impl Tools {
                 }),
                 &["entities", "observations"],
             ),
-        ];
+        ]);
         if self.memory.is_some() {
             out.push(tool(
                 "recall",
@@ -264,6 +281,35 @@ impl Tools {
                         rows.into_iter().map(Value::Object).collect(),
                         self.query_rows,
                     ))),
+                    Err(e) => Ok(Outcome::Failed(e.to_string())),
+                }
+            }
+            "semantic_search" => {
+                let text = need!("text");
+                let limit = input
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(8)
+                    .clamp(1, 20) as usize;
+                let Some(embedder) = &self.embedder else {
+                    return Ok(Outcome::Failed("semantic search is not set up".into()));
+                };
+                match monk_graph::semantic::search(&self.graph, embedder.as_ref(), text, limit) {
+                    Ok(hits) => {
+                        let mut out = format!("{} note(s)", hits.len());
+                        for h in &hits {
+                            let excerpt: String = h.text.chars().take(400).collect();
+                            out.push_str(&format!(
+                                "\n- {} ({}, line {}) score {:.2}\n  {}",
+                                h.title,
+                                h.path,
+                                h.line,
+                                h.score,
+                                excerpt.replace('\n', "\n  ")
+                            ));
+                        }
+                        Ok(Outcome::Done(out))
+                    }
                     Err(e) => Ok(Outcome::Failed(e.to_string())),
                 }
             }

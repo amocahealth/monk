@@ -40,6 +40,16 @@ name (see [Renames](#renames)).
 Files that can't be read (for example, not UTF-8) are reported as warnings and
 skipped.
 
+When an embedding model is set up (`[embed]`, `monk model fetch`), the index
+also embeds the chunks of notes that changed, for semantic search:
+
+```
+embeddings: 3 chunk(s) embedded, 41 kept, 1 removed
+```
+
+Without a model this step is skipped silently. `monk watch` does the same
+after every change.
+
 ## `monk watch [--debounce MS]`
 
 Indexes once, then keeps the harness graph current while you write: after every
@@ -688,6 +698,53 @@ written. Quote a value to keep its spaces or parentheses. The search reads
 the files, not the graph, so it works before `monk index`. The desktop app's
 search uses the same syntax.
 
+### `monk search --semantic [-l N] [-f text|json] <TEXT>`
+
+Finds notes by meaning: the text is embedded and compared with every chunk
+of every note (a heading's section, split into paragraphs of about
+`[embed] chunk_chars`). One line per note, best first, with the passage that
+matched and its score (0.5 is unrelated, 1 identical):
+
+```
+0.68  Books/Dune.md  Dune
+      Ecology as the hidden protagonist. Compare with [[Knowledge Graph]]: ...
+```
+
+It indexes and embeds first, so it never reads a stale graph. It needs an
+embedder: `monk model fetch` once for the local model, or `[embed] model =
+"hash"` for a lexical one with no download ([ADR 0012](adr/0012-embedding-provider.md)).
+Notes in the templates folder (`[app] templates`) are left out. Put the flags
+before the text: everything after the first word is the query.
+
+## `monk suggest-links [--min-score S] [--per-note N] [-l N]` / `--pick N,... [--apply]` / `--dismiss N,...`
+
+Lists note pairs whose meaning is close (the mean of their chunk vectors
+scores at least `--min-score`, default `[embed] suggest_min_score` = 0.8) and
+that are not linked either way, numbered best first, at most `--per-note`
+for each note:
+
+```
+  1. 0.85  Write the types guide → Welcome to Monk
+  2. 0.83  Knowledge Graph → Welcome to Monk
+```
+
+The pairs are stored as `SUGGESTED_LINK` edges. `--pick 2` shows the patch
+that adds `- [[Welcome]]` under `## Related` in the first note (the heading
+is made at the end when missing); with `--apply` it is written as a reviewed
+patch (history first) and the suggestion is marked `applied`. `--dismiss 1`
+marks a pair `dismissed`: it is never suggested again. Numbers refer to the
+last listing.
+
+## `monk model fetch` / `monk model status`
+
+`fetch` downloads the local embedding model, Model2Vec `potion-base-8M`
+(about 30 MB), from Hugging Face at a pinned revision, checks each file's
+BLAKE3 digest, and keeps it in the user cache
+(`$XDG_CACHE_HOME/monk/models/potion-base-8M`, or `[embed] model_dir`). Files
+already there and intact are not fetched again. Monk downloads nothing on its
+own. `status` says where the model is and what the graph's chunks were
+embedded with. Both work outside a vault.
+
 ## `monk stats`
 
 JSON counts: `notes`, `tags`, `missing`, `links`, `missing_links`.
@@ -745,11 +802,70 @@ Credentials, first found: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, the
 `ant auth login` profile (`ant auth print-credentials --access-token`).
 `ANTHROPIC_BASE_URL` overrides the endpoint.
 
+## `monk mcp`
+
+Serves the agent's tools to other agents over the Model Context Protocol on
+stdin/stdout: `search_notes`, `semantic_search` (when a model is set up),
+`read_note`, `note_links`, `graph_query`, `recall` (when Neo4j is on), and
+the write tools `propose_edit`, `create_note` and `remember`. It speaks MCP
+2026-07-28 (stateless, `server/discover`) and, after `initialize`, 2025-11-25
+and earlier. Each call re-indexes what changed first. No Claude key is
+needed: the client brings its own model.
+
+Write tools never write. The call is checked (a diff that does not apply
+fails at once), then queued in `.monk/agent/pending/`, and the client is told
+it waits for the user. Review the queue with `monk proposals`.
+
+Claude Code (`.mcp.json` in a project, or `claude mcp add`):
+
+```json
+{
+  "mcpServers": {
+    "monk": {
+      "command": "monk",
+      "args": ["--vault", "/path/to/vault", "mcp"]
+    }
+  }
+}
+```
+
+## `monk proposals` / `monk proposals review`
+
+Lists the writes MCP clients proposed (id, time, tool, target, client).
+`review` rebuilds each against the vault as it is now, shows it like `monk
+chat` does, and asks: approve, edit (in `$EDITOR`) or reject. The decision is
+logged in `.monk/agent/approvals.jsonl` (session `mcp:<id>`) before anything
+is written. A proposal that no longer applies (the note changed so its diff
+does not fit, or the file now exists) is dropped and said so. Needs a
+terminal.
+
+## `monk eval [--set FILE] [--only ID]`
+
+Asks the agent a fixed set of questions, each in a fresh session, and scores
+the answers: a case passes when the answer mentions every required term and
+cites (as a `[[link]]` or a path) at least one expected note. The built-in
+set has 16 questions about `examples/vault`, so run it on a copy:
+
+```
+$ monk eval --only dune-author
+pass dune-author        0.75
+1/1 passed, mean score 0.75
+saved .monk/agent/evals/20261208T070707Z.json
+```
+
+A failing case prints `FAIL`, the terms it missed, whether it cited none of
+the expected notes, and the start of the answer. The score is the mean of
+the share of expected notes cited and the share of terms mentioned.
+
+Every proposed write is rejected. Needs Claude credentials, like `monk ask`.
+Run it before and after changing the prompt, the tools or `[agent] model`.
+
 ## `monk doctor`
 
 Checks the vault, the `relate` binary and its version, that Neo4j answers
-with the configured credentials (if enabled), and whether Claude credentials
-are found (information only: the agent is optional). Exits non-zero if any check
+with the configured credentials (if enabled), the embedding model
+(information only), and whether Claude credentials are found (information
+only: the agent is optional). Exits non-zero if any check
 fails.
 
 ## Exit codes
@@ -760,4 +876,4 @@ Relate's code: `validation_error`, `conflict` (another process is writing;
 
 ## Planned
 
-`monk mcp`, semantic search and link suggestions (phase 3). See [PLAN.md](../PLAN.md).
+The loopback HTTP API and more of the app. See [PLAN.md](../PLAN.md).

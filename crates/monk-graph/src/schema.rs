@@ -25,6 +25,13 @@
 //! (:Meta {key: 'index', version})  // which indexing wrote the graph
 //! (:Meta {key: 'canvas', hash})    // what the canvases were when written
 //!
+//! Semantic search (docs/adr/0012; `semantic.rs`), derived from the vault:
+//! (:Chunk {id, note_id, ordinal, heading, text, line, hash, embedding})
+//! (:Note)-[:HAS_CHUNK]->(:Chunk)
+//! (:Note)-[:SUGGESTED_LINK {score, status}]->(:Note)  // status: open | applied | dismissed
+//! (:Meta {key: 'embed', model, dim})  // the model the chunks were embedded with
+//! The vector index `chunk_embedding` is created with the model's dimension.
+//!
 //! Agent working memory (docs/adr/0013; `working.rs`), never written by a sync:
 //! (:Session {id, title, model, started_at})
 //! (:Entity {key, kind, name})
@@ -50,6 +57,7 @@ pub const STATEMENTS: &[&str] = &[
     "CREATE CONSTRAINT block_id IF NOT EXISTS FOR (b:Block) REQUIRE b.id IS UNIQUE",
     "CREATE CONSTRAINT file_path IF NOT EXISTS FOR (f:File) REQUIRE f.path IS UNIQUE",
     "CREATE CONSTRAINT canvas_path IF NOT EXISTS FOR (c:Canvas) REQUIRE c.path IS UNIQUE",
+    "CREATE CONSTRAINT chunk_id IF NOT EXISTS FOR (c:Chunk) REQUIRE c.id IS UNIQUE",
     "CREATE CONSTRAINT session_id IF NOT EXISTS FOR (s:Session) REQUIRE s.id IS UNIQUE",
     "CREATE CONSTRAINT entity_key IF NOT EXISTS FOR (e:Entity) REQUIRE e.key IS UNIQUE",
     "CREATE CONSTRAINT observation_id IF NOT EXISTS FOR (o:Observation) REQUIRE o.id IS UNIQUE",

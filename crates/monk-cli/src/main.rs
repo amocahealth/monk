@@ -5,6 +5,7 @@ mod compose;
 mod days;
 mod exchange;
 mod memory;
+mod semantic;
 mod share;
 mod types;
 
@@ -321,6 +322,10 @@ enum Cmd {
         /// task-todo: task-done: match-case: ignore-case: [property:value]
         #[arg(required = true, num_args = 1.., allow_hyphen_values = true)]
         query: Vec<String>,
+        /// Find notes by meaning instead: the query is plain text, matched
+        /// against embedded chunks (needs `monk model fetch` once).
+        #[arg(long)]
+        semantic: bool,
         #[arg(short, long, default_value_t = 10)]
         limit: usize,
         #[arg(short, long, value_enum, default_value = "text")]
@@ -461,6 +466,66 @@ enum Cmd {
         #[command(subcommand)]
         action: MemoryCmd,
     },
+    /// Serve Monk's tools to other agents (Claude Code, ...) over MCP on
+    /// stdio. Reads answer at once; writes wait for `monk proposals review`.
+    Mcp,
+    /// Ask the agent a fixed set of questions and score its answers
+    /// (citations and required terms). Needs a key; never writes.
+    Eval {
+        /// An eval set (JSON); default the built-in one about examples/vault.
+        #[arg(long)]
+        set: Option<PathBuf>,
+        /// Run one case by id.
+        #[arg(long)]
+        only: Option<String>,
+    },
+    /// Writes that MCP clients proposed, waiting for you.
+    Proposals {
+        #[command(subcommand)]
+        action: Option<ProposalsCmd>,
+    },
+    /// The local embedding model behind semantic search.
+    Model {
+        #[command(subcommand)]
+        action: ModelCmd,
+    },
+    /// Notes alike in meaning but not linked, numbered best first.
+    /// `--pick` adds the chosen links (dry run unless --apply);
+    /// `--dismiss` stops suggesting a pair.
+    SuggestLinks {
+        /// Pairs scoring at least this, 0..1 (default `[embed]
+        /// suggest_min_score`).
+        #[arg(long)]
+        min_score: Option<f64>,
+        /// Suggestions kept for each note at most.
+        #[arg(long, default_value_t = 3)]
+        per_note: usize,
+        #[arg(short, long, default_value_t = 20)]
+        limit: usize,
+        /// Numbers from the last listing to link: a `[[link]]` is added under
+        /// `## Related` in the first note.
+        #[arg(long, value_delimiter = ',')]
+        pick: Vec<usize>,
+        /// Numbers from the last listing never to suggest again.
+        #[arg(long, value_delimiter = ',')]
+        dismiss: Vec<usize>,
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProposalsCmd {
+    /// Show each proposal and approve, edit or reject it.
+    Review,
+}
+
+#[derive(Subcommand)]
+enum ModelCmd {
+    /// Download the pinned model files (about 30 MB) and check them.
+    Fetch,
+    /// Where the model is and what the graph was embedded with.
+    Status,
 }
 
 #[derive(Subcommand)]
@@ -573,6 +638,20 @@ fn main() -> Result<()> {
     match cli.command {
         Cmd::Init { path } => init(&path),
         Cmd::Doctor => doctor(cli.vault),
+        Cmd::Model { action } => {
+            let vault = open_vault(cli.vault).ok();
+            let cfg = vault.as_ref().map(|v| v.1.clone()).unwrap_or_default();
+            let root = vault.as_ref().map(|v| v.0.as_path());
+            match action {
+                ModelCmd::Fetch => semantic::model_fetch(root, &cfg),
+                ModelCmd::Status => {
+                    let relate =
+                        root.map(|r| Relate::new(&cfg.graph.relate_bin, cfg.graph_path(r)));
+                    semantic::model_status(root, &cfg, relate.as_ref());
+                    Ok(())
+                }
+            }
+        }
         cmd => {
             let (root, cfg) = open_vault(cli.vault)?;
             let relate = Relate::new(&cfg.graph.relate_bin, cfg.graph_path(&root));
@@ -592,6 +671,11 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             };
             print_outcome(&outcome);
             prune_history(&vault, root);
+            if let Some(r) =
+                semantic::sync_quietly(root, &Config::load(root)?, relate, &outcome.notes)
+            {
+                semantic::print_report(&r);
+            }
             let r = &outcome.report;
             println!(
                 "{} links ({} to missing notes), {} tag uses",
@@ -814,7 +898,33 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             query,
             limit,
             format,
+            semantic: true,
+        } => semantic::search(root, relate, &query.join(" "), limit, format)?,
+        Cmd::Search {
+            query,
+            limit,
+            format,
+            semantic: false,
         } => compose::search(root, &query.join(" "), limit, format)?,
+        Cmd::SuggestLinks {
+            min_score,
+            per_note,
+            limit,
+            pick,
+            dismiss,
+            apply,
+        } => semantic::suggest_links(
+            root,
+            relate,
+            semantic::SuggestArgs {
+                min_score,
+                per_note,
+                limit,
+                pick,
+                dismiss,
+                apply,
+            },
+        )?,
         Cmd::Stats => println!(
             "{}",
             serde_json::to_string_pretty(&queries::stats(relate)?)?
@@ -900,7 +1010,10 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             agent::ask(root, relate, &question, thinking)?;
         }
         Cmd::Chat { thinking } => agent::chat(root, relate, thinking)?,
-        Cmd::Init { .. } | Cmd::Doctor => unreachable!("handled in main"),
+        Cmd::Mcp => agent::mcp(root, relate)?,
+        Cmd::Eval { set, only } => agent::eval(root, relate, set.as_deref(), only.as_deref())?,
+        Cmd::Proposals { action } => agent::proposals(root, relate, action.is_some())?,
+        Cmd::Init { .. } | Cmd::Doctor | Cmd::Model { .. } => unreachable!("handled in main"),
     }
     Ok(())
 }
@@ -1625,6 +1738,18 @@ fn watch(root: &Path, relate: &Relate, debounce_ms: u64) -> Result<()> {
     print_outcome(&first);
     prune_history(&vault, root);
     snapshot(&vault, &first.notes);
+    // Loaded once; without a model the watcher just does not embed.
+    let cfg = Config::load(root)?;
+    let embedder = semantic::open(root, &cfg).ok();
+    let embed = |notes: &[monk_core::Note]| {
+        if let Some(e) = &embedder {
+            match semantic::sync(root, &cfg, relate, notes, e.as_ref()) {
+                Ok(r) => semantic::print_report(&r),
+                Err(e) => eprintln!("warning: embedding notes failed: {e:#}"),
+            }
+        }
+    };
+    embed(&first.notes);
     let mut hinted = old_name_hint(&vault, relate, &first)?;
     println!(
         "watching {} (debounce {debounce_ms} ms, Ctrl-C to stop)",
@@ -1674,6 +1799,7 @@ fn watch(root: &Path, relate: &Relate, debounce_ms: u64) -> Result<()> {
         if r.added + r.updated + r.removed + r.renamed.len() == 0 {
             continue; // saved without changing content, or a non-note path
         }
+        embed(&outcome.notes);
         let what = match batch.paths.len() {
             _ if batch.rescan => "rescan".to_owned(),
             1..=3 => batch
@@ -1798,6 +1924,14 @@ fn doctor(flag: Option<PathBuf>) -> Result<()> {
             check(ok, "neo4j", detail);
         }
         _ => println!("[skip] neo4j: disabled (set neo4j.enabled = true in .monk/config.toml)"),
+    }
+
+    if let Some(root) = &root {
+        let (ok, detail) = semantic::doctor_line(root, &cfg);
+        println!(
+            "[{}] embeddings: {detail}",
+            if ok { " ok " } else { "info" }
+        );
     }
 
     let (key, detail) = agent::doctor_line();
