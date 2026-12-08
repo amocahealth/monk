@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use monk_core::Note;
-use monk_vault::{Resolver, Target};
+use monk_vault::{Resolver, Target, link_key};
 use serde_json::{Value, json};
 
 use crate::{GraphError, Relate, params, schema};
@@ -29,6 +29,7 @@ pub struct SyncReport {
 struct Known {
     hash: String,
     former_ids: Vec<String>,
+    aliases: Vec<String>,
 }
 
 /// Bodies at least this similar count as the same note edited, when a note
@@ -45,16 +46,28 @@ pub const RENAME_SIMILARITY: f64 = 0.5;
 /// that the vault does not own, such as agent memory) and records the old id
 /// in `former_ids`. A note edited and moved in one step is a rename too when
 /// its body is at least [`RENAME_SIMILARITY`] alike, it kept its file name
-/// or its folder, and no other candidate is as close. Edges are rebuilt from scratch every time, because a new
-/// note can resolve a link written in an unchanged one. Everything after the
-/// schema step runs in one transaction, so a failed sync leaves the previous
-/// graph intact.
+/// or its folder, and no other candidate is as close.
+///
+/// Edges are rebuilt only where they can change: from notes that changed,
+/// and from notes with a link whose target names (as an id, a file name or
+/// an alias) a note that appeared, vanished, was renamed or changed its
+/// aliases. The schema and every write run in one transaction, so a failed
+/// sync leaves the previous graph intact; a sync with nothing to change
+/// writes nothing.
 pub fn sync_vault(relate: &Relate, notes: &[Note]) -> Result<SyncReport, GraphError> {
-    schema::ensure(relate)?;
+    sync(relate, notes, false)
+}
 
+/// [`sync_vault`], but every edge is rebuilt (`monk index --full`).
+pub fn sync_vault_full(relate: &Relate, notes: &[Note]) -> Result<SyncReport, GraphError> {
+    sync(relate, notes, true)
+}
+
+fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, GraphError> {
     let existing: HashMap<String, Known> = relate
         .query(
-            "MATCH (n:Note) RETURN n.id AS id, n.hash AS hash, n.former_ids AS former_ids",
+            "MATCH (n:Note) RETURN n.id AS id, n.hash AS hash, n.former_ids AS former_ids,
+                    n.aliases AS aliases",
             &params! {},
         )?
         .into_iter()
@@ -65,28 +78,45 @@ pub fn sync_vault(relate: &Relate, notes: &[Note]) -> Result<SyncReport, GraphEr
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned();
-            let former_ids = r
-                .get("former_ids")
-                .and_then(Value::as_array)
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|v| v.as_str().map(str::to_owned))
-                        .collect()
-                })
-                .unwrap_or_default();
-            Some((id, Known { hash, former_ids }))
+            let strings = |k: &str| -> Vec<String> {
+                r.get(k)
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let (former_ids, aliases) = (strings("former_ids"), strings("aliases"));
+            Some((
+                id,
+                Known {
+                    hash,
+                    former_ids,
+                    aliases,
+                },
+            ))
         })
         .collect();
 
     let mut report = SyncReport::default();
     let mut upserts = Vec::new();
     let mut new_notes = Vec::new();
+    // Notes whose edges are rebuilt, and link keys whose resolution may
+    // have changed.
+    let mut dirty: HashSet<&str> = HashSet::new();
+    let mut changed_keys: HashSet<String> = HashSet::new();
     for n in notes {
         match existing.get(n.id.as_str()) {
             Some(k) if k.hash == n.hash => report.unchanged += 1,
-            Some(_) => {
+            Some(k) => {
                 report.updated += 1;
                 upserts.push(note_row(n));
+                dirty.insert(n.id.as_str());
+                let old: HashSet<String> = k.aliases.iter().map(|a| link_key(a)).collect();
+                let new: HashSet<String> = n.aliases.iter().map(|a| link_key(a)).collect();
+                changed_keys.extend(old.symmetric_difference(&new).cloned());
             }
             None => {
                 new_notes.push(n);
@@ -123,6 +153,33 @@ pub fn sync_vault(relate: &Relate, notes: &[Note]) -> Result<SyncReport, GraphEr
         .map(|r| json!({ "from": r.from, "to": r.to, "former_ids": r.former_ids }))
         .collect();
 
+    // Every name of a note that appeared, vanished or moved.
+    let old_names = |id: &str| {
+        let basename = id.rsplit('/').next().unwrap_or(id);
+        let mut keys = vec![link_key(id), link_key(basename)];
+        keys.extend(existing[id].aliases.iter().map(|a| link_key(a)));
+        keys
+    };
+    for id in &gone {
+        changed_keys.extend(old_names(id));
+    }
+    for n in &new_notes {
+        dirty.insert(n.id.as_str());
+        changed_keys.insert(link_key(n.id.as_str()));
+        changed_keys.insert(link_key(n.id.basename()));
+        changed_keys.extend(n.aliases.iter().map(|a| link_key(a)));
+    }
+    for n in notes {
+        if full
+            || (!changed_keys.is_empty()
+                && n.links
+                    .iter()
+                    .any(|l| changed_keys.contains(&link_key(&l.target))))
+        {
+            dirty.insert(n.id.as_str());
+        }
+    }
+
     let resolver = Resolver::new(notes);
     let (mut links, mut missing) = (Vec::new(), Vec::new());
     for l in resolver.resolve_all(notes) {
@@ -135,51 +192,66 @@ pub fn sync_vault(relate: &Relate, notes: &[Note]) -> Result<SyncReport, GraphEr
                 "alias": l.link.alias,
             })
         };
+        let counted = match &l.target {
+            Target::Note(_) => &mut report.links,
+            Target::Missing(_) => &mut report.missing_links,
+        };
+        *counted += 1;
+        if !dirty.contains(l.from.as_str()) {
+            continue;
+        }
         match &l.target {
             Target::Note(id) => links.push(row(id.as_str())),
             Target::Missing(name) => missing.push(row(name)),
         }
     }
+    report.tags = notes.iter().map(|n| n.tags.len()).sum();
     let tags: Vec<Value> = notes
         .iter()
+        .filter(|n| dirty.contains(n.id.as_str()))
         .flat_map(|n| {
             n.tags
                 .iter()
                 .map(move |t| json!({ "from": n.id.as_str(), "name": t }))
         })
         .collect();
-    report.links = links.len();
-    report.missing_links = missing.len();
-    report.tags = tags.len();
+    let mut dirty: Vec<&str> = dirty.into_iter().collect();
+    dirty.sort_unstable();
 
-    relate.transaction(
-        &[
-            // Renames first, so the MERGE below finds the moved node.
-            "UNWIND $renames AS r
+    if upserts.is_empty() && rename_rows.is_empty() && removed.is_empty() && dirty.is_empty() {
+        return Ok(report);
+    }
+    let mut statements: Vec<&str> = schema::STATEMENTS.to_vec();
+    statements.extend_from_slice(&[
+        // Renames first, so the MERGE below finds the moved node.
+        "UNWIND $renames AS r
              MATCH (n:Note {id: r.from})
              SET n.id = r.to, n.former_ids = r.former_ids",
-            "MATCH (n:Note) WHERE n.id IN $removed DETACH DELETE n",
-            "UNWIND $notes AS r
+        "MATCH (n:Note) WHERE n.id IN $removed DETACH DELETE n",
+        "UNWIND $notes AS r
              MERGE (n:Note {id: r.id})
              SET n.path = r.path, n.title = r.title, n.tags = r.tags,
                  n.aliases = r.aliases, n.body = r.body, n.frontmatter = r.frontmatter,
                  n.hash = r.hash, n.word_count = r.word_count, n.indexed_at = datetime()",
-            "MATCH (:Note)-[e:LINKS_TO|TAGGED]->() DELETE e",
-            "UNWIND $links AS l
+        "MATCH (a:Note)-[e:LINKS_TO|TAGGED]->() WHERE a.id IN $dirty DELETE e",
+        "UNWIND $links AS l
              MATCH (a:Note {id: l.from}) MATCH (b:Note {id: l.to})
              CREATE (a)-[:LINKS_TO {kind: l.kind, heading: l.heading, alias: l.alias}]->(b)",
-            "UNWIND $missing AS l
+        "UNWIND $missing AS l
              MATCH (a:Note {id: l.from}) MERGE (m:Missing {name: l.to})
              CREATE (a)-[:LINKS_TO {kind: l.kind, heading: l.heading, alias: l.alias}]->(m)",
-            "UNWIND $tags AS t
+        "UNWIND $tags AS t
              MATCH (a:Note {id: t.from}) MERGE (g:Tag {name: t.name})
              CREATE (a)-[:TAGGED]->(g)",
-            "MATCH (m:Missing) WHERE NOT EXISTS { (m)<-[:LINKS_TO]-() } DELETE m",
-            "MATCH (g:Tag) WHERE NOT EXISTS { (g)<-[:TAGGED]-() } DELETE g",
-        ],
+        "MATCH (m:Missing) WHERE NOT EXISTS { (m)<-[:LINKS_TO]-() } DELETE m",
+        "MATCH (g:Tag) WHERE NOT EXISTS { (g)<-[:TAGGED]-() } DELETE g",
+    ]);
+    relate.transaction(
+        &statements,
         &params! {
             "renames" => rename_rows,
             "removed" => removed,
+            "dirty" => dirty,
             "notes" => upserts,
             "links" => links,
             "missing" => missing,

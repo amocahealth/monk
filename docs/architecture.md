@@ -70,13 +70,17 @@ flowchart TB
    target.
 3. `monk-graph::sync_vault` reads the `id → hash` map from the graph and
    rewrites only the notes whose hash changed. It deletes notes whose files are
-   gone. It rebuilds every `LINKS_TO`/`TAGGED` edge, because a newly created
-   note can resolve a link written in an unchanged one. A note that vanished
+   gone. It rebuilds the `LINKS_TO`/`TAGGED` edges of changed notes, and of
+   unchanged notes with a link whose target is a name (id, file name or alias)
+   of a note that appeared, vanished, was renamed or changed its aliases: only
+   those links can resolve differently. `monk index --full` rebuilds them all,
+   and a test checks random edit sequences give the same graph both ways. A
+   note that vanished
    and a new one with the identical hash (one-to-one) is a rename: the node's
    `id` changes in place and the old one is kept in `former_ids`. Notes left
    unpaired are compared by body (word 3-grams, git's 50% threshold, same file
    name or same folder, unique best match on both sides); only then are the
-   old bodies read from the graph. All of this
+   old bodies read from the graph. All of this, schema statements included,
    runs in **one Relate transaction**: either the whole sync applies or none of
    it does.
 

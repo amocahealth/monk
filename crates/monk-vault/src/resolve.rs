@@ -89,7 +89,7 @@ impl<'a> Resolver<'a> {
 
 /// The normalized form of a link target used for matching: trimmed,
 /// without a leading `/` or a `.md` suffix, lower-cased.
-pub(crate) fn link_key(target: &str) -> String {
+pub fn link_key(target: &str) -> String {
     let key = target.trim().trim_start_matches('/').to_lowercase();
     match key.strip_suffix(".md") {
         Some(k) => k.to_owned(),

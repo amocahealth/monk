@@ -22,10 +22,8 @@ pub const STATEMENTS: &[&str] = &[
     "CREATE FULLTEXT INDEX note_text IF NOT EXISTS FOR (n:Note) ON EACH [n.title, n.body]",
 ];
 
-/// Create constraints and indexes. Idempotent.
+/// Create constraints and indexes. Idempotent. A sync does this in its own
+/// transaction; call this to set up a store before anything is synced.
 pub fn ensure(relate: &Relate) -> Result<(), GraphError> {
-    for s in STATEMENTS {
-        relate.query(s, &Params::new())?;
-    }
-    Ok(())
+    relate.transaction(STATEMENTS, &Params::new())
 }

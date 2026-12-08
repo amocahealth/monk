@@ -7,7 +7,7 @@ use std::time::Duration;
 use monk_core::Note;
 use monk_vault::{ScanIssue, Vault, VaultError};
 
-use crate::{GraphError, Relate, SyncReport, sync_vault};
+use crate::{GraphError, Relate, SyncReport, sync_vault, sync_vault_full};
 
 #[derive(Debug, thiserror::Error)]
 pub enum IndexError {
@@ -36,10 +36,34 @@ pub fn index_vault(
     relate: &Relate,
     retries: u32,
 ) -> Result<IndexOutcome, IndexError> {
+    index(vault, relate, retries, false)
+}
+
+/// [`index_vault`], rebuilding every edge rather than only those that can
+/// have changed (`monk index --full`).
+pub fn index_vault_full(
+    vault: &Vault,
+    relate: &Relate,
+    retries: u32,
+) -> Result<IndexOutcome, IndexError> {
+    index(vault, relate, retries, true)
+}
+
+fn index(
+    vault: &Vault,
+    relate: &Relate,
+    retries: u32,
+    full: bool,
+) -> Result<IndexOutcome, IndexError> {
     let mut attempt = 0;
     loop {
         let scan = vault.scan()?;
-        match sync_vault(relate, &scan.notes) {
+        let synced = if full {
+            sync_vault_full(relate, &scan.notes)
+        } else {
+            sync_vault(relate, &scan.notes)
+        };
+        match synced {
             Ok(report) => {
                 return Ok(IndexOutcome {
                     notes: scan.notes,

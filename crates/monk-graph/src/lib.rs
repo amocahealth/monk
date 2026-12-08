@@ -17,9 +17,9 @@ mod relate;
 pub mod schema;
 mod sync;
 
-pub use index::{IndexError, IndexOutcome, index_vault};
+pub use index::{IndexError, IndexOutcome, index_vault, index_vault_full};
 pub use relate::{Params, Relate, Row};
-pub use sync::{SyncReport, sync_vault};
+pub use sync::{RENAME_SIMILARITY, SyncReport, sync_vault, sync_vault_full};
 
 use std::path::PathBuf;
 

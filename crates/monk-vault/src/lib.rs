@@ -29,7 +29,7 @@ pub use edit::{
 pub use files::{MovePlan, TrashEntry};
 pub use fix::{FixPlan, FixSkip};
 pub use parse::{parse_note, percent_decode, percent_encode_path};
-pub use resolve::{ResolvedLink, Resolver, Target};
+pub use resolve::{ResolvedLink, Resolver, Target, link_key};
 pub use watch::{Batch, Debounce, VaultWatcher, WatchError};
 
 /// Directories never scanned: Monk's own state, other apps' state, VCS.

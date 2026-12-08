@@ -40,6 +40,30 @@ cp -r examples/vault /tmp/monk-demo && cargo run -q -p monk-cli -- init /tmp/mon
 cargo run -q -p monk-cli -- --vault /tmp/monk-demo index
 ```
 
+## Benchmark
+
+`crates/monk-graph/tests/bench_10k.rs` indexes a synthetic 10,000-note vault
+(about 38k links, 2k to missing notes, 30k tag uses). It is ignored by
+default:
+
+```bash
+cargo test --release -p monk-graph --test bench_10k -- --ignored --nocapture
+```
+
+`MONK_BENCH_NOTES` changes the size and `MONK_BENCH_DIR` keeps the vault and
+store for profiling. Targets: a full index under 5 s, a no-op re-index under
+1 s. Measured 2026-12-08 (Linux, 12 cores, Relate 1.5.0, release build):
+
+| Step | Time |
+|---|---|
+| Scan only | 0.27 s |
+| Full index into an empty store | 3.75 s |
+| No-op re-index | 0.49 s |
+| One note edited | 0.84 s |
+
+Each `relate` process costs about 0.15 s to open a 10k-note store, so a sync
+makes at most two: one read and one transaction.
+
 ## Conventions
 
 - **Errors**: library crates use `thiserror` enums; only `monk-cli` uses

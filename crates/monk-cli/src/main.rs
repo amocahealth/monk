@@ -11,7 +11,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use monk_core::{Config, MONK_DIR, find_vault_root};
 use monk_graph::map::{self, MapFilter, MapOptions};
-use monk_graph::{IndexOutcome, Params, Relate, index_vault, queries};
+use monk_graph::{IndexOutcome, Params, Relate, index_vault, index_vault_full, queries};
 use monk_vault::{
     Applied, Debounce, FileOp, FixPlan, Patch, Resolver, TRASH_DIR, Target, Vault, VaultWatcher,
 };
@@ -46,7 +46,12 @@ enum Cmd {
         path: PathBuf,
     },
     /// Scan the vault and bring the harness graph up to date.
-    Index,
+    Index {
+        /// Rebuild every link and tag edge, not only those that can have
+        /// changed since the last index.
+        #[arg(long)]
+        full: bool,
+    },
     /// Index, then keep the graph up to date as notes change (Ctrl-C stops).
     Watch {
         /// Wait this long after the last change before re-indexing (ms).
@@ -332,9 +337,13 @@ fn main() -> Result<()> {
 
 fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
     match cmd {
-        Cmd::Index => {
+        Cmd::Index { full } => {
             let vault = Vault::open(root)?;
-            let outcome = index_vault(&vault, relate, LOCK_RETRIES)?;
+            let outcome = if full {
+                index_vault_full(&vault, relate, LOCK_RETRIES)?
+            } else {
+                index_vault(&vault, relate, LOCK_RETRIES)?
+            };
             print_outcome(&outcome);
             prune_history(&vault, root);
             let r = &outcome.report;
