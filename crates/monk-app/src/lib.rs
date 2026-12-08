@@ -19,6 +19,7 @@ pub mod pdf;
 pub mod props;
 pub mod recent;
 pub mod settings;
+pub mod snippets;
 mod typed;
 pub mod views;
 

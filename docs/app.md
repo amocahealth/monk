@@ -201,6 +201,15 @@ tabs at once, as columns that scroll sideways. The layout is kept in
 files gone since are dropped). **Save or load a workspace** (palette)
 keeps the current layout under a name and switches between saved ones.
 
+**CSS snippets** restyle the app: put `.css` files in `.monk/snippets/`
+and turn them on in Settings (the switch writes `[app] snippets` and takes
+effect at once; **Reload** reads edited files again, as does the palette's
+**Reload CSS snippets**). A snippet may not load anything: one with
+`@import`, `image-set()` or a `url()` other than a `data:` image is refused
+with the reason, after its comments and escapes are taken out, and the
+page's CSP would block such a load anyway. The app's class names are not
+Obsidian's, so Obsidian themes do not apply.
+
 **The graph view** (Ctrl/Cmd+G, or **Graph** in the sidebar) opens in a
 tab of its own. It draws notes and their links from the harness graph:
 the best-connected notes of the vault (up to 300), or the notes within

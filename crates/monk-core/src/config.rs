@@ -373,6 +373,8 @@ pub struct AppConfig {
     /// Command id to key (`"pane.outline" = "Mod+Shift+L"`); an empty key
     /// unbinds the command.
     pub hotkeys: std::collections::BTreeMap<String, String>,
+    /// CSS snippets turned on: names of `.monk/snippets/<name>.css`.
+    pub snippets: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -393,6 +395,7 @@ impl Default for AppConfig {
             capture_hotkey: "CmdOrCtrl+Alt+Space".into(),
             vim: false,
             hotkeys: Default::default(),
+            snippets: Vec::new(),
         }
     }
 }

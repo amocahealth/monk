@@ -69,6 +69,7 @@ daily_folder = "Daily"       # daily notes (unless .obsidian/daily-notes.json sa
 templates = "Templates"      # offered by the / menu; Daily.md, Weekly.md, Monthly.md are the periodic-note templates
 capture_hotkey = "CmdOrCtrl+Alt+Space"  # not used yet (phase 4); bind `monk capture` to a system shortcut
 vim = false                  # Vim keys in whole-note source mode (Ctrl+E)
+snippets = []                # CSS snippets turned on, by name: .monk/snippets/<name>.css
 
 [app.hotkeys]                # command id = key; "Mod" is Ctrl, or Cmd on macOS; "" unbinds
 # "pane.outline" = "Mod+Alt+O"

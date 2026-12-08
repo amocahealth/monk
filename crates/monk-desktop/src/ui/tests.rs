@@ -81,6 +81,7 @@ fn Harness(
         }
     });
     rsx! {
+        Snippets {}
         panels::Sidebar {}
         layout::Panes {}
         panels::RightPanel {}
@@ -684,4 +685,34 @@ fn a_pdf_shows_beside_its_highlights() {
     );
     assert!(html.contains("Open the highlights note"));
     assert!(html.contains("aria-label=\"Passage\""));
+}
+
+#[test]
+fn css_snippets_are_listed_and_the_ones_on_styled_in() {
+    let vault = example_vault();
+    let dir = vault.path().join(".monk/snippets");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("red.css"), ".note-title { color: #c00; }").unwrap();
+    fs::write(
+        dir.join("remote.css"),
+        "p { background: url(https://x.example/a.png) }",
+    )
+    .unwrap();
+    {
+        let app = monk_app::App::open(vault.path()).unwrap();
+        app.set_snippet("red", true).unwrap();
+        app.set_snippet("remote", true).unwrap();
+    }
+    let html = render(vault.path(), None, false);
+    assert!(
+        html.contains("<style>/* red */\n.note-title { color: #c00; }"),
+        "{}",
+        &html[..400.min(html.len())]
+    );
+    assert!(!html.contains("x.example"), "a refused snippet is not used");
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let html = render_with(vault.path(), None, false, Some("settings"), &recent);
+    assert!(html.contains("CSS snippets"));
+    assert!(html.contains(" red") && html.contains(" remote"));
+    assert!(html.contains("refused: it loads a URL"));
 }

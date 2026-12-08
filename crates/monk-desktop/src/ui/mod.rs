@@ -91,6 +91,7 @@ pub fn App() -> Element {
             tabindex: "-1",
             onmounted: move |e| async move { _ = e.set_focus(true).await; },
             onkeydown: move |e| shortcut(&s_key, ui, e),
+            Snippets {}
             panels::Sidebar {}
             main { class: "main",
                 StatusBar {}
@@ -125,6 +126,18 @@ fn shortcut(s: &Session, mut ui: Ui, e: KeyboardEvent) {
         e.prevent_default();
         actions::run_command(s, ui, id);
     }
+}
+
+/// The user's CSS snippets that are on, as a style element. Inserted as
+/// text; `monk_app::snippets` refused any that load something.
+#[component]
+fn Snippets() -> Element {
+    let ui = use_context::<Ui>();
+    let css = ui.css.read().clone();
+    if css.is_empty() {
+        return rsx! {};
+    }
+    rsx! { style { "{css}" } }
 }
 
 /// The live view of the active pane's shown tab.

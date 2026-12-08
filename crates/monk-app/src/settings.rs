@@ -246,6 +246,41 @@ pub fn preview(root: &Path, edits: &[(String, String)]) -> Result<ConfigChange, 
     })
 }
 
+/// The file with list setting `key` (`app.snippets`) set to `items`. Not
+/// one of [`SETTINGS`]: lists are changed by their own controls.
+pub fn preview_list(root: &Path, key: &str, items: &[String]) -> Result<ConfigChange, AppError> {
+    let path = Config::path_in(root);
+    let old = fs::read_to_string(&path).unwrap_or_default();
+    let mut doc: DocumentMut = old
+        .parse()
+        .map_err(|e| AppError::Invalid(format!("{}: {e}", path.display())))?;
+    let (table, leaf) = key.split_once('.').unwrap_or(("", key));
+    let t = doc
+        .entry(table)
+        .or_insert_with(toml_edit::table)
+        .as_table_like_mut()
+        .ok_or_else(|| AppError::Invalid(format!("[{table}] is not a table")))?;
+    let list: toml_edit::Array = items.iter().map(String::as_str).collect();
+    match t.get_mut(leaf) {
+        Some(Item::Value(old)) => {
+            let decor = old.decor().clone();
+            *old = Value::Array(list);
+            *old.decor_mut() = decor;
+        }
+        _ => {
+            t.insert(leaf, value(list));
+        }
+    }
+    let new = doc.to_string();
+    let _: Config = toml::from_str(&new).map_err(|e| AppError::Invalid(e.to_string()))?;
+    Ok(ConfigChange {
+        hunks: line_diff(&old, &new),
+        base_hash: hash(&old),
+        old,
+        new,
+    })
+}
+
 /// Write a previewed change, unless the file changed since.
 pub fn apply(root: &Path, change: &ConfigChange) -> Result<(), AppError> {
     let path = Config::path_in(root);

@@ -86,6 +86,7 @@ pub fn with_layout(s: &Session, mut ui: Ui, change: impl FnOnce(&mut Layout)) {
 /// The layout as last left, at start. `start`, if given, then opens in
 /// the shown tab (a deep link).
 pub fn restore_layout(s: &Session, mut ui: Ui, start: Option<&str>) {
+    reload_snippets(s, ui);
     ui.layout.set(s.app.layout());
     match start {
         Some(p) => open(s, ui, p),
@@ -478,6 +479,10 @@ pub fn run_command(s: &Session, mut ui: Ui, id: &str) {
         "tabs.stack" => with_layout(s, ui, Layout::toggle_stacked),
         "workspace.manage" => ui.modal.set(Modal::Workspaces),
         "graph.open" => open_in_tab(s, ui, GRAPH_TAB),
+        "snippets.reload" => {
+            reload_snippets(s, ui);
+            ui.toast("CSS snippets reloaded", false);
+        }
         "note.random" => {
             let here = ui.view.peek().path().map(str::to_owned);
             match s.app.random_note(here.as_deref()) {
@@ -880,6 +885,11 @@ pub fn canvas_edit(s: &Session, mut ui: Ui, edit: impl FnOnce(&mut Canvas) -> bo
         }
         Err(e) => ui.error(format!("cannot save {}: {e}", doc.path)),
     }
+}
+
+/// Read the snippets that are on again, after a toggle or an edit.
+pub fn reload_snippets(s: &Session, mut ui: Ui) {
+    ui.css.set(s.app.snippet_css());
 }
 
 /// A seed for new canvas ids: the clock, so two edits never share one.

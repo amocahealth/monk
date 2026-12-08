@@ -784,3 +784,52 @@ fn pdf_highlights_go_to_a_sidecar_note() {
         .is_err()
     );
 }
+
+#[test]
+fn css_snippets_toggle_and_refuse_remote_loads() {
+    let (dir, app) = vault();
+    let snippets = dir.path().join(".monk/snippets");
+    fs::create_dir_all(&snippets).unwrap();
+    fs::write(
+        snippets.join("wide.css"),
+        ".editor > * { max-width: 1000px; }",
+    )
+    .unwrap();
+    fs::write(
+        snippets.join("font.css"),
+        "@import url(https://fonts.example/x.css);",
+    )
+    .unwrap();
+    fs::write(snippets.join("notes.txt"), "not a snippet").unwrap();
+    let names: Vec<String> = app.snippets().into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["font", "wide"]);
+    assert!(app.snippet_css().is_empty(), "nothing is on yet");
+
+    app.set_snippet("wide", true).unwrap();
+    app.set_snippet("font", true).unwrap();
+    let css = app.snippet_css();
+    assert!(css.contains("max-width: 1000px"));
+    assert!(!css.contains("@import"), "the refused one stays out");
+    let font = app
+        .snippets()
+        .into_iter()
+        .find(|s| s.name == "font")
+        .unwrap();
+    assert!(
+        font.enabled
+            && font
+                .problem
+                .as_deref()
+                .is_some_and(|p| p.contains("imports"))
+    );
+
+    // The config keeps its other keys and comments.
+    let config = fs::read_to_string(dir.path().join(".monk/config.toml")).unwrap();
+    assert!(config.contains("relate_bin = \"/nonexistent/relate\""));
+    assert!(
+        config.contains("snippets = [\"font\", \"wide\"]"),
+        "{config}"
+    );
+    app.set_snippet("wide", false).unwrap();
+    assert!(app.snippet_css().is_empty());
+}

@@ -84,6 +84,7 @@ pub fn Settings() -> Element {
                     SettingRow { key: "{f.setting.key}", field: f.clone(), edits }
                 }
             }
+            SnippetList {}
             if let Some(p) = problem() {
                 div { class: "notice", role: "alert", "{p}" }
             }
@@ -155,6 +156,61 @@ fn SettingRow(field: Field, edits: Signal<BTreeMap<String, String>>) -> Element 
             label { r#for: "{id}", title: "{field.setting.key}", "{label}" }
             {input}
             div { class: "muted", "{help}" }
+        }
+    }
+}
+
+/// The CSS snippets in `.monk/snippets/`, each with a switch. A switch
+/// takes effect at once; a refused snippet says why.
+#[component]
+fn SnippetList() -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let mut round = use_signal(|| 0u64);
+    let _ = round();
+    let list = s.app.snippets();
+    let s_reload = s.clone();
+    rsx! {
+        div { class: "snippets",
+            div { class: "snippets-head",
+                span { class: "snippets-title", "CSS snippets" }
+                button {
+                    class: "link-button",
+                    onclick: move |_| {
+                        crate::actions::reload_snippets(&s_reload, ui);
+                        round.with_mut(|r| *r += 1);
+                    },
+                    "Reload"
+                }
+            }
+            if list.is_empty() {
+                p { class: "muted", "Put .css files in .monk/snippets/ to restyle the app. They may not load anything from outside." }
+            }
+            for sn in list {
+                {
+                    let s = s.clone();
+                    let name = sn.name.clone();
+                    rsx! {
+                        label { key: "{sn.name}", class: "snippet",
+                            input {
+                                r#type: "checkbox",
+                                checked: sn.enabled,
+                                onchange: move |e| {
+                                    match s.app.set_snippet(&name, e.checked()) {
+                                        Ok(()) => crate::actions::reload_snippets(&s, ui),
+                                        Err(err) => ui.error(err.to_string()),
+                                    }
+                                    round.with_mut(|r| *r += 1);
+                                },
+                            }
+                            " {sn.name}"
+                            if let Some(p) = &sn.problem {
+                                span { class: "snippet-problem", " {p}" }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

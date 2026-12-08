@@ -217,7 +217,7 @@ Capture and agent:
 - [ ] Tray icon and global capture hotkey (`[app] capture_hotkey`)
 - [ ] Agent side panel with a streaming answer, citations and a diff-approval queue
 - [x] Light/dark theme from the system
-- [ ] CSS snippets in `.monk/snippets/`
+- [x] CSS snippets in `.monk/snippets/`
 
 **Exit criteria:** a week of daily use of the example and a real vault with
 neither Obsidian nor AnyType open, and the vault still opens cleanly in

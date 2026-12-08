@@ -268,6 +268,8 @@ pub struct Ui {
     pub save_gen: Signal<u64>,
     /// Bumped whenever the vault changes on disk.
     pub rev: Signal<u64>,
+    /// The CSS of the snippets that are on (`monk_app::snippets`).
+    pub css: Signal<String>,
     /// The window's root component: background tasks belong to it, so they
     /// outlive the component that started them (a save after the editor
     /// closed) and never outlive the signals they use.
@@ -297,6 +299,7 @@ impl Ui {
             hover_gen: use_signal(|| 0),
             save_gen: use_signal(|| 0),
             rev: use_signal(|| 0),
+            css: use_signal(String::new),
             scope: current_scope_id(),
         };
         use_context_provider(|| ui)

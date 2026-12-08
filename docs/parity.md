@@ -183,7 +183,7 @@ Status: **done**, or the phase it is planned for.
 | Plugins | ✓ (JS) | none | WASM plugins, capability-scoped (read, propose patches, add views/commands), no network by default | 6 |
 | Local API | plugin | ✓ (local API + MCP) | `monk mcp` (done); loopback HTTP API with a token (6) | done / 6 |
 | URI scheme / deep links | ✓ | ✓ | `monk://open?vault=…&note=…` | 4 |
-| Themes, CSS snippets | ✓ | light/dark | Light/dark, `.monk/snippets/*.css` | 4 |
+| Themes, CSS snippets | ✓ | light/dark | Light/dark from the system; `.monk/snippets/*.css`, switched on in Settings, refused if they load anything | done |
 | Desktop (Linux, macOS, Windows) | ✓ | ✓ | `monk-app`, Dioxus over the system webview ([app.md](app.md)) | done / 4 |
 | Mobile | ✓ | ✓ | Dioxus mobile: capture, read, edit | 6 |
 

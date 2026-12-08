@@ -570,3 +570,10 @@ pre.diff { font-size: 0.8em; max-height: 40vh; overflow: auto; }
 .highlight-note { margin: 4px 0; color: var(--muted); white-space: pre-wrap; }
 .highlight-form { display: flex; flex-direction: column; gap: 6px; }
 .highlight-form textarea { min-height: 60px; resize: vertical; font: inherit; }
+
+/* CSS snippets in settings */
+.snippets { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+.snippets-head { display: flex; justify-content: space-between; align-items: center; }
+.snippets-title { font-weight: 600; }
+.snippet { font-size: 14px; }
+.snippet-problem { color: var(--danger); font-size: 12px; }
