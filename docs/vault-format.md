@@ -57,6 +57,16 @@ The note also records, for `.base` views and the graph:
 | `[^1]: text` | The footnote's name in `footnotes` |
 | `==text==` | The text in `highlights` |
 
+## Canvases
+
+`.canvas` files (JSON Canvas 1.0, as Obsidian writes them) are read into the
+graph on every index: the notes and files on a canvas, the `[[links]]` in
+its text cards, and the edges between its file cards (`monk canvas`). Monk
+keeps every key it does not know when it reads a canvas. Edges from or to a
+text card, link card or group are drawn but not stored in the graph. `monk
+mv` does not rewrite the paths inside canvases; a canvas showing a moved
+note shows it as missing until the path is fixed.
+
 ## Attachments
 
 Every file in the vault that is not a note, a `.base` or a `.canvas` is an
@@ -242,6 +252,6 @@ points to a `Missing` node. `monk stats` counts these as `missing_links`.
 
 ## Not yet supported
 
-Dataview queries and Canvas files. In `.base` expressions: `file.backlinks`, regular expressions,
+Dataview queries. In `.base` expressions: `file.backlinks`, regular expressions,
 `link()`/`asFile()`/`linksTo()`, `duration()`, `html()`, `image()`,
 `icon()` and `random()`. `replace()` takes plain text, not a pattern. Type definitions do not yet set an icon in the app. See [PLAN.md](../PLAN.md).

@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use chrono::Local;
 use monk_core::{Config, MONK_DIR, Note};
-use monk_graph::{Relate, sync_vault};
+use monk_graph::Relate;
 use monk_vault::base::{self, BaseResult, Clock};
 use monk_vault::{Debounce, FileEntry, Resolver, Saved, Target, Vault, VaultWatcher, frontmatter};
 use serde::Serialize;
@@ -90,6 +90,8 @@ pub struct App {
     config: Config,
     relate: Option<Relate>,
     notes: RwLock<Vec<Note>>,
+    /// The vault's other files (attachments, canvases), from the last scan.
+    files: RwLock<Vec<String>>,
 }
 
 impl App {
@@ -108,13 +110,14 @@ impl App {
         // The graph is optional for the app: without `relate` everything but
         // the harness graph still works.
         let relate = relate.version().is_ok().then_some(relate);
-        let notes = vault.scan()?.notes;
+        let scan = vault.scan()?;
         let app = App {
             root,
             vault,
             config,
             relate,
-            notes: RwLock::new(notes),
+            notes: RwLock::new(scan.notes),
+            files: RwLock::new(scan.files),
         };
         app.sync_graph();
         Ok(app)
@@ -139,7 +142,9 @@ impl App {
     /// Re-scan the vault and sync the graph. Returns the notes whose
     /// content changed, appeared or disappeared.
     pub fn refresh(&self) -> Result<Vec<String>, AppError> {
-        let fresh = self.vault.scan()?.notes;
+        let scan = self.vault.scan()?;
+        let fresh = scan.notes;
+        *self.files.write().unwrap_or_else(|e| e.into_inner()) = scan.files;
         let changed = {
             let old = self.notes();
             let before: BTreeSet<(&str, &str)> = old
@@ -167,8 +172,10 @@ impl App {
         // One sync at a time across processes (the CLI, `monk watch`).
         let _lock = monk_graph::sync_lock(&self.root);
         let notes = self.notes().clone();
+        let files = self.files.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let (canvases, _) = monk_vault::canvas::load_all(&self.vault, &files, &notes);
         for attempt in 1..=3u64 {
-            match sync_vault(relate, &notes) {
+            match monk_graph::sync_vault_with(relate, &notes, &canvases, false) {
                 Ok(_) => return,
                 Err(e) if e.is_retryable() && attempt < 3 => {
                     thread::sleep(Duration::from_millis(250 * attempt));

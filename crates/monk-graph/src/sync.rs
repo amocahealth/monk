@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use monk_core::Note;
+use monk_vault::canvas::{CanvasIndex, Points};
 use monk_vault::{Resolver, Target, link_key, name_keys};
 use serde_json::{Value, json};
 
@@ -32,7 +33,7 @@ pub struct SyncReport {
 /// resolution or the projection changes, so that a graph written before is
 /// rewritten in full on its next sync, including notes whose files did not
 /// change. Stored on `(:Meta {key: 'index'})`.
-pub const INDEX_VERSION: i64 = 5;
+pub const INDEX_VERSION: i64 = 6;
 
 /// What the graph already holds about a note.
 struct Known {
@@ -78,29 +79,53 @@ const MAX_PAIRS: usize = 250_000;
 /// sync leaves the previous graph intact; a sync with nothing to change
 /// writes nothing.
 pub fn sync_vault(relate: &Relate, notes: &[Note]) -> Result<SyncReport, GraphError> {
-    sync(relate, notes, false)
+    sync(relate, notes, &[], false)
+}
+
+/// [`sync_vault`] for a vault with canvases: `canvases` are all of them
+/// ([`monk_vault::canvas::load_all`]). They are rewritten whenever what
+/// they show changed, notes they point at included.
+pub fn sync_vault_with(
+    relate: &Relate,
+    notes: &[Note],
+    canvases: &[CanvasIndex],
+    full: bool,
+) -> Result<SyncReport, GraphError> {
+    sync(relate, notes, canvases, full)
 }
 
 /// [`sync_vault`], but every note node and every edge is rewritten, even
 /// for unchanged files (`monk index --full`, e.g. after upgrading Monk).
 pub fn sync_vault_full(relate: &Relate, notes: &[Note]) -> Result<SyncReport, GraphError> {
-    sync(relate, notes, true)
+    sync(relate, notes, &[], true)
 }
 
-fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, GraphError> {
+fn sync(
+    relate: &Relate,
+    notes: &[Note],
+    canvases: &[CanvasIndex],
+    full: bool,
+) -> Result<SyncReport, GraphError> {
     let rows = relate.query(
-        "OPTIONAL MATCH (m:Meta {key: 'index'}) WITH m.version AS version
+        "OPTIONAL MATCH (m:Meta {key: 'index'})
+         OPTIONAL MATCH (c:Meta {key: 'canvas'})
+         WITH m.version AS version, c.hash AS canvas_hash
          OPTIONAL MATCH (n:Note)
-         RETURN version, n.id AS id, n.hash AS hash, n.props_hash AS props_hash,
+         RETURN version, canvas_hash, n.id AS id, n.hash AS hash, n.props_hash AS props_hash,
                 n.former_ids AS former_ids, n.aliases AS aliases",
         &params! {},
     )?;
-    let version = rows
-        .first()
-        .and_then(|r| r.get("version"))
-        .and_then(Value::as_i64);
+    let first = |k: &str| rows.first().and_then(|r| r.get(k)).cloned();
+    let version = first("version").and_then(|v| v.as_i64());
     let stale = version != Some(INDEX_VERSION);
     let full = full || stale;
+    let canvas = CanvasRows::new(canvases);
+    let canvas_changed = full
+        || first("canvas_hash")
+            .as_ref()
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            != canvas.hash;
     let existing: HashMap<String, Known> = rows
         .into_iter()
         .filter_map(|r| {
@@ -368,6 +393,7 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
         && rename_rows.is_empty()
         && removed.is_empty()
         && dirty.is_empty()
+        && !canvas_changed
     {
         return Ok(report);
     }
@@ -423,8 +449,15 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
              WITH t WHERE t.due IS NOT NULL
              MATCH (k:Task {id: t.node.id}) MERGE (x:Date {day: t.due})
              CREATE (k)-[:DUE_ON]->(x)",
-        "MATCH (m:Missing) WHERE NOT EXISTS { (m)<-[:LINKS_TO]-() } DELETE m",
-        "MATCH (x:File) WHERE NOT EXISTS { (x)<-[:LINKS_TO]-() } DELETE x",
+    ]);
+    if canvas_changed {
+        statements.extend_from_slice(CANVAS_STATEMENTS);
+    }
+    statements.extend_from_slice(&[
+        // A canvas edge's ends are always on a canvas too, so `CONTAINS`
+        // is enough to keep a node.
+        "MATCH (m:Missing) WHERE NOT EXISTS { (m)<-[:LINKS_TO|CONTAINS]-() } DETACH DELETE m",
+        "MATCH (x:File) WHERE NOT EXISTS { (x)<-[:LINKS_TO|CONTAINS]-() } DETACH DELETE x",
         "MATCH (x:Date) WHERE NOT EXISTS { (x)<-[:ON_DAY|DUE_ON]-() } DELETE x",
         "MATCH (g:Tag) WHERE NOT EXISTS { (g)<-[:TAGGED]-() } DELETE g",
         "MATCH (y:Type) WHERE NOT EXISTS { (y)<-[:OF_TYPE]-() } DELETE y",
@@ -446,9 +479,115 @@ fn sync(relate: &Relate, notes: &[Note], full: bool) -> Result<SyncReport, Graph
             "blocks" => blocks,
             "tasks" => tasks,
             "version" => INDEX_VERSION,
+            "canvases" => canvas.nodes,
+            "canvas_notes" => canvas.notes,
+            "canvas_files" => canvas.files,
+            "canvas_missing" => canvas.missing,
+            "canvas_edges" => canvas.edges,
+            "canvas_hash" => canvas.hash,
         },
     )?;
     Ok(report)
+}
+
+/// Rewrites every canvas: they are few and small, and what one shows can
+/// change without its file changing (a note it shows is deleted).
+const CANVAS_STATEMENTS: &[&str] = &[
+    "MATCH ()-[e:CANVAS_EDGE]->() DELETE e",
+    "MATCH (c:Canvas) DETACH DELETE c",
+    "UNWIND $canvases AS c CREATE (x:Canvas) SET x = c",
+    "UNWIND $canvas_notes AS r
+         MATCH (c:Canvas {path: r.canvas}) MATCH (n:Note {id: r.key})
+         CREATE (c)-[:CONTAINS {node: r.node, via: r.via}]->(n)",
+    "UNWIND $canvas_files AS r
+         MATCH (c:Canvas {path: r.canvas}) MERGE (x:File {path: r.key})
+         SET x.name = r.name, x.ext = r.ext
+         CREATE (c)-[:CONTAINS {node: r.node, via: r.via}]->(x)",
+    "UNWIND $canvas_missing AS r
+         MATCH (c:Canvas {path: r.canvas}) MERGE (m:Missing {name: r.key})
+         CREATE (c)-[:CONTAINS {node: r.node, via: r.via}]->(m)",
+    "UNWIND $canvas_edges AS e
+         MATCH (c:Canvas {path: e.canvas})-[:CONTAINS {node: e.from, via: 'file'}]->(a)
+         MATCH (c)-[:CONTAINS {node: e.to, via: 'file'}]->(b)
+         CREATE (a)-[:CANVAS_EDGE {canvas: e.canvas, id: e.id, label: e.label}]->(b)",
+    "MERGE (m:Meta {key: 'canvas'}) SET m.hash = $canvas_hash",
+];
+
+/// The parameters [`CANVAS_STATEMENTS`] take.
+struct CanvasRows {
+    nodes: Vec<Value>,
+    notes: Vec<Value>,
+    files: Vec<Value>,
+    missing: Vec<Value>,
+    edges: Vec<Value>,
+    hash: String,
+}
+
+impl CanvasRows {
+    fn new(canvases: &[CanvasIndex]) -> CanvasRows {
+        let mut rows = CanvasRows {
+            nodes: Vec::new(),
+            notes: Vec::new(),
+            files: Vec::new(),
+            missing: Vec::new(),
+            edges: Vec::new(),
+            hash: String::new(),
+        };
+        for c in canvases {
+            let of = |kind: &str| -> Vec<&str> {
+                c.canvas
+                    .nodes
+                    .iter()
+                    .filter(|n| n.kind == kind)
+                    .filter_map(|n| match kind {
+                        "text" => n.text.as_deref(),
+                        "group" => n.label.as_deref(),
+                        _ => n.url.as_deref(),
+                    })
+                    .collect()
+            };
+            rows.nodes.push(json!({
+                "path": c.path,
+                "name": c.name,
+                "nodes": c.canvas.nodes.len(),
+                "edges": c.canvas.edges.len(),
+                "cards": of("text"),
+                "groups": of("group"),
+                "urls": of("link"),
+            }));
+            let refs = c
+                .files
+                .iter()
+                .map(|(node, p)| (node, p, "file"))
+                .chain(c.links.iter().map(|(node, p)| (node, p, "link")));
+            for (node, points, via) in refs {
+                let base =
+                    |key: &str| json!({ "canvas": c.path, "node": node, "via": via, "key": key });
+                match points {
+                    Points::Note(id) => rows.notes.push(base(id)),
+                    Points::Missing(name) => rows.missing.push(base(name)),
+                    Points::File(path) => {
+                        let mut row = base(path);
+                        let name = path.rsplit('/').next().unwrap_or(path);
+                        let ext = name.rsplit_once('.').map_or("", |(_, e)| e).to_lowercase();
+                        row["name"] = json!(name);
+                        row["ext"] = json!(ext);
+                        rows.files.push(row);
+                    }
+                }
+            }
+            for (id, from, to, label) in &c.edges {
+                rows.edges.push(json!({
+                    "canvas": c.path, "id": id, "from": from, "to": to, "label": label,
+                }));
+            }
+        }
+        let all = json!([rows.nodes, rows.notes, rows.files, rows.missing, rows.edges]);
+        rows.hash = blake3::hash(all.to_string().as_bytes())
+            .to_hex()
+            .to_string();
+        rows
+    }
 }
 
 struct Rename<'a> {

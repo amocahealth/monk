@@ -20,6 +20,8 @@ the node and whatever is attached to it survive, and the old id goes into
 (:Note)-[:LINKS_TO {kind, heading, block, alias, via, order}]->(:Missing)
 (:Note)-[:LINKS_TO {kind, ...}]->(:File)
 (:Note)-[:HAS_BLOCK]->(:Block)
+(:Canvas)-[:CONTAINS {node, via}]->(:Note|:File|:Missing)
+(:Note|:File|:Missing)-[:CANVAS_EDGE {canvas, id, label}]->(:Note|:File|:Missing)
 (:Note)-[:TAGGED]->(:Tag)
 (:Note)-[:OF_TYPE]->(:Type)
 (:Note)-[:ON_DAY {via}]->(:Date)
@@ -59,12 +61,13 @@ the node and whatever is attached to it survive, and the old id goes into
 | `Date` | `day` (**unique**) | A day, `YYYY-MM-DD`, that a note or task is on. Gone when nothing is on it |
 | `File` | `path` (**unique**), `name`, `ext` | An attachment that a note links or embeds: any file but a note. Gone when no note links it |
 | `Block` | `id` (**unique**), `note_id`, `block_id`, `line`, `text` | A block with an id (`^edges`) ([vault-format.md](vault-format.md#what-monk-reads)). `id` is `<note id>#^<block id>`; rewritten whenever the note is |
+| `Canvas` | `path` (**unique**), `name`, `nodes`, `edges`, `cards`, `groups`, `urls` | A `.canvas` file: counts of its nodes and edges, the text of its text cards, its group labels and link-card URLs |
 | `Task` | `id` (**unique**), `note_id`, `ordinal`, `line`, `text`, `status`, `mark`, `due`, `scheduled`, `start`, `done`, `block` | A `- [ ]` item ([vault-format.md](vault-format.md#tasks)). `id` is `<note id>#<ordinal>` (the task's place among the note's tasks, from 1), so it changes when tasks above it come and go; the note's tasks are rewritten whenever the note is. `status` is `todo`, `done`, `in_progress`, `cancelled` or `other`; dates are `YYYY-MM-DD` strings |
 
-Orphaned `Tag`, `Missing`, `Type`, `Date` and `File` nodes are deleted at the end of every sync.
+Orphaned `Tag`, `Missing`, `Type`, `Date` and `File` nodes are deleted at the end of every sync (a `File` or `Missing` a canvas shows is not orphaned).
 
 `(:Meta {key: 'index', version})` records which indexing wrote the graph
-(`INDEX_VERSION`); a sync that finds another version rewrites every note and
+(`INDEX_VERSION`, now 6); a sync that finds another version rewrites every note and
 edge.
 
 ### `LINKS_TO`
@@ -92,6 +95,16 @@ A link or embed of a file that is not a note (`![[diagram.png]]`,
 `[report](docs/q3.pdf)`) goes to its `File` node; one to a file that does not
 exist goes to `Missing`, like a note link.
 
+### `CONTAINS`, `CANVAS_EDGE`
+
+A canvas `CONTAINS` what its file cards show (`via: 'file'`, `node` the
+card's id) and what the `[[links]]` in its text cards reach (`via: 'link'`).
+A path that is no note or file goes to `Missing` (a note by its id, as a
+link would). An edge between two file cards is a `CANVAS_EDGE` between what
+they show, with the canvas's path, the edge's id and label. Canvases are
+rewritten whenever any of them, or what they resolve to, changed;
+`(:Meta {key: 'canvas', hash})` records what was written.
+
 ### Indexes and constraints
 
 | Name | Kind | On |
@@ -105,6 +118,7 @@ exist goes to `Missing`, like a note link.
 | `task_id` | uniqueness | `Task.id` |
 | `block_id` | uniqueness | `Block.id` |
 | `file_path` | uniqueness | `File.path` |
+| `canvas_path` | uniqueness | `Canvas.path` |
 | `note_title` | range | `Note.title` |
 | `note_text` | full-text | `Note.title`, `Note.body` |
 

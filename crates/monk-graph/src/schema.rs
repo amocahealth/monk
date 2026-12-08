@@ -19,7 +19,11 @@
 //! (:Note)-[:ON_DAY {via}]->(:Date)  // daily note, date property, date link
 //! (:Note)-[:HAS_TASK]->(:Task)
 //! (:Task)-[:DUE_ON]->(:Date)
+//! (:Canvas {path, name, nodes, edges, cards, groups, urls})  // a `.canvas` file
+//! (:Canvas)-[:CONTAINS {node, via}]->(:Note|:File|:Missing)   // via: file | link
+//! (:Note|:File|:Missing)-[:CANVAS_EDGE {canvas, id, label}]->(:Note|:File|:Missing)
 //! (:Meta {key: 'index', version})  // which indexing wrote the graph
+//! (:Meta {key: 'canvas', hash})    // what the canvases were when written
 //! ```
 //!
 //! The uniqueness constraints double as merge keys for `relate push` into
@@ -37,6 +41,7 @@ pub const STATEMENTS: &[&str] = &[
     "CREATE CONSTRAINT task_id IF NOT EXISTS FOR (t:Task) REQUIRE t.id IS UNIQUE",
     "CREATE CONSTRAINT block_id IF NOT EXISTS FOR (b:Block) REQUIRE b.id IS UNIQUE",
     "CREATE CONSTRAINT file_path IF NOT EXISTS FOR (f:File) REQUIRE f.path IS UNIQUE",
+    "CREATE CONSTRAINT canvas_path IF NOT EXISTS FOR (c:Canvas) REQUIRE c.path IS UNIQUE",
     "CREATE INDEX note_title IF NOT EXISTS FOR (n:Note) ON (n.title)",
     "CREATE FULLTEXT INDEX note_text IF NOT EXISTS FOR (n:Note) ON EACH [n.title, n.body]",
 ];

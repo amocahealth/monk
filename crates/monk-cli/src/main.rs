@@ -2,6 +2,7 @@
 
 mod compose;
 mod days;
+mod exchange;
 mod share;
 mod types;
 
@@ -153,6 +154,21 @@ enum Cmd {
         title: Option<String>,
         #[arg(long)]
         apply: bool,
+    },
+    /// Show a canvas (`.canvas`): its cards, the notes and files on it and
+    /// its edges; or draw it as an offline HTML page.
+    Canvas {
+        /// The canvas: its vault path or file name (`.canvas` optional).
+        file: String,
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: exchange::CanvasFormat,
+        /// Where to write html or json; `-` for stdout. Default for html:
+        /// `.monk/views/canvas-<name>.html`.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Open the HTML page in the default browser.
+        #[arg(long)]
+        open: bool,
     },
     /// Print a note's headings as a tree, with line numbers.
     Outline {
@@ -348,8 +364,10 @@ enum Cmd {
     },
     /// Render one note as a self-contained HTML page, or print it to PDF.
     Export {
-        /// Note (id, title, file name or alias).
-        note: String,
+        /// Note (id, title, file name or alias), for a one-note HTML or
+        /// PDF page.
+        #[arg(required_unless_present_any = ["bundle", "json"])]
+        note: Option<String>,
         /// Output file (default `.monk/exports/<note>.html` or `.pdf`).
         #[arg(short, long)]
         out: Option<PathBuf>,
@@ -359,6 +377,36 @@ enum Cmd {
         /// Open the result.
         #[arg(long)]
         open: bool,
+        /// Copy the notes (all, or --folder/--tag) and their attachments to
+        /// a new folder outside the vault, and check every link still works.
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["note", "pdf", "out"])]
+        bundle: Option<PathBuf>,
+        /// Write the notes, properties, links and tasks as one JSON file
+        /// (`-` for stdout).
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["note", "pdf", "out"])]
+        json: Option<PathBuf>,
+        /// Only notes in this folder (with --bundle or --json).
+        #[arg(long)]
+        folder: Option<String>,
+        /// Only notes with this tag or one nested under it.
+        #[arg(long)]
+        tag: Option<String>,
+    },
+    /// Import another app's export into the vault: links become
+    /// [[wikilinks]], attachments are copied. Shows every file; creates
+    /// them only with --apply, and never over an existing file.
+    Import {
+        #[arg(value_enum)]
+        from: exchange::ImportFrom,
+        /// The unzipped export (Notion "Markdown & CSV", a Logseq graph
+        /// folder, AnyType "Markdown").
+        path: PathBuf,
+        /// Vault folder to put it in (default: Notion, Logseq or AnyType).
+        /// Logseq journals go to the daily notes folder.
+        #[arg(long)]
+        into: Option<String>,
+        #[arg(long)]
+        apply: bool,
     },
 }
 
@@ -565,6 +613,12 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             title,
             apply,
         } => compose::extract(root, relate, &note, &heading, title.as_deref(), apply)?,
+        Cmd::Canvas {
+            file,
+            format,
+            out,
+            open,
+        } => exchange::canvas(root, &file, format, out, open)?,
         Cmd::Outline { note, format } => compose::outline(root, &note, format)?,
         Cmd::Random { open } => compose::random(root, open)?,
         Cmd::App => launch_app(root)?,
@@ -729,7 +783,26 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             out,
             pdf,
             open,
-        } => export(root, &note, out, pdf, open)?,
+            bundle,
+            json,
+            folder,
+            tag,
+        } => match note {
+            Some(note) => export(root, &note, out, pdf, open)?,
+            None => exchange::export_all(
+                root,
+                bundle.as_deref(),
+                json.as_deref(),
+                folder.as_deref(),
+                tag.as_deref(),
+            )?,
+        },
+        Cmd::Import {
+            from,
+            path,
+            into,
+            apply,
+        } => exchange::import(root, relate, from, &path, into.as_deref(), apply)?,
         Cmd::Init { .. } | Cmd::Doctor => unreachable!("handled in main"),
     }
     Ok(())
@@ -950,6 +1023,9 @@ fn open_in_browser(path: &Path) {
 fn print_outcome(o: &IndexOutcome) {
     for issue in &o.issues {
         eprintln!("warning: skipped {}: {}", issue.path.display(), issue.error);
+    }
+    for (path, why) in &o.bad_canvases {
+        eprintln!("warning: skipped {path}: not a canvas ({why})");
     }
     let r = &o.report;
     println!(

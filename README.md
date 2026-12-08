@@ -114,6 +114,9 @@ monk doctor
 | `monk conflicts` / `resolve <COPY> --keep original\|copy\|both [--apply]` | Find and settle sync-tool conflict copies |
 | `monk publish [-o DIR] [--all]` | Static site (pages, backlinks, graph, search) from `publish: true` notes |
 | `monk export <NOTE> [--pdf]` | One note as a self-contained HTML page, or a PDF |
+| `monk export --bundle DIR \| --json FILE` | All notes (or `--folder`/`--tag`) as a Markdown bundle with attachments, link-checked, or as JSON |
+| `monk import notion\|logseq\|anytype <PATH> [--apply]` | Import another app's export: links, properties, types, journals and attachments follow |
+| `monk canvas <FILE> [-f html]` | What a `.canvas` shows, or the canvas as an offline page |
 | `monk links <NOTE>` | Outgoing links (including to missing notes) and backlinks |
 | `monk attachments [--orphans]` | Files that are not notes, and which notes use them |
 | `monk mentions <NOTE> [--link [N,...]] [--apply]` | Where other notes name a note without linking it; turn them into links |

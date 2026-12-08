@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>__MONK_TITLE__ · Monk</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --panel: #ffffff; --ink: #1f2328; --muted: #6b7280; --line: #d9d6cf;
+    --edge: #8f8a80; --accent: #7c5cff; --missing: #9aa0a6;
+    --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15161a; --panel: #1d1f24; --ink: #e8e6e3; --muted: #9a9ca3; --line: #2e3138;
+      --edge: #6a6e77; --accent: #a28bff; --missing: #6d7178;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.3);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink);
+    font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { position: fixed; inset: 12px 12px auto 12px; display: flex; gap: 10px; align-items: center; z-index: 2;
+    pointer-events: none; }
+  header > * { pointer-events: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: var(--shadow); padding: 8px 12px; }
+  header small { color: var(--muted); margin-left: 8px; }
+  header button { font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+    border-radius: 7px; padding: 4px 10px; cursor: pointer; }
+  #stage { position: absolute; inset: 0; cursor: grab; }
+  #stage.drag { cursor: grabbing; }
+  #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  .node { position: absolute; border-radius: 10px; border: 2px solid var(--line); background: var(--panel);
+    box-shadow: var(--shadow); overflow: hidden; display: flex; flex-direction: column; }
+  .node .body { padding: 10px 12px; overflow: auto; white-space: pre-wrap; word-break: break-word; flex: 1; }
+  .node .head { padding: 6px 12px; font-weight: 600; border-bottom: 1px solid var(--line); white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
+  .node .path { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
+  .node.missing { border-style: dashed; color: var(--missing); }
+  .node.link .body { color: var(--accent); }
+  .group { position: absolute; border: 2px dashed var(--line); border-radius: 14px; background: rgba(127,127,127,.05); }
+  .group .label { position: absolute; top: -26px; left: 4px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  .edge-label { font-size: 12px; fill: var(--ink); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
+</style>
+</head>
+<body>
+<header><div><b id="title"></b><small id="counts"></small></div><button id="fit" type="button">Fit</button></header>
+<div id="stage"><div id="world"></div></div>
+<script id="monk-data" type="application/json">/*__MONK_DATA__*/null</script>
+<script>
+"use strict";
+const DATA = JSON.parse(document.getElementById("monk-data").textContent);
+const SVGNS = "http://www.w3.org/2000/svg";
+const PRESETS = { "1": "#e5484d", "2": "#f76b15", "3": "#e2b203", "4": "#30a46c", "5": "#0090ff", "6": "#8e4ec6" };
+const color = c => !c ? null : (PRESETS[c] || (/^#[0-9a-fA-F]{3,8}$/.test(c) ? c : null));
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+
+document.getElementById("title").textContent = DATA.title;
+document.getElementById("counts").textContent =
+  DATA.nodes.length + " cards, " + DATA.edges.length + " connections";
+const world = document.getElementById("world");
+const stage = document.getElementById("stage");
+
+let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+for (const n of DATA.nodes) {
+  minX = Math.min(minX, n.x); minY = Math.min(minY, n.y);
+  maxX = Math.max(maxX, n.x + n.width); maxY = Math.max(maxY, n.y + n.height);
+}
+if (!DATA.nodes.length) { minX = minY = 0; maxX = maxY = 100; }
+
+const byId = new Map(DATA.nodes.map(n => [n.id, n]));
+// Groups first, so cards sit on top of them.
+const order = DATA.nodes.slice().sort((a, b) => (a.type === "group" ? 0 : 1) - (b.type === "group" ? 0 : 1));
+const svg = document.createElementNS(SVGNS, "svg");
+for (const n of order) {
+  const c = color(n.color);
+  if (n.type === "group") {
+    const g = el("div", "group");
+    if (n.label) g.appendChild(el("div", "label", n.label));
+    if (c) { g.style.borderColor = c; }
+    place(g, n);
+    world.appendChild(g);
+    continue;
+  }
+  const card = el("div", "node " + n.type + (n.missing ? " missing" : ""));
+  if (c) card.style.borderColor = c;
+  if (n.type === "file") {
+    const head = el("div", "head", n.title || n.file);
+    if (n.title && n.title !== n.file) head.appendChild(el("span", "path", n.file + (n.subpath || "")));
+    card.appendChild(head);
+    card.appendChild(el("div", "body", n.missing ? "(missing)" : (n.excerpt || "")));
+  } else if (n.type === "link") {
+    card.appendChild(el("div", "body", n.url || ""));
+  } else {
+    card.appendChild(el("div", "body", n.text || ""));
+  }
+  place(card, n);
+  world.appendChild(card);
+}
+world.insertBefore(svg, world.firstChild);
+
+function place(e, n) {
+  e.style.left = (n.x - minX) + "px"; e.style.top = (n.y - minY) + "px";
+  e.style.width = n.width + "px"; e.style.height = n.height + "px";
+}
+
+function anchor(n, side) {
+  const x = n.x - minX, y = n.y - minY;
+  switch (side) {
+    case "top": return [x + n.width / 2, y, 0, -1];
+    case "bottom": return [x + n.width / 2, y + n.height, 0, 1];
+    case "left": return [x, y + n.height / 2, -1, 0];
+    case "right": return [x + n.width, y + n.height / 2, 1, 0];
+  }
+  return null;
+}
+
+function bestSides(a, b) {
+  const ca = [a.x + a.width / 2, a.y + a.height / 2], cb = [b.x + b.width / 2, b.y + b.height / 2];
+  const dx = cb[0] - ca[0], dy = cb[1] - ca[1];
+  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? ["right", "left"] : ["left", "right"];
+  return dy > 0 ? ["bottom", "top"] : ["top", "bottom"];
+}
+
+const defs = document.createElementNS(SVGNS, "defs");
+svg.appendChild(defs);
+function marker(id, fill) {
+  const m = document.createElementNS(SVGNS, "marker");
+  m.setAttribute("id", id); m.setAttribute("viewBox", "0 0 10 10"); m.setAttribute("refX", "9");
+  m.setAttribute("refY", "5"); m.setAttribute("markerWidth", "8"); m.setAttribute("markerHeight", "8");
+  m.setAttribute("orient", "auto-start-reverse");
+  const p = document.createElementNS(SVGNS, "path");
+  p.setAttribute("d", "M0,0 L10,5 L0,10 z"); p.setAttribute("fill", fill);
+  m.appendChild(p); defs.appendChild(m);
+  return "url(#" + id + ")";
+}
+const edgeInk = getComputedStyle(document.documentElement).getPropertyValue("--edge").trim() || "#888";
+let markers = 0;
+for (const e of DATA.edges) {
+  const a = byId.get(e.fromNode), b = byId.get(e.toNode);
+  if (!a || !b) continue;
+  const sides = bestSides(a, b);
+  const p = anchor(a, e.fromSide) || anchor(a, sides[0]);
+  const q = anchor(b, e.toSide) || anchor(b, sides[1]);
+  const len = Math.max(40, Math.hypot(q[0] - p[0], q[1] - p[1]) / 3);
+  const path = document.createElementNS(SVGNS, "path");
+  path.setAttribute("d", "M" + p[0] + "," + p[1] + " C" + (p[0] + p[2] * len) + "," + (p[1] + p[3] * len) +
+    " " + (q[0] + q[2] * len) + "," + (q[1] + q[3] * len) + " " + q[0] + "," + q[1]);
+  const ink = color(e.color) || edgeInk;
+  path.setAttribute("stroke", ink); path.setAttribute("stroke-width", "2"); path.setAttribute("fill", "none");
+  const m = marker("m" + (markers++), ink);
+  if ((e.toEnd || "arrow") === "arrow") path.setAttribute("marker-end", m);
+  if (e.fromEnd === "arrow") path.setAttribute("marker-start", m);
+  svg.appendChild(path);
+  if (e.label) {
+    const t = document.createElementNS(SVGNS, "text");
+    t.setAttribute("class", "edge-label"); t.setAttribute("text-anchor", "middle");
+    t.setAttribute("x", (p[0] + q[0]) / 2); t.setAttribute("y", (p[1] + q[1]) / 2);
+    t.textContent = e.label;
+    svg.appendChild(t);
+  }
+}
+
+let view = { x: 0, y: 0, k: 1 };
+function apply() { world.style.transform = "translate(" + view.x + "px," + view.y + "px) scale(" + view.k + ")"; }
+function fit() {
+  const w = maxX - minX, h = maxY - minY, pad = 60, top = 70;
+  const k = Math.min(2, Math.min((innerWidth - 2 * pad) / w, (innerHeight - top - pad) / h));
+  view = { k, x: (innerWidth - w * k) / 2, y: top + (innerHeight - top - h * k) / 2 };
+  apply();
+}
+document.getElementById("fit").addEventListener("click", fit);
+let drag = null;
+stage.addEventListener("pointerdown", ev => {
+  drag = { x: ev.clientX - view.x, y: ev.clientY - view.y };
+  stage.classList.add("drag"); stage.setPointerCapture(ev.pointerId);
+});
+stage.addEventListener("pointermove", ev => {
+  if (!drag) return;
+  view.x = ev.clientX - drag.x; view.y = ev.clientY - drag.y; apply();
+});
+stage.addEventListener("pointerup", () => { drag = null; stage.classList.remove("drag"); });
+stage.addEventListener("wheel", ev => {
+  ev.preventDefault();
+  const k = Math.min(4, Math.max(0.1, view.k * Math.exp(-ev.deltaY * 0.0015)));
+  view.x = ev.clientX - (ev.clientX - view.x) * k / view.k;
+  view.y = ev.clientY - (ev.clientY - view.y) * k / view.k;
+  view.k = k; apply();
+}, { passive: false });
+addEventListener("resize", fit);
+fit();
+</script>
+</body>
+</html>

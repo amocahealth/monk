@@ -2943,7 +2943,9 @@ dependencies = [
 name = "monk-view"
 version = "0.1.0"
 dependencies = [
+ "monk-core",
  "monk-graph",
+ "monk-vault",
  "serde",
  "serde_json",
 ]

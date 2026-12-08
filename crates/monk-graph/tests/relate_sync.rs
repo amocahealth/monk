@@ -394,3 +394,94 @@ fn blocks_and_attachments() {
         ["Dune#^claim"]
     );
 }
+
+#[test]
+fn canvases_show_notes_files_and_edges() {
+    if !relate_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let v = dir.path().join("vault");
+    fs::create_dir_all(v.join("img")).unwrap();
+    fs::write(v.join("Dune.md"), "# Dune").unwrap();
+    fs::write(v.join("Arrakis.md"), "# Arrakis").unwrap();
+    fs::write(v.join("img/map.png"), "x").unwrap();
+    fs::write(
+        v.join("Board.canvas"),
+        r#"{"nodes":[
+            {"id":"d","type":"file","file":"Dune.md","x":0,"y":0,"width":1,"height":1},
+            {"id":"a","type":"file","file":"Arrakis.md","x":0,"y":0,"width":1,"height":1},
+            {"id":"m","type":"file","file":"img/map.png","x":0,"y":0,"width":1,"height":1},
+            {"id":"t","type":"text","text":"About [[Dune]] and [[Fremen]]","x":0,"y":0,"width":1,"height":1}],
+          "edges":[{"id":"e","fromNode":"d","toNode":"a","label":"set on"},
+                   {"id":"f","fromNode":"t","toNode":"d"}]}"#,
+    )
+    .unwrap();
+    let relate = Relate::new("relate", dir.path().join("graph"));
+    let vault = Vault::open(&v).unwrap();
+    let sync = || {
+        let scan = vault.scan().unwrap();
+        let (canvases, bad) = monk_vault::canvas::load_all(&vault, &scan.files, &scan.notes);
+        assert!(bad.is_empty());
+        monk_graph::sync_vault_with(&relate, &scan.notes, &canvases, false).unwrap()
+    };
+    let rows = |q: &str| -> Vec<String> {
+        let mut out: Vec<String> = relate
+            .query(q, &monk_graph::Params::new())
+            .unwrap()
+            .iter()
+            .filter_map(|r| r.get("x")?.as_str().map(str::to_owned))
+            .collect();
+        out.sort();
+        out
+    };
+    let contains = "MATCH (:Canvas {path: 'Board.canvas'})-[r:CONTAINS]->(x)
+        RETURN r.node + ' ' + r.via + ' ' + coalesce(x.id, x.path, x.name) AS x";
+    sync();
+    assert_eq!(
+        rows(contains),
+        [
+            "a file Arrakis",
+            "d file Dune",
+            "m file img/map.png",
+            "t link Dune",
+            "t link Fremen"
+        ]
+    );
+    assert_eq!(
+        rows("MATCH (a)-[e:CANVAS_EDGE]->(b) RETURN a.id + ' ' + e.label + ' ' + b.id AS x"),
+        ["Dune set on Arrakis"]
+    );
+    // Nothing changed: nothing is written.
+    let again = sync();
+    assert_eq!((again.added, again.updated), (0, 0));
+    assert_eq!(rows(contains).len(), 5);
+    // A note the canvas shows goes away: the canvas points at what is missing.
+    fs::remove_file(v.join("Arrakis.md")).unwrap();
+    sync();
+    assert_eq!(
+        rows(contains),
+        [
+            "a file Arrakis",
+            "d file Dune",
+            "m file img/map.png",
+            "t link Dune",
+            "t link Fremen"
+        ]
+    );
+    assert_eq!(
+        rows("MATCH (:Canvas)-[:CONTAINS]->(m:Missing) RETURN m.name AS x"),
+        ["Arrakis", "Fremen"]
+    );
+    assert_eq!(
+        rows("MATCH (a)-[e:CANVAS_EDGE]->(b:Missing) RETURN a.id + ' ' + b.name AS x"),
+        ["Dune Arrakis"]
+    );
+    // The canvas goes: so do its nodes and edges, and the file only it used.
+    fs::remove_file(v.join("Board.canvas")).unwrap();
+    sync();
+    assert!(rows("MATCH (c:Canvas) RETURN c.path AS x").is_empty());
+    assert!(rows("MATCH ()-[e:CANVAS_EDGE]->() RETURN e.id AS x").is_empty());
+    assert!(rows("MATCH (f:File) RETURN f.path AS x").is_empty());
+    assert!(rows("MATCH (m:Missing) RETURN m.name AS x").is_empty());
+}

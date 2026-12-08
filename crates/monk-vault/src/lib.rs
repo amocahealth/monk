@@ -6,6 +6,7 @@
 
 pub mod attachments;
 pub mod base;
+pub mod canvas;
 pub mod compose;
 pub mod conflicts;
 pub mod content;
@@ -16,6 +17,7 @@ mod files;
 mod fix;
 pub mod frontmatter;
 pub mod history;
+pub mod import;
 pub mod mentions;
 mod parse;
 pub mod periodic;

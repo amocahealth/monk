@@ -21,6 +21,7 @@ pub use index::{IndexError, IndexOutcome, index_vault, index_vault_full};
 pub use relate::{Params, Relate, Row};
 pub use sync::{
     INDEX_VERSION, PROP_PREFIX, RENAME_SIMILARITY, SyncReport, sync_vault, sync_vault_full,
+    sync_vault_with,
 };
 
 use std::fs::{self, File, OpenOptions};

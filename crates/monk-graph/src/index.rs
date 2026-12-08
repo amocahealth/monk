@@ -7,7 +7,7 @@ use std::time::Duration;
 use monk_core::Note;
 use monk_vault::{ScanIssue, Vault, VaultError};
 
-use crate::{GraphError, Relate, SyncReport, sync_vault, sync_vault_full};
+use crate::{GraphError, Relate, SyncReport, sync_vault_with};
 
 #[derive(Debug, thiserror::Error)]
 pub enum IndexError {
@@ -23,6 +23,9 @@ pub struct IndexOutcome {
     pub notes: Vec<Note>,
     /// Files that could not be read; they were left out of the graph.
     pub issues: Vec<ScanIssue>,
+    /// `.canvas` files that could not be parsed, with the reason; they
+    /// were left out of the graph.
+    pub bad_canvases: Vec<(String, String)>,
     pub report: SyncReport,
 }
 
@@ -59,16 +62,14 @@ fn index(
     loop {
         let lock = crate::sync_lock(vault.root());
         let scan = vault.scan()?;
-        let synced = if full {
-            sync_vault_full(relate, &scan.notes)
-        } else {
-            sync_vault(relate, &scan.notes)
-        };
+        let (canvases, bad) = monk_vault::canvas::load_all(vault, &scan.files, &scan.notes);
+        let synced = sync_vault_with(relate, &scan.notes, &canvases, full);
         match synced {
             Ok(report) => {
                 return Ok(IndexOutcome {
                     notes: scan.notes,
                     issues: scan.issues,
+                    bad_canvases: bad,
                     report,
                 });
             }

@@ -139,7 +139,7 @@ Status: **done**, or the phase it is planned for.
 |---|---|---|---|---|
 | Attachments (images, PDF, audio, video) | ✓ | ✓ | `File` nodes, attachments folder setting, orphan report (`monk attachments`) | done |
 | PDF viewing and highlights | ✓ (+ plugins) | view | App viewer; highlights in a sidecar note | 4 |
-| Canvas / whiteboard | ✓ (JSON Canvas) | none | Read `.canvas` into the graph (1.5); render (1.5); edit in the app (4) | 1.5 / 4 |
+| Canvas / whiteboard | ✓ (JSON Canvas) | none | `.canvas` in the graph and drawn offline (`monk canvas`); edit in the app (4) | done / 4 |
 | Freehand drawing | plugin (Excalidraw) | none | Drawing cards in the canvas | 6 |
 | Slides from a note | ✓ | none | `---`-separated slides, offline HTML | 6 |
 
@@ -172,8 +172,8 @@ Status: **done**, or the phase it is planned for.
 | Shared spaces, roles, invites | none | ✓ | Shared vaults over P2P, viewer/editor roles | 5 |
 | Chat in a space | none | ✓ | Later, if shared vaults land | later |
 | Publish to the web | Publish (paid) | ✓ | `monk publish`: static site (graph, backlinks, search) from `publish: true` notes; you host it | done |
-| Export | PDF, Markdown | Markdown, JSON, PDF | `monk export` (self-contained HTML, PDF via a local Chromium); Markdown bundle, JSON | done / 1.5 |
-| Import | Notion, Evernote, Roam, … | Notion, Markdown, … | Notion, AnyType (Markdown + types), Logseq, Roam, Evernote | 1.5 / 6 |
+| Export | PDF, Markdown | Markdown, JSON, PDF | `monk export` (self-contained HTML, PDF via a local Chromium); `--bundle` (Markdown with attachments, link-checked), `--json` | done |
+| Import | Notion, Evernote, Roam, … | Notion, Markdown, … | `monk import` Notion, AnyType (Markdown + types), Logseq; Roam, Evernote later | done / 6 |
 
 ### Extensibility and platforms
 

@@ -1,6 +1,6 @@
 ---
 title: "Phase 8: Canvas, import, export; phase 1.5 exit (PLAN.md phase 1.5)"
-status: todo
+status: completed
 priority: P1
 effort: "5d"
 dependencies: [3, 4, 5, 6, 7]
@@ -47,6 +47,22 @@ dependencies: [3, 4, 5, 6, 7]
 3. Export: `--bundle <dir>` copies the notes plus the attachments they reference (with a resolved-link check). `--json` writes notes, properties, links and tasks as one JSON file (schema documented).
 4. Phase 1.5 exit: the example vault has typed Book/Person/Task notes, the reading-list base (phase 4), daily notes and tasks. Every write command shows its patch first (grep CLI handlers: each write path goes through a preview). Record the check.
 
+## Outcome
+
+- Canvas: `monk_vault::canvas` (unknown keys kept, numbers as written);
+  `Canvas` nodes with `CONTAINS {node, via}` and `CANVAS_EDGE` between file
+  cards, rewritten in the note sync's transaction whenever their hash
+  (including resolved targets) changes; `monk canvas` text/html/json. Edges
+  touching text cards are drawn but not stored. Rendering checked by tests
+  (CSP, no `https://` in the template, text only); a browser screenshot was
+  not possible here (Chromium sandbox unavailable, unsandboxed run declined).
+- Import: `monk_vault::import` plans `FileOp::Put`s (never replacing).
+  The AnyType format could not be confirmed from a live source (only that
+  0.47.4+ writes properties as frontmatter); the importer accepts
+  `Type`/`Object type`, optional `*.schema.json`, id suffixes on names.
+- Export: `monk_publish::bundle` (bundle + link re-check, JSON v1).
+- Exit criteria recorded in PLAN.md.
+
 ## Tests
 
 - Canvas round trip preserves unknown keys. The rendered HTML has no `https://`.
@@ -55,8 +71,8 @@ dependencies: [3, 4, 5, 6, 7]
 
 ## Todo
 
-- [ ] Canvas parse + graph + HTML render
-- [ ] Import AnyType / Notion / Logseq
-- [ ] Export bundle + JSON
-- [ ] Phase 1.5 exit-criteria check
-- [ ] Docs + ticks
+- [x] Canvas parse + graph + HTML render
+- [x] Import AnyType / Notion / Logseq
+- [x] Export bundle + JSON
+- [x] Phase 1.5 exit-criteria check
+- [x] Docs + ticks

@@ -342,6 +342,58 @@ headless Chromium-family browser (Chromium, Chrome, Edge, Brave; or the one
 `MONK_BROWSER` names) to `.monk/exports/<note>.pdf`. Without one, open the
 HTML and print it.
 
+## `monk export --bundle DIR | --json FILE [--folder F] [--tag T]`
+
+Exports many notes: all of them, or those in `--folder` (and below) or with
+`--tag` (or a tag nested under it).
+
+`--bundle DIR` copies the notes as they are, with every attachment they link,
+embed or name in a property, to `DIR`, a new or empty folder outside the
+vault. It then opens the copy and resolves every link again: links to notes
+left out of the bundle are listed, and a link that worked in the vault but
+not in the bundle fails the command.
+
+`--json FILE` (`-` for stdout) writes one JSON document:
+
+```json
+{"format": "monk-export", "version": 1, "notes": [
+  {"id": "Books/Dune", "path": "Books/Dune.md", "title": "Dune", "type": "Book",
+   "tags": ["book"], "aliases": [], "properties": {"rating": 5},
+   "links": [{"target": "Frank Herbert", "to": {"note": "People/Frank Herbert"},
+              "kind": "link", "heading": null, "block": null, "alias": null, "property": "author"}],
+   "tasks": [{"line": 12, "mark": " ", "status": "todo", "text": "reread", "due": "2026-12-20", "...": "..."}],
+   "blocks": [{"id": "edges", "line": 8, "text": "..."}],
+   "word_count": 120, "body": "# Dune\n..."}]}
+```
+
+A link's `to` is `{"note": id}`, `{"file": path}` for an attachment, or
+`null` when nothing has that name. `version` changes only when a field
+changes meaning or goes away.
+
+## `monk import notion|logseq|anytype <PATH> [--into FOLDER] [--apply]`
+
+Imports an unzipped export into the vault folder `FOLDER` (default
+`Notion`, `Logseq` or `AnyType`). Lists every file it would create and
+anything it skips; creates them only with `--apply`, never over an existing
+file, then re-indexes. Links between imported pages become `[[wikilinks]]`
+to where the pages land, and attachments are copied with their links.
+
+| From | What happens |
+|---|---|
+| Notion ("Markdown & CSV") | The 32-character ids go from file and folder names. A database's row pages get their `Key: Value` lines as properties (`Yes`/`No` as checkboxes, numbers, dates as `YYYY-MM-DD`, relations as links, `Tags` as a list), and each database becomes a `.base` table over its rows (`_all.csv` is used when present) |
+| Logseq (the graph folder) | Page properties (`key:: value` at the top) become frontmatter, `alias::` → `aliases`, `tags::` → `tags`. A block's `id::` becomes a `^id`, so `((uuid))` and `{{embed ((uuid))}}` become `[[Page#^uuid]]` links and embeds. `TODO`/`DOING`/`DONE`/`CANCELED` become tasks, `SCHEDULED`/`DEADLINE` their `⏳`/`📅` dates. `a___b.md` goes to `a/b.md`. Journals become the vault's daily notes (by its daily-note settings) and links to journal titles follow them. `.org` pages are skipped |
+| AnyType ("Markdown", with properties) | Frontmatter is kept; the object's `Type` (or `Object type`) becomes `type:`, and each type gets a `.monk/types/<Type>.toml` with its properties' kinds, from `*.schema.json` files when the export has them, else from the values. Object ids after names are dropped; `files/` is copied |
+
+The importers were built from each app's documented export and tested on
+small hand-made exports; check a large import with the dry run first.
+
+## `monk canvas <FILE> [-f text|html|json] [-o PATH] [--open]`
+
+A JSON Canvas (`.canvas`): its cards, the notes and files on it (with
+`(missing)` for what is gone) and its edges. `-f html` draws it as one
+offline page (pan with the mouse, zoom with the wheel; default
+`.monk/views/canvas-<name>.html`); `-f json` prints what the graph stores.
+
 ## `monk links <NOTE>`
 
 `NOTE` can be an id (`Projects/Monk`), a title or a file name; matching is

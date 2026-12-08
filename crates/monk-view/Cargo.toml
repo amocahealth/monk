@@ -8,7 +8,9 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+monk-core.workspace = true
 monk-graph.workspace = true
+monk-vault.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

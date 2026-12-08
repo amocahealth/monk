@@ -107,13 +107,18 @@ Search:
 - [x] Obsidian search operators (`tag:`, `path:`, `file:`, `line:`, `block:`, `section:`, `task:`, `[prop:value]`, `/regex/`, `-`, `OR`, `match-case:`), evaluated over the notes' text (`monk search`, the app's search)
 
 Canvas, import, export:
-- [ ] JSON Canvas (`.canvas`): cards, file nodes, groups and edges into the graph; render to offline HTML
-- [ ] Import: AnyType Markdown export (types and relations → types and properties), Notion export, Logseq
-- [ ] Export: Markdown bundle with attachments, JSON
+- [x] JSON Canvas (`.canvas`): cards, file nodes, groups and edges into the graph; render to offline HTML (`monk canvas`)
+- [x] Import: AnyType Markdown export (types and relations → types and properties), Notion export, Logseq (`monk import`)
+- [x] Export: Markdown bundle with attachments, JSON (`monk export --bundle/--json`)
 
 **Exit criteria:** the example vault grows typed notes (Book, Person, Task),
 a reading-list `.base` that gives the same rows in Monk and in Obsidian,
 daily notes and tasks; every command that writes shows its patch first.
+*Checked 2026-12-08: 5 Book, 1 Person, 1 Task and 1 Collection note, `Reading.base`,
+daily notes and tasks are in `examples/vault`; every command that changes or
+replaces a vault file previews and writes only with `--apply`. `capture` and
+`today`/`daily`/`week`/`month` create new notes without a preview, by design:
+they never change an existing file.*
 
 ## Phase 2: Long-term memory: Neo4j
 
