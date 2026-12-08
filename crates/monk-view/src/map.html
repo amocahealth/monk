@@ -405,6 +405,10 @@ function select(n) {
     const a = html("a", "Open file");
     a.href = "file://" + encodeURI((DATA.vault_root.replace(/\\/g, "/") + "/" + n.path).replace(/^([A-Za-z]:)/, "/$1"));
     actions.append(a);
+  } else if (DATA.pages && Object.hasOwn(DATA.pages, n.key)) {
+    const a = html("a", "Open page");
+    a.href = DATA.pages[n.key];
+    actions.append(a);
   }
   if (actions.childElementCount) p.append(actions);
   const list = (title, items) => {

@@ -1,0 +1,459 @@
+//! The window: layout, shortcuts, and the pieces that float above it
+//! (status bar, quick switcher, new-note prompt, block menu, toasts).
+
+pub mod editor;
+pub mod markdown;
+pub mod panels;
+
+use std::time::{Duration, Instant};
+
+use dioxus::prelude::*;
+use monk_editor::blocks::{self, BlockKind, blocks_of, turn_into};
+use monk_editor::fuzzy::fuzzy_filter;
+use monk_editor::{Block, Change};
+use monk_vault::FileKind;
+
+use crate::actions;
+use crate::bridge;
+use crate::session::Session;
+use crate::state::{Modal, Panel, Status, Ui, View};
+
+/// How often expired toasts are cleared.
+const TOAST_TICK: Duration = Duration::from_millis(500);
+
+#[component]
+pub fn App() -> Element {
+    let s = use_context::<Session>();
+    let ui = Ui::provide();
+
+    // Once: load the lists and start watching the vault. The watcher runs
+    // on its own thread and hands batches over through a channel.
+    use_hook({
+        let s = s.clone();
+        move || {
+            actions::refresh_lists(&s, ui);
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            if let Err(e) = s.app.watch(move |changes| {
+                _ = tx.send(changes);
+            }) {
+                ui.error(format!("cannot watch the vault for changes: {e}"));
+            }
+            spawn(async move {
+                while let Some(changes) = rx.recv().await {
+                    actions::on_changes(&s, ui, &changes);
+                }
+            });
+        }
+    });
+    // Toasts disappear after a while.
+    use_future(move || async move {
+        let mut toasts = ui.toasts;
+        loop {
+            tokio::time::sleep(TOAST_TICK).await;
+            let now = Instant::now();
+            if toasts.peek().iter().any(|t| t.until <= now) {
+                toasts.write().retain(|t| t.until > now);
+            }
+        }
+    });
+
+    // Closing the editor or a dialog removes the focused element, and the
+    // keys would then go to the page body, past the shortcuts below.
+    use_effect(move || {
+        let editing = ui.edit.read().is_some();
+        let modal = !matches!(*ui.modal.read(), Modal::None);
+        if !editing && !modal {
+            bridge::refocus();
+        }
+    });
+
+    let s_key = s.clone();
+    rsx! {
+        div {
+            class: "app",
+            tabindex: "-1",
+            onmounted: move |e| async move { _ = e.set_focus(true).await; },
+            onkeydown: move |e| shortcut(&s_key, ui, e),
+            panels::Sidebar {}
+            main { class: "main",
+                StatusBar {}
+                MainPane {}
+            }
+            panels::RightPanel {}
+            Modals {}
+            Toasts {}
+        }
+    }
+}
+
+/// Window-wide keys. Keys typed in a field reach here too (they bubble),
+/// so only chords with Ctrl/Cmd are taken.
+fn shortcut(s: &Session, mut ui: Ui, e: KeyboardEvent) {
+    let m = e.modifiers();
+    if e.key() == Key::Escape && !matches!(*ui.modal.peek(), Modal::None) {
+        e.prevent_default();
+        ui.modal.set(Modal::None);
+        return;
+    }
+    if !(m.ctrl() || m.meta()) {
+        return;
+    }
+    let Key::Character(c) = e.key() else { return };
+    let handled = match (c.to_lowercase().as_str(), m.shift()) {
+        ("n", false) => {
+            ui.modal.set(Modal::NewNote);
+            true
+        }
+        ("o" | "p", false) => {
+            ui.modal.set(Modal::Switcher);
+            true
+        }
+        ("d", false) => {
+            actions::daily(s, ui);
+            true
+        }
+        ("s", false) => {
+            actions::save_now(s, ui);
+            true
+        }
+        ("f", true) => {
+            ui.panel.set(Panel::Search);
+            true
+        }
+        _ => false,
+    };
+    if handled {
+        e.prevent_default();
+    }
+}
+
+#[component]
+fn MainPane() -> Element {
+    let view = ui_view_kind();
+    match view {
+        Kind::Note => rsx! { editor::NoteEditor {} },
+        Kind::Base => rsx! { panels::BaseView {} },
+        Kind::File => rsx! { panels::FileView {} },
+        Kind::Empty => rsx! { EmptyState {} },
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Empty,
+    Note,
+    Base,
+    File,
+}
+
+fn ui_view_kind() -> Kind {
+    let ui = use_context::<Ui>();
+    match &*ui.view.read() {
+        View::Empty => Kind::Empty,
+        View::Note(_) => Kind::Note,
+        View::Base { .. } => Kind::Base,
+        View::Image { .. } | View::Other { .. } => Kind::File,
+    }
+}
+
+#[component]
+fn EmptyState() -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let count = ui.notes.read().len();
+    rsx! {
+        div { class: "empty",
+            h1 { "{s.name}" }
+            p { "{count} notes. Pick one on the left, or:" }
+            ul { class: "keys",
+                li { kbd { "Ctrl" } "+" kbd { "O" } " open a note" }
+                li { kbd { "Ctrl" } "+" kbd { "N" } " new note" }
+                li { kbd { "Ctrl" } "+" kbd { "D" } " today's note" }
+                li { kbd { "Ctrl" } "+" kbd { "Shift" } "+" kbd { "F" } " search" }
+            }
+        }
+    }
+}
+
+/// The open file's path and save state; on a conflict, the two ways out.
+#[component]
+fn StatusBar() -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let Some(path) = ui.view.read().path().map(str::to_owned) else {
+        return rsx! {};
+    };
+    let status = ui.status.read().clone();
+    let (s_reload, s_keep) = (s.clone(), s.clone());
+    rsx! {
+        div { class: "status",
+            span { class: "status-path", title: "{path}", "{path}" }
+            match status {
+                Status::Saved => rsx! { span { class: "status-state", "Saved" } },
+                Status::Dirty => rsx! { span { class: "status-state", "Edited" } },
+                Status::Saving => rsx! { span { class: "status-state", "Saving…" } },
+                Status::Conflict { current } => rsx! {
+                    span { class: "status-state conflict", role: "alert",
+                        if current.is_some() { "Changed on disk since you opened it." } else { "Deleted on disk." }
+                    }
+                    button { onclick: move |_| actions::reload(&s_reload, ui), "Load the disk version" }
+                    button { class: "danger", onclick: move |_| actions::overwrite(&s_keep, ui), "Keep mine" }
+                },
+            }
+        }
+    }
+}
+
+#[component]
+fn Modals() -> Element {
+    let ui = use_context::<Ui>();
+    match ui.modal.read().clone() {
+        Modal::None => rsx! {},
+        Modal::Switcher => rsx! { Switcher {} },
+        Modal::NewNote => rsx! { NewNote {} },
+        Modal::Menu { x, y, block } => rsx! { BlockMenu { x, y, block } },
+    }
+}
+
+/// A dimmed backdrop; a click on it (not on the box) closes the modal.
+#[component]
+fn Shade(children: Element) -> Element {
+    let ui = use_context::<Ui>();
+    let mut modal = ui.modal;
+    rsx! {
+        div { class: "shade", onclick: move |_| modal.set(Modal::None),
+            div { class: "modal", onclick: move |e| e.stop_propagation(), {children} }
+        }
+    }
+}
+
+/// One entry of the quick switcher.
+#[derive(Clone, PartialEq)]
+struct Pick {
+    path: String,
+    title: String,
+    keys: Vec<String>,
+}
+
+/// Quick switcher (Ctrl+O): fuzzy over note titles, aliases and paths, and
+/// every other file by name.
+#[component]
+fn Switcher() -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let mut query = use_signal(String::new);
+    let mut selected = use_signal(|| 0usize);
+    let picks: Vec<Pick> = {
+        let notes = ui.notes.read();
+        let files = ui.files.read();
+        notes
+            .iter()
+            .map(|n| Pick {
+                path: n.path.clone(),
+                title: n.title.clone(),
+                keys: [n.title.clone(), n.path.clone()]
+                    .into_iter()
+                    .chain(n.aliases.iter().cloned())
+                    .collect(),
+            })
+            .chain(
+                files
+                    .iter()
+                    .filter(|f| !matches!(f.kind, FileKind::Folder | FileKind::Note))
+                    .map(|f| Pick {
+                        path: f.path.clone(),
+                        title: f.path.rsplit('/').next().unwrap_or(&f.path).to_owned(),
+                        keys: vec![f.path.clone()],
+                    }),
+            )
+            .collect()
+    };
+    let q = query.read().clone();
+    let shown: Vec<Pick> = fuzzy_filter(
+        &q,
+        &picks,
+        |p| p.keys.iter().map(String::as_str).collect(),
+        30,
+    )
+    .into_iter()
+    .cloned()
+    .collect();
+    let sel = (*selected.read()).min(shown.len().saturating_sub(1));
+
+    let (s_key, shown_key) = (s.clone(), shown.clone());
+    rsx! {
+        Shade {
+            input {
+                class: "modal-input",
+                r#type: "text",
+                placeholder: "Open a note or file…",
+                "aria-label": "Open a note or file",
+                initial_value: "{q}",
+                onmounted: move |e| async move { _ = e.set_focus(true).await; },
+                oninput: move |e| {
+                    query.set(e.value());
+                    selected.set(0);
+                },
+                onkeydown: move |e| {
+                    let n = shown_key.len();
+                    match e.key() {
+                        Key::ArrowDown if n > 0 => { e.prevent_default(); selected.set((sel + 1) % n); }
+                        Key::ArrowUp if n > 0 => { e.prevent_default(); selected.set((sel + n - 1) % n); }
+                        Key::Enter => {
+                            e.prevent_default();
+                            if let Some(p) = shown_key.get(sel) {
+                                actions::open(&s_key, ui, &p.path);
+                            }
+                        }
+                        _ => {}
+                    }
+                },
+            }
+            div { class: "picks", role: "listbox",
+                if shown.is_empty() {
+                    div { class: "muted", "Nothing matches." }
+                }
+                for (i, p) in shown.into_iter().enumerate() {
+                    {
+                        let s = s.clone();
+                        let path = p.path.clone();
+                        rsx! {
+                            div {
+                                key: "{p.path}",
+                                class: if i == sel { "pick selected" } else { "pick" },
+                                role: "option",
+                                onclick: move |_| actions::open(&s, ui, &path),
+                                span { class: "pick-title", "{p.title}" }
+                                span { class: "pick-path", "{p.path}" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The new-note prompt (Ctrl+N): a title, Enter creates it.
+#[component]
+fn NewNote() -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let mut title = use_signal(String::new);
+    rsx! {
+        Shade {
+            div { class: "modal-title", "New note" }
+            input {
+                class: "modal-input",
+                r#type: "text",
+                placeholder: "Title",
+                "aria-label": "Title of the new note",
+                onmounted: move |e| async move { _ = e.set_focus(true).await; },
+                oninput: move |e| title.set(e.value()),
+                onkeydown: move |e| {
+                    if e.key() == Key::Enter {
+                        e.prevent_default();
+                        let t = title.peek().trim().to_owned();
+                        if !t.is_empty() {
+                            actions::new_note(&s, ui, &t);
+                        }
+                    }
+                },
+            }
+        }
+    }
+}
+
+/// What a block's menu does.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MenuAction {
+    Turn(BlockKind),
+    Duplicate,
+    Up,
+    Down,
+    Delete,
+}
+
+/// The change a menu action makes to `text`, or `None` when it does
+/// nothing (moving the first block up). `block` must be one of
+/// `blocks_of(text)`.
+pub fn menu_change(text: &str, block: &Block, action: MenuAction) -> Option<Change> {
+    match action {
+        MenuAction::Turn(kind) => {
+            let turned = turn_into(block.text(text), kind);
+            (turned != block.text(text)).then(|| Change::new(block.from, block.to, turned))
+        }
+        MenuAction::Duplicate => Some(blocks::duplicate(text, block)),
+        MenuAction::Delete => Some(blocks::delete(text, block)),
+        MenuAction::Up | MenuAction::Down => {
+            let all = blocks_of(text);
+            let index = all.iter().position(|b| b.from == block.from)?;
+            blocks::move_by(text, &all, index, action == MenuAction::Up).map(|m| m.change)
+        }
+    }
+}
+
+/// The menu of a block's handle: turn into, duplicate, move, delete.
+#[component]
+fn BlockMenu(x: f64, y: f64, block: Block) -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let mut modal = ui.modal;
+    let run = move |action: MenuAction| {
+        let s = s.clone();
+        move |_: MouseEvent| {
+            modal.set(Modal::None);
+            let Some(note) = ui.note() else { return };
+            // The block must still be where the menu was opened.
+            if !blocks_of(&note.text).contains(&block) {
+                return ui.error("The note changed; open the menu again.");
+            }
+            if let Some(change) = menu_change(&note.text, &block, action) {
+                actions::end_edit(ui);
+                actions::apply_change(&s, ui, &change);
+            }
+        }
+    };
+    // Keep the menu inside the window (about 15 rows of 28 px).
+    let style = format!(
+        "left: {}px; top: max(4px, min({}px, calc(100vh - 440px)))",
+        x.max(4.0),
+        y
+    );
+    rsx! {
+        div { class: "menu-shade", onclick: move |_| modal.set(Modal::None),
+            div { class: "menu", role: "menu", style, onclick: move |e| e.stop_propagation(),
+                for (kind, label) in BlockKind::ALL {
+                    button { class: "menu-item", role: "menuitem", onclick: run(MenuAction::Turn(kind)), "Turn into {label}" }
+                }
+                div { class: "menu-sep" }
+                button { class: "menu-item", role: "menuitem", onclick: run(MenuAction::Duplicate), "Duplicate" }
+                button { class: "menu-item", role: "menuitem", onclick: run(MenuAction::Up), "Move up" }
+                button { class: "menu-item", role: "menuitem", onclick: run(MenuAction::Down), "Move down" }
+                div { class: "menu-sep" }
+                button { class: "menu-item danger", role: "menuitem", onclick: run(MenuAction::Delete), "Delete" }
+            }
+        }
+    }
+}
+
+#[component]
+fn Toasts() -> Element {
+    let ui = use_context::<Ui>();
+    let toasts = ui.toasts.read().clone();
+    rsx! {
+        div { class: "toasts",
+            for t in toasts {
+                div {
+                    key: "{t.id}",
+                    class: if t.error { "toast error" } else { "toast" },
+                    role: if t.error { "alert" } else { "status" },
+                    "{t.text}"
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -11,19 +11,20 @@ use regex::Regex;
 use serde_json::Value;
 
 /// `[[target#heading|alias]]`, optionally prefixed with `!` for embeds.
-static WIKILINK: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static WIKILINK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(!?)\[\[([^\[\]|#^]+)(?:#([^\[\]|]*))?(?:\|([^\[\]]*))?\]\]").unwrap()
 });
 
 /// `[text](relative/path.md#heading)`; URLs with a scheme are skipped later.
-static MD_LINK: LazyLock<Regex> =
+pub(crate) static MD_LINK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[[^\]]*\]\(([^)\s#]+\.md)(?:#([^)\s]*))?\)").unwrap());
 
 /// `#tag` or `#nested/tag` preceded by start of line or whitespace.
 static INLINE_TAG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:^|\s)#([\p{L}\p{N}_/-]+)").unwrap());
 
-static INLINE_CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`[^`\n]*`").unwrap());
+pub(crate) static INLINE_CODE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"`[^`\n]*`").unwrap());
 
 /// Parse a note. `rel_path` is relative to the vault root.
 ///
@@ -64,6 +65,7 @@ pub fn parse_note(rel_path: &Path, text: &str) -> Note {
         links: extract_links(&prose, &frontmatter),
         word_count: prose.split_whitespace().count(),
         hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
+        mtime: None,
         frontmatter,
         body,
         id,
@@ -117,7 +119,7 @@ fn normalize_tag(raw: &str) -> Option<String> {
 
 /// Blank out fenced code blocks and inline code, keeping line structure, so
 /// that `[[x]]` or `#x` inside code is never read as a link or tag.
-fn strip_code(body: &str) -> String {
+pub(crate) fn strip_code(body: &str) -> String {
     let mut out = String::with_capacity(body.len());
     let mut fence: Option<&str> = None;
     for line in body.lines() {

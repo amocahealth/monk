@@ -38,8 +38,8 @@ Then run the real binary on a copy of the example vault and read the output:
 
 ```bash
 rm -rf /tmp/monk-demo && cp -r examples/vault /tmp/monk-demo
-cargo run -q -- init /tmp/monk-demo && cargo run -q -- --vault /tmp/monk-demo index
-cargo run -q -- --vault /tmp/monk-demo <your command>
+cargo run -q -p monk-cli -- init /tmp/monk-demo && cargo run -q -p monk-cli -- --vault /tmp/monk-demo index
+cargo run -q -p monk-cli -- --vault /tmp/monk-demo <your command>
 ```
 
 If you changed sync, run `index` twice: the second run must report every note

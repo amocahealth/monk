@@ -1,0 +1,14 @@
+[package]
+name = "monk-editor"
+description = "Monk's editor model: Markdown blocks, block moves, live-preview rendering, slash menu, fuzzy finder"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+pulldown-cmark.workspace = true
+
+[lints]
+workspace = true

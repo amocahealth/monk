@@ -11,3 +11,9 @@ with a new one.
 | [0002](0002-relate-as-the-harness-graph.md) | Relate (embedded) is the harness graph | Accepted |
 | [0003](0003-neo4j-for-long-term-memory.md) | Neo4j is the long-term memory | Accepted |
 | [0004](0004-agent-on-the-messages-api.md) | The agent runs its own loop on the Claude Messages API | Accepted |
+| [0005](0005-vault-edits-are-reviewed-patches.md) | Vault edits are reviewed, hash-checked, atomic patches | Accepted |
+| [0006](0006-types-and-property-types.md) | Types live in `.monk/types/`, property value types in `.obsidian/types.json` | Accepted |
+| [0007](0007-base-files-for-database-views.md) | Database views are Obsidian `.base` files, evaluated over the scan | Accepted |
+| [0008](0008-history-snapshots.md) | Note history is content-addressed snapshots in `.monk/history/` | Accepted |
+| [0009](0009-dioxus-desktop-app.md) | The desktop app is Rust: Dioxus over the system webview, with a block editor | Accepted |
+| [0010](0010-sync-with-git-and-file-sync-tools.md) | Sync is git and file-sync tools first, with reviewed pulls; Monk runs no server | Accepted |

@@ -20,9 +20,14 @@ Scans the vault and syncs the harness graph. Notes whose files haven't changed
 is one transaction.
 
 ```
-indexed 5 notes: 1 added, 1 updated, 3 unchanged, 0 removed
-11 links (1 to missing notes), 10 tag uses
+indexed 5 notes: 1 added, 1 updated, 2 unchanged, 0 removed, 1 renamed
+  renamed Concepts/Second Brain -> Archive/Second Brain Method
+11 links (3 to missing notes), 10 tag uses
+2 note(s) link to a renamed note by its old name; `monk fix-links` shows the fix
 ```
+
+The last line appears only when some link still uses a renamed note's old
+name (see [Renames](#renames)).
 
 Files that can't be read (for example, not UTF-8) are reported as warnings and
 skipped.
@@ -35,10 +40,13 @@ transactional sync as `monk index`. Stop it with Ctrl-C. A sync that is
 interrupted rolls back.
 
 ```
-indexed 5 notes: 5 added, 0 updated, 0 unchanged, 0 removed
+indexed 5 notes: 5 added, 0 updated, 0 unchanged, 0 removed, 0 renamed
 watching /home/me/notes (debounce 500 ms, Ctrl-C to stop)
-Projects/Monk.md: 0 added, 1 updated, 0 removed (5 notes, 62 ms)
-Spaced Repetition.md: 1 added, 0 updated, 0 removed (6 notes, 82 ms)
+Projects/Monk.md: 0 added, 1 updated, 0 removed, 0 renamed (5 notes, 62 ms)
+Spaced Repetition.md: 1 added, 0 updated, 0 removed, 0 renamed (6 notes, 82 ms)
+Projects/Monk.md, Archive/Monk.md: 0 added, 0 updated, 0 removed, 1 renamed (6 notes, 58 ms)
+  renamed Projects/Monk -> Archive/Monk
+2 note(s) link to a renamed note by its old name; `monk fix-links` shows the fix
 ```
 
 - **Debounce:** a batch closes once no change has arrived for `--debounce` ms
@@ -53,11 +61,231 @@ Spaced Repetition.md: 1 added, 0 updated, 0 removed (6 notes, 82 ms)
 - **Errors don't stop it.** If another process holds the graph store, the sync
   retries 3 times. If it still fails, the error is printed and the next change
   tries again.
-- **A rename shows as one note added and one removed**, because ids are paths.
-  Rename tracking is planned.
+- **Renames and moves are tracked.** See [Renames](#renames) below. The
+  old-name hint is printed again only when the number of notes it applies to
+  changes.
+- **Auto-commit:** with built-in git on (`monk git init`), it commits every
+  `[git] auto_commit_minutes` and, with `auto_push`, pushes.
 - **Large vaults on Linux:** each folder uses one inotify watch. If `watch`
   fails to start with a watch-limit error, raise the limit:
   `sudo sysctl fs.inotify.max_user_watches=524288`.
+
+## Renames
+
+A note's id is its path, so moving or renaming a file changes its id. When a
+sync sees a note vanish and a note with **exactly the same content** appear,
+it treats that as a rename: the graph node keeps its identity (and anything
+attached to it, such as future agent memory), gets the new id, and remembers
+the old one in `former_ids`. `monk index` and `monk watch` print
+`renamed <old> -> <new>`.
+
+It is not a rename (but one note removed and one added) when:
+
+- the file was edited in the same step as it was moved (the content differs);
+- several vanished or appeared notes share the same content, so the pairing
+  would be a guess.
+
+Old names still work in `monk links` and `monk map`: a name that matches no
+current note is looked up among former names.
+
+## `monk fix-links [--apply]`
+
+Links still written with a renamed note's old name, such as `[[Second Brain]]`
+after `Concepts/Second Brain.md` became `Archive/Second Brain Method.md`, point
+at nothing. `monk fix-links` indexes, then shows every line it would change:
+
+```
+Projects/Monk.md
+    10 - A local-first second brain written in Rust. See [[Second Brain]] for the
+       + A local-first second brain written in Rust. See [[Second Brain Method]] for the
+Welcome.md
+    11 - - Read about [[Second Brain|the second-brain idea]].
+       + - Read about [[Second Brain Method|the second-brain idea]].
+2 line(s) in 2 note(s) would change; run `monk fix-links --apply` to write them
+```
+
+Without `--apply` it writes nothing. With `--apply` it writes each note, then
+re-indexes. The rules (see
+[ADR 0005](adr/0005-vault-edits-are-reviewed-patches.md)):
+
+- **Only broken links change.** A link is rewritten only if it resolves to no
+  note today and its name is the former id or former file name of exactly one
+  note. A link that now reaches a different note is left alone.
+- **Only the link target changes.** Headings (`#Part`), display text
+  (`|shown`), the embed `!` and every other byte of the file stay as they were.
+  Links in code blocks and inline code are not touched.
+- **The new name is as short as works:** the file name when it alone reaches
+  the note, otherwise the full path. Markdown links (`[x](path.md)`) get the
+  full path; one whose new path contains a space is left for you to fix.
+- **Your edits win.** If a note changed after `fix-links` read it, it is
+  skipped with a warning. Run the command again.
+- **Writes are atomic:** a temporary file next to the note, with the note's
+  permissions, renamed over it.
+
+## `monk mv <NOTE> <TO> [--apply]`
+
+Move or rename a note and fix the links to it, in one reviewed step.
+`NOTE` is an id, file name or alias; `TO` is a vault-relative path. A folder
+(`Archive/`, or one that exists) keeps the file name, and `.md` is added if
+missing:
+
+```
+$ monk mv "Knowledge Graph" Concepts/Graphs
+move Concepts/Knowledge Graph.md -> Concepts/Graphs.md
+Books/Dune.md
+    15 - Ecology as the hidden protagonist. Compare with [[Knowledge Graph]]: everything
+       + Ecology as the hidden protagonist. Compare with [[Graphs]]: everything
+...
+4 line(s) in 3 note(s) would change; run again with --apply to move and write them
+```
+
+- **Every link keeps reaching the note it reaches now.** Monk resolves every
+  link as it is today and as it would be after the move; only links whose
+  answer changes are rewritten. That covers links to the moved note
+  (`[[Projects/Monk]]` after `Projects/` → `Archive/`) and links to *another*
+  note that the move would take over (moving a note to `Plan.md` pins
+  `[[Plan]]` elsewhere to `[[B/Plan]]`). A link by file name or alias that still
+  works is left alone.
+- Rewrites follow the `fix-links` rules below: only the target changes, the
+  shortest name that works, never inside code, Markdown links whose new path
+  has a space are reported for you to fix.
+- With `--apply`: the file is moved (never over an existing file, and only if
+  it has not changed since it was read), the graph is re-indexed so the note
+  keeps its identity as a rename, then the link fixes are written and the
+  graph is re-indexed again. Folders are not removed when they become empty.
+
+## `monk rm <NOTE|PATH> [--apply]`
+
+Move a note or any other file (an attachment, a `.base`) to `.trash/` at the
+vault root, as Obsidian does. The file keeps its path inside the trash
+(`Projects/Old.md` → `.trash/Projects/Old.md`; `Old 1.md`, ... if that is
+taken). The dry run names the notes that link to it, whose links will then
+point at a missing note. `.monk/trash.jsonl` records where each file came
+from and when.
+
+## `monk trash list` / `monk trash restore <PATH> [--to PATH] [--apply]`
+
+`list` shows what is in `.trash/`, most recently deleted first, with the
+original path when it differs. `restore` moves a file back to where it came
+from (or to `--to`), never over an existing file. Monk does not empty the
+trash; delete files from `.trash/` yourself when you are sure.
+
+## `monk history <NOTE>` / `monk restore <NOTE> <VERSION> [--apply]`
+
+Monk keeps earlier versions of notes in `.monk/history/`
+([ADR 0008](adr/0008-history-snapshots.md)): `monk watch` saves each new
+version of a note it sees, and every write Monk makes (`fix-links`, `mv`,
+`rm`, `restore`, a save in the desktop app) saves the version it replaces
+first.
+
+```
+$ monk history Graphs
+Concepts/Graphs.md
+    1  2026-12-08 01:00:00  watch      281 B  ad07fbe0da36  (current)
+    2  2026-12-08 00:59:58  watch      269 B  7cfb86092e15
+```
+
+`monk restore Graphs 2` (or a hash prefix of at least 4 characters, `7cfb`)
+shows the lines that would change; `--apply` writes them, after saving the
+current version, so a restore can itself be undone. `NOTE` may also be the
+path of a note that no longer exists; restoring it creates the file again.
+Retention is set by `[history]` in the config; `monk index` and `monk watch`
+prune old versions.
+
+## `monk git …`: built-in git
+
+Opt-in per vault ([ADR 0010](adr/0010-sync-with-git-and-file-sync-tools.md)).
+Monk drives the `git` program; your remote, SSH keys and credential helpers
+work as they do for `git`. Monk never asks for a password (it sets
+`GIT_TERMINAL_PROMPT=0`).
+
+| Command | What it does |
+|---|---|
+| `monk git init` | Make the vault a repository (or adopt the one it is), exclude `.trash/` and Monk's local state in `.git/info/exclude`, and set `[git] enabled = true` |
+| `monk git status` | Branch, upstream, ahead/behind, uncommitted changes |
+| `monk git commit [-m MSG]` | Commit every change (the default message lists the files) |
+| `monk git log [NOTE] [-n N]` | Commits, newest first; with `NOTE`, those that changed it (following renames) |
+| `monk git restore <NOTE> <REV> [--apply]` | Put a note back as it was in a commit, as a reviewed patch |
+| `monk git pull [--apply]` | Fetch and show what the upstream changes; `--apply` writes it and records the merge |
+| `monk git push` | Push to the upstream |
+| `monk git sync [--apply]` | Commit, fetch, show incoming changes; `--apply` pulls them and pushes |
+
+**Pulls are reviewed writes.** Git never touches the working tree. Monk
+computes the merge with `git merge-tree`, lists each incoming file, and with
+`--apply` writes them through `monk_vault::edit`: hash-checked, atomic, the
+replaced version saved to `.monk/history/` (reason `sync`), deletions moved to
+`.trash/`. Then it records a fast-forward or a merge commit.
+
+```
+$ monk git sync
+committed 653f2b2bb1b6  monk: Welcome.md
+origin/main brings 2 change(s) (merge)
+  M Concepts/Second Brain.md  (+2 -0)
+  C Welcome.md: both changed it; theirs goes to Welcome (conflicted copy origin-main 2026-12-08 0816).md
+run again with --apply to write these changes (each replaced file is saved to the history first)
+```
+
+- **Conflicts never put markers in a note.** If both sides changed a file,
+  yours stays and theirs is written next to it as a conflict copy, which
+  `monk conflicts` settles. If one side deleted a file the other changed,
+  the changed version is kept.
+- A pull needs a clean tree, so commit first (`sync` does). If a file changes
+  between the preview and `--apply`, it is skipped and the merge is not
+  recorded; run `monk git sync --apply` again.
+- An upstream that changes `.git/`, `.trash/` or Monk's local state is
+  refused; Monk names the paths and you pull with `git` yourself.
+- The branch needs an upstream: push it once with `git push -u origin main`.
+- `monk watch` commits every `[git] auto_commit_minutes` (default 10) while
+  it runs, and pushes too with `auto_push = true`. It never pulls.
+
+## `monk conflicts` / `monk conflicts resolve <COPY> --keep original|copy|both [--apply]`
+
+Sync tools keep both versions of a file two devices changed. `monk conflicts`
+lists the copies it recognizes, with the file each one copies:
+
+| Tool | Copy name |
+|---|---|
+| Syncthing | `Plan.sync-conflict-20261208-153000-ABCDEFG.md` |
+| Dropbox, Nextcloud, ownCloud, Obsidian, `monk git pull` | `Plan (… conflicted copy …).md` |
+
+`resolve` settles one, dry run first:
+
+- `--keep original`: the copy goes to `.trash/`.
+- `--keep copy`: the original gets the copy's content (a patch), then the copy
+  goes to `.trash/`. If the original is gone, the copy is renamed to it.
+- `--keep both` (notes only): the copy's lines that the original lacks are
+  added after the lines they replace (a line union, like git's
+  `merge=union`), then the copy goes to `.trash/`. Tidy the result by hand.
+
+## `monk publish [-o DIR] [--all] [--open]`
+
+Builds a static site from the notes whose properties say `publish: true`
+(`--all` takes every note except `publish: false`). Host the folder anywhere:
+it loads nothing from elsewhere.
+
+- One page per note, with its tags and the published notes that link to it;
+  a home page (`[publish] home`, then a list of every page), a graph page
+  (the `monk map` views, each node opening its page) and client-side search.
+- **Nothing private leaks.** A link to a note that is not published shows
+  only its text: no link, path or content. `%%comments%%` are dropped (an
+  unclosed `%%` hides the rest of the note). HTML in a note is shown as text.
+  Frontmatter is not shown.
+- Embedded and linked attachments (images, PDFs, other files) are copied to
+  `assets/`; `.base` and `.canvas` files are not published.
+- Every page carries a Content-Security-Policy that allows only the site's
+  own files; remote images in notes become links.
+- The output (default `[publish] out`, `.monk/site/`) must be under `.monk/`
+  or outside the vault, and is replaced on each run. Monk refuses a non-empty
+  folder it did not make (it leaves a `.monk-site` marker in its own).
+
+## `monk export <NOTE> [-o FILE] [--pdf] [--open]`
+
+Renders one note as a single self-contained HTML page (style inside, images
+as `data:` URIs, links to other notes as text), with a print stylesheet.
+Default output: `.monk/exports/<note>.html`. `--pdf` prints it with a local
+headless Chromium-family browser (Chromium, Chrome, Edge, Brave; or the one
+`MONK_BROWSER` names) to `.monk/exports/<note>.pdf`. Without one, open the
+HTML and print it.
 
 ## `monk links <NOTE>`
 
@@ -109,6 +337,48 @@ it where you want it.
 **JSON** (`-f json`): `{center, nodes: [{key, label, kind, path, tags, depth}],
 edges: [{from, to, kind}], truncated}`. Node keys are the note id, `?name` for
 missing notes and `#name` for tags.
+
+## `monk capture [TEXT]`
+
+Put a thought into the vault in one step. With `[app] capture = "note"` (the
+default) each capture is a new note in the inbox folder, titled by its first
+line, with a `created` property. With `"daily"` it becomes a line in today's
+daily note. Without `TEXT` it reads standard input, so it can be bound to a
+system shortcut or used in a pipe:
+
+```
+$ monk capture "Call the printer people"
+created Inbox/Call the printer people.md
+$ echo "Read about CRDTs" | monk capture
+created Inbox/Read about CRDTs.md
+```
+
+## `monk daily [DATE]`
+
+Print the path of today's daily note (or `DATE`'s, `YYYY-MM-DD`), creating it
+first if needed, from `Templates/Daily.md` when that exists. Folders are set
+in `[app]` ([configuration.md](configuration.md)).
+
+## `monk base <FILE> [--view NAME] [-f table|json|csv]`
+
+Evaluate a database view of an Obsidian `.base` file over the vault
+([ADR 0007](adr/0007-base-files-for-database-views.md)) and print it. The
+first view is used unless `--view` names another.
+
+```
+$ monk base Reading.base
+All books (table): 4 of 4 notes
+Name                          author                 Status   Rating  finished
+----------------------------  ---------------------  -------  ------  ----------
+Dune.md                       [[Frank Herbert]]      done     5       2026-11-28
+...
+```
+
+## `monk app`
+
+Open the desktop app on the vault. It starts the `monk-app` program next to
+`monk` (or on `PATH`); build it with `cargo build -p monk-desktop`. See
+[app.md](app.md).
 
 ## `monk search <TEXT> [-l N]`
 

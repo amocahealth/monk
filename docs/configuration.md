@@ -17,6 +17,28 @@ env_file = ".monk/neo4j.env" # NEO4J_URI / NEO4J_USERNAME / NEO4J_PASSWORD / NEO
 model = "claude-opus-5-5"
 effort = "high"              # low | medium | high | xhigh | max
 confirm_writes = true        # false skips approval for `remember` only
+
+[history]                    # earlier note versions in .monk/history/ (ADR 0008)
+keep_days = 30               # keep every version this long, then one per note per day
+max_mb = 500                 # size cap; the oldest go first, a note's newest stays
+
+[git]                        # built-in git (ADR 0010); `monk git init` turns it on
+enabled = false              # let Monk commit to the vault's repository
+bin = "git"                  # name on PATH, or an absolute path
+auto_commit_minutes = 10     # `monk watch` commits this often; 0 turns it off
+auto_push = false            # push after each automatic commit (pulls are never automatic)
+
+[publish]                    # `monk publish`
+title = ""                   # site title; empty uses the vault folder's name
+home = ""                    # note shown on the home page (must be published)
+out = ".monk/site"           # under .monk/ or outside the vault; replaced on each run
+
+[app]                        # the desktop app, `monk capture` and `monk daily`
+inbox = "Inbox"              # where captures go as new notes
+capture = "note"             # note: a new note per capture | daily: a line in today's daily note
+daily_folder = "Daily"       # daily notes, YYYY-MM-DD.md
+templates = "Templates"      # offered by the / menu; Daily.md is the daily-note template
+capture_hotkey = "CmdOrCtrl+Alt+Space"  # not used yet (phase 4); bind `monk capture` to a system shortcut
 ```
 
 ## Environment variables

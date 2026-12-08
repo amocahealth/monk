@@ -19,7 +19,7 @@ Read before non-trivial work: [PLAN.md](PLAN.md) (what's done and next),
 cargo fmt --all
 cargo clippy --all-targets -- -D warnings
 cargo test                       # graph tests need `relate` on PATH, else they skip
-cargo run -q -- --vault /tmp/monk-demo index    # after: cp -r examples/vault /tmp/monk-demo && cargo run -q -- init /tmp/monk-demo
+cargo run -q -p monk-cli -- --vault /tmp/monk-demo index    # after: cp -r examples/vault /tmp/monk-demo && cargo run -q -p monk-cli -- init /tmp/monk-demo
 relate query "MATCH (n) RETURN count(n)" --database /tmp/monk-demo/.monk/graph --read-only --mode table
 ```
 
@@ -31,15 +31,28 @@ is missing, say that the graph tests were skipped; don't report them as passing.
 | Crate | Job |
 |---|---|
 | `monk-core` | `Note`, `NoteId`, `Link`, `Config` (`.monk/config.toml`). Plain data |
-| `monk-vault` | Scan, parse (frontmatter, tags, links), resolve links, watch for changes. **Read-only** on the vault |
+| `monk-vault` | Scan, parse (frontmatter, tags, links), resolve links, watch for changes, `.base` views, history. Writes only through `edit` (reviewed, hash-checked patches and file moves) |
 | `monk-graph` | `Relate` client, `schema.rs`, `sync_vault`, `index_vault` (scan + sync + lock retry), `queries`, `map` (subgraphs for views) |
 | `monk-view` | Render map subgraphs: `map.html` template (offline, CSP-locked), Mermaid mindmap, JSON |
+| `monk-git` | Built-in git through the `git` program: commits, log, pulls planned with `merge-tree` and written as `FileOp`s, push ([ADR 0010](docs/adr/0010-sync-with-git-and-file-sync-tools.md)) |
+| `monk-publish` | Static site from `publish: true` notes, single-note HTML/PDF export |
 | `monk-cli` | The `monk` binary. Argument parsing and printing only |
+| `monk-app` | The desktop app's core, no GUI: vault state, saves, `.base` views, capture, watching, graph sync |
+| `monk-editor` | The editor model, no GUI: blocks, moves, live-preview rendering, slash menu, fuzzy matching |
+| `monk-desktop` | The `monk-app` binary: Dioxus components that draw state and forward events ([docs/app.md](docs/app.md)) |
 
 ## Rules
 
-- **The vault is the source of truth.** Nothing writes to `.md` files except the
-  agent's approved-edit path (phase 3, not built yet). The vault projection
+- **The vault is the source of truth.** Nothing writes, moves or deletes
+  vault files except `monk-vault/src/edit.rs`: `Vault::apply_patch` for a
+  `Patch`, `Vault::apply_op` for a `FileOp` (move, trash, restore, put), both for a
+  change the user has seen: dry run by default, hash-checked, atomic, with
+  the replaced version saved to `.monk/history/` first ([ADR 0005](docs/adr/0005-vault-edits-are-reviewed-patches.md),
+  [ADR 0008](docs/adr/0008-history-snapshots.md)). `fix-links`, `mv`, `rm`,
+  `trash restore`, `restore`, `conflicts resolve` and `git pull` use them;
+  the agent will too. Git never writes the working tree (ADR 0010), and Monk
+  commits only in a vault where `[git] enabled` is set. Deletes go to
+  `.trash/`, never `remove_file`. The vault projection
   (`Note`, `Tag`, `Missing`, `LINKS_TO`, `TAGGED`) must stay rebuildable with
   `monk index`.
 - **Cypher takes values only as `$params`** (`monk_graph::params!`). Never
@@ -57,9 +70,17 @@ is missing, say that the graph tests were skipped; don't report them as passing.
   same change. Hard-to-reverse decisions get an ADR in `docs/adr/`.
 - Tick items in `PLAN.md` when they land.
 - Test on a **copy** of `examples/vault`, never in place.
-- `map.html` must stay self-contained: no CDN, no remote fonts, no `fetch`. The
-  CSP blocks them anyway, and a test asserts there is no `https://` in the page.
-  Insert note text with `textContent`, never `innerHTML`.
+- `map.html` and `monk publish`'s pages must stay self-contained: no CDN, no
+  remote fonts, no `fetch`. The CSP blocks them anyway, and tests assert there
+  is no `https://` in the pages. A published page never shows a note that is
+  not published (only the link text) or a `%%comment%%`.
+  Insert note text with `textContent`, never `innerHTML`. The same goes for the
+  desktop app: its stylesheet is compiled in and ASCII-only, and its only
+  JavaScript is `monk-desktop/src/bridge.rs`.
+- App logic goes in `monk-app` or `monk-editor` (unit-tested, no GUI), never in
+  `monk-desktop` components. Text fields in the app are uncontrolled
+  (`initial_value`, read in `oninput`): a controlled `value` loses keystrokes
+  in the desktop webview. Test the UI with `dioxus-ssr` (`monk-desktop/src/ui/tests.rs`).
 
 ## Claude API (agent work, phase 3)
 

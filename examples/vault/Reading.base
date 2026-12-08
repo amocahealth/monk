@@ -1,0 +1,50 @@
+# Books in the vault. Opens in Monk and in Obsidian (Bases).
+filters:
+  and:
+    - file.inFolder("Books")
+    - 'type == "Book"'
+properties:
+  note.status:
+    displayName: Status
+  note.rating:
+    displayName: Rating
+views:
+  - type: table
+    name: All books
+    order:
+      - file.name
+      - author
+      - status
+      - rating
+      - finished
+    sort:
+      - property: rating
+        direction: DESC
+  - type: kanban
+    name: Board
+    groupBy:
+      property: note.status
+      direction: ASC
+    groupOrder:
+      - todo
+      - reading
+      - done
+    order:
+      - author
+      - rating
+  - type: cards
+    name: Shelf
+    image: note.cover
+    order:
+      - author
+      - genres
+  - type: list
+    name: Unread
+    filters:
+      not:
+        - status == "done"
+    order:
+      - author
+  - type: calendar
+    name: Finished
+    date: note.finished

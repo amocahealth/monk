@@ -164,7 +164,7 @@ impl VaultWatcher {
 /// - Never anything under `.monk/` (Relate writes there: watching it would
 ///   re-index forever), `.git/`, `.obsidian/` and the other skipped dirs.
 /// - Never editor droppings: `.#lock` files, `~` backups, swap files.
-/// - `.md` files on create, write, rename or delete.
+/// - `.md`, `.base` and `.canvas` files on create, write, rename or delete.
 /// - A path without an extension on create, rename or delete: it may be a
 ///   folder of notes that was copied in, moved or removed, whose per-file
 ///   events can be missing (files created before the new folder is watched).
@@ -192,11 +192,12 @@ pub fn is_relevant(rel: &Path, kind: &EventKind) -> bool {
             | EventKind::Remove(_)
             | EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Name(_) | ModifyKind::Any)
     );
-    let markdown = rel
+    // Notes, plus the `.base` and `.canvas` files the app shows.
+    let editable = rel
         .extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("md"));
-    (markdown && content) || (structural && rel.extension().is_none())
+        .is_some_and(|e| crate::EDITABLE.iter().any(|x| e.eq_ignore_ascii_case(x)));
+    (editable && content) || (structural && rel.extension().is_none())
 }
 
 #[cfg(test)]
@@ -223,6 +224,8 @@ mod tests {
             EventKind::Modify(ModifyKind::Name(RenameMode::To))
         ));
         assert!(relevant("Note.md", EventKind::Any));
+        assert!(relevant("Reading.base", write));
+        assert!(relevant("Board.canvas", write));
     }
 
     #[test]

@@ -1,0 +1,236 @@
+# Feature parity with Obsidian and AnyType
+
+Goal: everything people use Obsidian or AnyType for works in Monk, **on one
+machine, offline, with no account**. Optional sync and sharing come later and
+never need a server we run.
+
+This page is the map. [PLAN.md](../PLAN.md) holds the ordered, tickable work;
+each row below names the phase it lands in.
+
+## Ground rules
+
+1. **Markdown stays the source of truth** ([ADR 0001](adr/0001-markdown-is-the-source-of-truth.md)).
+   AnyType's objects, types, relations and sets are mapped onto files and
+   frontmatter, never into a private database. Delete `.monk/` and nothing of
+   yours is lost.
+2. **An Obsidian vault opens unchanged, and stays usable in Obsidian.** Where
+   Obsidian has a file format (properties, `.base`, `.canvas`, daily-note
+   settings, `.trash/`), Monk reads and writes that format instead of
+   inventing one.
+3. **Headless first.** Every feature exists as a library function and a CLI
+   command (and later an agent/MCP tool) before it gets a UI. The app is a
+   front end on the same core.
+4. **Local means local.** No CDN, no remote fonts, no telemetry; bundled
+   KaTeX/Mermaid/fonts in the app, the same CSP rule `map.html` follows.
+5. **Monk changes your files only through reviewed patches**
+   ([ADR 0005](adr/0005-vault-edits-are-reviewed-patches.md)). Typing in the
+   app's editor is you writing, not Monk; it still saves atomically and
+   detects edits made outside the app (needs an ADR 0005 amendment, phase 4).
+
+## Not copied, on purpose
+
+| Feature | Why not | Instead |
+|---|---|---|
+| Obsidian community plugins (JavaScript) | Their API is Obsidian's app internals | Native versions of the most-used ones (table below), and a WASM plugin API (phase 6) |
+| AnyType's object store and protocol (any-sync, protobuf) | Would replace Markdown as the source of truth | Same concepts on Markdown files; import from AnyType exports |
+| Hosted services (Obsidian Sync/Publish, AnyType network) | Not local, needs accounts | Git, file-sync tools, optional peer-to-peer sync; `monk publish` writes a static site you host |
+| Theme compatibility with Obsidian CSS themes | Tied to Obsidian's DOM | Light/dark themes and CSS snippets in `.monk/snippets/` |
+
+## AnyType concepts on Markdown
+
+| AnyType | Monk (file) | Monk (graph) |
+|---|---|---|
+| Object | A note (`.md` file) | `(:Note)` |
+| Type (Page, Task, Person, Book, …) | Frontmatter `type: Book`; definition in `.monk/types/Book.toml` (properties, template, folder, icon, layout) | `(:Note)-[:OF_TYPE]->(:Type)` |
+| Relation (typed property) | Frontmatter key; its value type from `.obsidian/types.json` (Obsidian properties) or the type definition | Typed property on `Note`; link-valued properties become `LINKS_TO {via: <key>}` |
+| Set (live query) | An Obsidian `.base` file (filters, sort, views) | Compiled to Cypher over the harness graph |
+| Collection (hand-picked list) | A note of type `Collection` whose `items:` lists `[[links]]`, shown with a base view | `LINKS_TO {via: 'items'}` in order |
+| Template | A note in the templates folder; per-type default in the type definition | none |
+| Space | A vault (the app switches between vaults) | One harness graph per vault; Neo4j spans vaults |
+| Date object | Any `YYYY-MM-DD` daily note, date property or date link | `(:Date)` node that everything dated points to |
+| Bookmark object (web page) | A note of type `Bookmark` with `url:`, created by the clipper | `(:Note)` with `url` |
+| File / media object | The attachment file itself | `(:File)` node, `EMBEDS`/`LINKS_TO` edges |
+| Widgets sidebar | App sidebar: favourites, recent, pinned bases | none |
+| Version history | `.monk/history/` snapshots plus optional git | none |
+
+## Feature matrix
+
+`O` = Obsidian has it (core or the plugin named), `A` = AnyType has it.
+Status: **done**, or the phase it is planned for.
+
+### Writing and editing
+
+| Feature | O | A | Monk | Status |
+|---|---|---|---|---|
+| Markdown files on disk | ✓ | export only | Native | done |
+| Live-preview and source editor | ✓ | block editor | Live preview at block grain: the edited block is Markdown source ([ADR 0009](adr/0009-dioxus-desktop-app.md)); whole-note source mode later | done / 4 |
+| Block handles: drag, turn into, duplicate | plugin | ✓ | Block handles over Markdown paragraphs, lists, headings | done |
+| Slash commands | ✓ | ✓ | `/` menu: headings, callouts, tables, embeds, templates | done |
+| `[[` link and `#` tag autocomplete | ✓ | `@` mention | Titles, paths and aliases; tags in use | done |
+| Callouts, highlights, footnotes, comments `%%…%%` | ✓ | partly | Parse (comments hide links) + render | done |
+| Math (LaTeX) | ✓ | ✓ | Rendered in Rust, bundled (shown as TeX today) | 4 |
+| Mermaid diagrams | ✓ | ✓ | Rendered in Rust, bundled | 4 |
+| Code blocks with highlighting | ✓ | ✓ | Rust-side highlighter (plain code today) | 4 |
+| Table editing | ✓ | ✓ (simple tables) | Markdown table editor | 4 |
+| Vim mode, spell check | ✓ | spell check | OS spell check in the edited block; Vim mode later | done / later |
+| Merge / split notes (note composer) | ✓ | none | `monk merge`, `monk extract`, links rewritten | 1.5 |
+| Move/rename keeps links working | ✓ | ✓ (ids) | Rename detection; `monk mv` moves and fixes links in one reviewed step | done |
+
+### Linking, graph and discovery
+
+| Feature | O | A | Monk | Status |
+|---|---|---|---|---|
+| Wikilinks, heading links, aliases, embeds | ✓ | ✓ | Parsed and resolved like Obsidian | done |
+| Block references `^id` | ✓ | ✓ (blocks) | `Block` nodes, `[[Note#^id]]` | 1.5 |
+| Backlinks and outgoing links | ✓ | ✓ | `monk links`; backlinks pane in the app, outgoing links pane next | done / 4 |
+| Unlinked mentions | ✓ | none | `monk mentions <note>`, optional link patches | 1.5 |
+| Missing ("wanted") notes | ✓ | none | `Missing` nodes, `monk stats` | done |
+| Graph view, global and local, filters, groups | ✓ | ✓ | `monk map` today; live, Cypher-filtered view in the app | done / 4 |
+| Mind map | plugin | none | `monk map` | done |
+| Hover page preview | ✓ | ✓ | App | 4 |
+| Outline (headings) | ✓ | ✓ (TOC block) | App pane, `monk outline` | 1.5 / 4 |
+| Random note | ✓ | none | `monk random`, app command | 1.5 |
+| Related notes / link suggestions | plugin | none | Agent `SUGGESTED_LINK` + semantic search | 3 |
+
+### Structure: properties, types, databases
+
+| Feature | O | A | Monk | Status |
+|---|---|---|---|---|
+| Typed properties (text, number, checkbox, date, list, link) | ✓ | ✓ | Typed values in the graph; types from `.obsidian/types.json` or the type definition | 1.5 |
+| Object types with property schema | none | ✓ | `type:` + `.monk/types/*.toml`; `monk check` reports mismatches | 1.5 |
+| Create from a type, with its template | none | ✓ | `monk new <type> "<title>"` | 1.5 |
+| Database views: table, cards/gallery, list | Bases | Sets | `.base` files evaluated over the vault ([ADR 0007](adr/0007-base-files-for-database-views.md)); `monk base <file>` prints table/JSON/CSV | 1.5 / 4 |
+| Kanban board, calendar views | plugins | ✓ | Base view types `board` and `calendar` | 4 |
+| Formulas and summaries in views | Bases | none | Base formulas → Cypher expressions | 1.5 |
+| Editing cells writes back | Bases | ✓ | Cell edit = frontmatter patch | 4 |
+| Inline database in a note | Bases (` ```base `) | inline set | ` ```base ` blocks rendered in notes | 4 |
+| Collections (hand-picked, ordered) | none | ✓ | `Collection` notes with `items:` | 1.5 |
+| Dataview-style queries | plugin | none | `.base` for most; raw Cypher via `monk query` for the rest | done / 1.5 |
+
+### Organising and navigating
+
+| Feature | O | A | Monk | Status |
+|---|---|---|---|---|
+| File explorer, folders | ✓ | none (flat) | App sidebar | done |
+| Tags, nested tags, tag pane | ✓ | tag relation | Parsed; tag pane in the app | done / 4 |
+| Quick switcher, command palette, custom hotkeys | ✓ | ✓ | Quick switcher in the app; palette and hotkeys next | done / 4 |
+| Tabs, split panes, stacked tabs, workspaces | ✓ | partly | App; layouts saved in `.monk/workspace.json` | 4 |
+| Bookmarks / favourites, pinned items, widgets | ✓ | ✓ | `.monk/bookmarks.toml`, sidebar widgets | 4 |
+| Multiple vaults / spaces | ✓ | ✓ | Vault switcher; Neo4j links across vaults | 2 / 4 |
+| Trash with restore | ✓ (`.trash/`) | ✓ (bin) | `monk rm` moves to `.trash/`; `monk trash list/restore` | done |
+
+### Capture and periodic notes
+
+| Feature | O | A | Monk | Status |
+|---|---|---|---|---|
+| Daily notes, settings from `.obsidian/daily-notes.json` | ✓ | journal | `monk today`, `monk daily <date>` | 1.5 |
+| Weekly / monthly notes | plugin | none | `monk week`, `monk month` | 1.5 |
+| Date pages (everything on a day) | plugin | ✓ | `Date` nodes; `monk day <date>` | 1.5 |
+| Templates with variables | ✓ (+ Templater) | ✓ | `{{title}}`, `{{date:FMT}}`, `{{time}}`, `{{type}}`, prompts | 1.5 |
+| Unique-note / zettel creator | ✓ | none | `monk new --zettel` | 1.5 |
+| Quick capture, global hotkey | none | widget | Capture box in the app and `monk capture`; tray + global hotkey next | done / 4 |
+| Web clipper | ✓ | ✓ | Browser extension → local API → `Bookmark` note | 6 |
+| Audio recorder | ✓ | none | App | 6 |
+| Tasks with due dates, queries | plugin (Tasks) | ✓ (Task type) | `- [ ]` → `Task` nodes, `📅`/`due::` dates; `monk tasks`; toggle by patch | 1.5 |
+
+### Files, media and canvas
+
+| Feature | O | A | Monk | Status |
+|---|---|---|---|---|
+| Attachments (images, PDF, audio, video) | ✓ | ✓ | `File` nodes, attachments folder setting, orphan report | 1.5 |
+| PDF viewing and highlights | ✓ (+ plugins) | view | App viewer; highlights in a sidecar note | 4 |
+| Canvas / whiteboard | ✓ (JSON Canvas) | none | Read `.canvas` into the graph (1.5); render (1.5); edit in the app (4) | 1.5 / 4 |
+| Freehand drawing | plugin (Excalidraw) | none | Drawing cards in the canvas | 6 |
+| Slides from a note | ✓ | none | `---`-separated slides, offline HTML | 6 |
+
+### Search
+
+| Feature | O | A | Monk | Status |
+|---|---|---|---|---|
+| Full-text search | ✓ | ✓ | Relate full-text index | done |
+| Operators: `tag:` `path:` `file:` `line:` `section:` `task:` `[prop:value]`, regex, `-`, `OR` | ✓ | filters | Query parser → Cypher + full-text | 1.5 |
+| Saved and embedded searches | ✓ | sets | Bases, ` ```query ` blocks | 1.5 / 4 |
+| Semantic search | plugins | none | Embeddings + Relate vector index | 3 |
+| Ask questions with citations | plugins | none | `monk ask` | 3 |
+
+### History, safety and privacy
+
+| Feature | O | A | Monk | Status |
+|---|---|---|---|---|
+| File recovery / version history | ✓ (snapshots) | ✓ | Content-addressed snapshots in `.monk/history/` (watch + before every patch); `monk history`, `monk restore` | done |
+| Works fully offline, no account | ✓ | ✓ | Yes, by design | done |
+| End-to-end encrypted sync | Sync (paid) | ✓ | Peer-to-peer sync with E2E encryption | 5 |
+| Encryption at rest | no | ✓ | OS disk encryption recommended; encrypted vault option decided by ADR | 6 |
+
+### Sync, collaboration and sharing
+
+| Feature | O | A | Monk | Status |
+|---|---|---|---|---|
+| Sync between devices | Sync (paid) | ✓ (P2P / network) | Git (`monk git sync`, reviewed pulls) and file-sync tools (Syncthing, iCloud); peer-to-peer later (its own ADR) | done / 5 |
+| Conflict handling | ✓ | CRDT | Conflict copies (Syncthing, Dropbox, Nextcloud, Obsidian, Monk's pulls); `monk conflicts` resolves by patch; CRDT for live P2P | done / 5 |
+| Git history and backup | plugin | none | Built-in git: auto-commit in `monk watch`, `monk git log`/`restore`, push to your remote | done |
+| Shared spaces, roles, invites | none | ✓ | Shared vaults over P2P, viewer/editor roles | 5 |
+| Chat in a space | none | ✓ | Later, if shared vaults land | later |
+| Publish to the web | Publish (paid) | ✓ | `monk publish`: static site (graph, backlinks, search) from `publish: true` notes; you host it | done |
+| Export | PDF, Markdown | Markdown, JSON, PDF | `monk export` (self-contained HTML, PDF via a local Chromium); Markdown bundle, JSON | done / 1.5 |
+| Import | Notion, Evernote, Roam, … | Notion, Markdown, … | Notion, AnyType (Markdown + types), Logseq, Roam, Evernote | 1.5 / 6 |
+
+### Extensibility and platforms
+
+| Feature | O | A | Monk | Status |
+|---|---|---|---|---|
+| Plugins | ✓ (JS) | none | WASM plugins, capability-scoped (read, propose patches, add views/commands), no network by default | 6 |
+| Local API | plugin | ✓ (local API + MCP) | `monk mcp` (3); loopback HTTP API with a token (6) | 3 / 6 |
+| URI scheme / deep links | ✓ | ✓ | `monk://open?vault=…&note=…` | 4 |
+| Themes, CSS snippets | ✓ | light/dark | Light/dark, `.monk/snippets/*.css` | 4 |
+| Desktop (Linux, macOS, Windows) | ✓ | ✓ | `monk-app`, Dioxus over the system webview ([app.md](app.md)) | done / 4 |
+| Mobile | ✓ | ✓ | Dioxus mobile: capture, read, edit | 6 |
+
+### Beyond both
+
+| Feature | Monk |
+|---|---|
+| A Claude agent that reads freely and writes only through approved patches | 3 |
+| Cypher over your vault (`monk query`) | done |
+| Long-term memory across vaults and years (Neo4j) | 2 |
+| Working memory attached to notes, surviving renames | done (identity) / 3 |
+
+## Native versions of popular Obsidian plugins
+
+| Plugin | Monk |
+|---|---|
+| Dataview | Bases and Cypher (`monk query`) |
+| Templater | Templates with variables and prompts (no arbitrary JS) |
+| Tasks | `Task` nodes, `monk tasks`, task base views |
+| Calendar, Periodic Notes | Daily/weekly/monthly notes, calendar base view |
+| Kanban | Board base view |
+| Excalidraw | Canvas with drawing cards |
+| Obsidian Git | Built-in git (`monk git`, done) |
+| Omnisearch, Smart Connections | Full-text + semantic search, agent |
+
+## Decisions to make first
+
+Each gets an ADR before its code. 0006–0010 are decided (see
+[adr/](adr/README.md)); 0007 evaluates `.base` views in Rust rather than
+compiling them to Cypher.
+
+| ADR | Question | Recommendation | Needed by |
+|---|---|---|---|
+| 0006 | Where type definitions and property types live | `.monk/types/<Type>.toml` for types; read `.obsidian/types.json` for property value types and write it back when a type is set, so Obsidian shows the same types | Start of 1.5 |
+| 0007 | Database view format | Obsidian `.base` (YAML), same semantics; Monk-only view types (`board`, `calendar`) as extra view kinds Obsidian skips. Check the current `.base` spec when implementing | 1.5 |
+| 0008 | History store | BLAKE3 content-addressed snapshots in `.monk/history/`, git-ignored, retention by age and size; git stays optional | 1.5 |
+| 0009 | App shell and editor | **Decided:** Dioxus over the system webview, a Rust block editor, no TypeScript ([ADR 0009](adr/0009-dioxus-desktop-app.md)) | done |
+| 0010 | Sync and collaboration | **Decided:** git and file-sync tools first, pulls written as reviewed edits; P2P with a CRDT gets its own ADR ([ADR 0010](adr/0010-sync-with-git-and-file-sync-tools.md)) | done |
+| 0011 | Plugin runtime | WASM components on wasmtime, capability-based | Start of 6 |
+
+## Order of work
+
+1. Finish phase 1 (block refs and attachments move to 1.5).
+2. **Phase 1.5, knowledge model:** properties → types → bases → templates,
+   daily notes, tasks, dates → search operators → history, trash, `monk mv` →
+   canvas, import/export. All headless, all testable from the CLI.
+3. Phase 2 (Neo4j) and phase 3 (agent) as planned. The agent gets the new
+   commands as tools, so it can fill bases, file tasks and use types.
+4. **Phase 4, the app:** the editor and panes on top of the same core.
+5. **Phase 5:** sync, collaboration, publish.
+6. **Phase 6:** plugins, mobile, clipper, the remaining long tail.

@@ -11,6 +11,8 @@ Start with the [project README](../README.md), then:
 | [agent.md](agent.md) | Work on the Claude agent (phase 3 design) |
 | [configuration.md](configuration.md) | Configure a vault, Neo4j or credentials |
 | [cli.md](cli.md) | Use the `monk` command |
+| [app.md](app.md) | Use or build the desktop app (`monk-app`) |
 | [development.md](development.md) | Build, test and contribute |
 | [adr/](adr/) | See why the big decisions were made |
+| [parity.md](parity.md) | See how each Obsidian and AnyType feature maps to Monk, and when |
 | [../PLAN.md](../PLAN.md) | See what's done and what's next |

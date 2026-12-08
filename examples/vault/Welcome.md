@@ -1,6 +1,7 @@
 ---
 title: Welcome to Monk
 tags: [start-here]
+publish: true
 ---
 # Welcome to Monk
 
@@ -11,3 +12,6 @@ locks your knowledge into a database.
 - Read about [[Second Brain|the second-brain idea]].
 - Today's entry: [[2026-12-07]].
 - A note that does not exist yet: [[Spaced Repetition]].
+- Books as a database: open `Reading.base` (table, board, shelf, list and
+  calendar views; edit a cell and the note's frontmatter changes).
+- A whiteboard: [[Monk board.canvas]]. A PDF: [[Monk overview.pdf]].

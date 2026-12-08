@@ -37,6 +37,80 @@ pub struct Config {
     pub graph: GraphConfig,
     pub neo4j: Neo4jConfig,
     pub agent: AgentConfig,
+    pub app: AppConfig,
+    pub history: HistoryConfig,
+    pub git: GitConfig,
+    pub publish: PublishConfig,
+}
+
+/// Built-in git (docs/adr/0010). Off until `monk git init` turns it on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GitConfig {
+    /// Let Monk commit to the vault's repository.
+    pub enabled: bool,
+    /// The `git` executable, a name on `PATH` or an absolute path.
+    pub bin: PathBuf,
+    /// `monk watch` commits changes this often (minutes); 0 turns it off.
+    pub auto_commit_minutes: u32,
+    /// Push after each automatic commit. Pulls are never automatic.
+    pub auto_push: bool,
+}
+
+impl Default for GitConfig {
+    fn default() -> Self {
+        GitConfig {
+            enabled: false,
+            bin: PathBuf::from("git"),
+            auto_commit_minutes: 10,
+            auto_push: false,
+        }
+    }
+}
+
+/// `monk publish`: a static site from `publish: true` notes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PublishConfig {
+    /// Site title; empty uses the vault folder's name.
+    pub title: String,
+    /// Note shown as the home page (id, file name or alias); empty lists
+    /// the published notes.
+    pub home: String,
+    /// Output folder, relative to the vault root. Must be outside the
+    /// vault's notes: under `.monk/`, or anywhere outside the vault.
+    pub out: PathBuf,
+}
+
+impl Default for PublishConfig {
+    fn default() -> Self {
+        PublishConfig {
+            title: String::new(),
+            home: String::new(),
+            out: PathBuf::from(".monk/site"),
+        }
+    }
+}
+
+/// Earlier versions of notes in `.monk/history/` (docs/adr/0008).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HistoryConfig {
+    /// Keep every snapshot this many days; older ones thin out to one per
+    /// note per day.
+    pub keep_days: u32,
+    /// Size cap of the stored versions; the oldest go first. A note's
+    /// newest snapshot is always kept.
+    pub max_mb: u64,
+}
+
+impl Default for HistoryConfig {
+    fn default() -> Self {
+        HistoryConfig {
+            keep_days: 30,
+            max_mb: 500,
+        }
+    }
 }
 
 /// The Relate harness graph: a derived, rebuildable index of the vault plus
@@ -95,6 +169,44 @@ impl Default for AgentConfig {
             model: "claude-opus-5-5".into(),
             effort: "high".into(),
             confirm_writes: true,
+        }
+    }
+}
+
+/// The desktop app and quick capture.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AppConfig {
+    /// Where quick capture puts new notes, relative to the vault root.
+    pub inbox: PathBuf,
+    /// `note`: each capture is a new note in `inbox`. `daily`: captures are
+    /// appended to today's daily note.
+    pub capture: CaptureMode,
+    /// Folder of daily notes (`YYYY-MM-DD.md`), relative to the vault root.
+    pub daily_folder: PathBuf,
+    /// Folder of templates offered by the `/` menu and new notes.
+    pub templates: PathBuf,
+    /// Global shortcut that will open quick capture (not used yet: bind
+    /// `monk capture` to a system shortcut). Empty disables it.
+    pub capture_hotkey: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CaptureMode {
+    #[default]
+    Note,
+    Daily,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        AppConfig {
+            inbox: PathBuf::from("Inbox"),
+            capture: CaptureMode::Note,
+            daily_folder: PathBuf::from("Daily"),
+            templates: PathBuf::from("Templates"),
+            capture_hotkey: "CmdOrCtrl+Alt+Space".into(),
         }
     }
 }

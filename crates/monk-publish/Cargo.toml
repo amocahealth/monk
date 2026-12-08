@@ -1,0 +1,26 @@
+[package]
+name = "monk-publish"
+description = "Publish a Monk vault as a static site, and export notes to HTML and PDF"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+monk-core.workspace = true
+monk-vault.workspace = true
+monk-editor.workspace = true
+monk-graph.workspace = true
+monk-view.workspace = true
+base64.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

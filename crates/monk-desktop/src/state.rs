@@ -1,0 +1,254 @@
+//! The window's state: signals shared through context.
+
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+use dioxus::core::{Runtime, current_scope_id};
+use dioxus::prelude::*;
+use monk_app::NoteMeta;
+use monk_editor::Block;
+use monk_editor::blocks::blocks_of;
+use monk_editor::slash::{SlashItem, SlashTrigger};
+use monk_vault::FileEntry;
+use monk_vault::base::BaseResult;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoteDoc {
+    pub path: String,
+    pub text: String,
+    pub hash: String,
+}
+
+/// What the main pane shows.
+#[derive(Debug, Clone, Default)]
+pub enum View {
+    #[default]
+    Empty,
+    Note(NoteDoc),
+    Base {
+        path: String,
+        view: Option<String>,
+        result: Result<BaseResult, String>,
+    },
+    Image {
+        path: String,
+        url: Option<String>,
+    },
+    Other {
+        path: String,
+    },
+}
+
+impl View {
+    pub fn path(&self) -> Option<&str> {
+        match self {
+            View::Empty => None,
+            View::Note(n) => Some(&n.path),
+            View::Base { path, .. } | View::Image { path, .. } | View::Other { path } => Some(path),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Status {
+    #[default]
+    Saved,
+    Dirty,
+    Saving,
+    /// The file changed on disk since we read it. `current` is its hash
+    /// now, or `None` if it was deleted.
+    Conflict {
+        current: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct Toast {
+    pub id: u64,
+    pub text: String,
+    pub error: bool,
+    pub until: Instant,
+}
+
+pub const TOAST_TIME: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone, Default)]
+pub enum Modal {
+    #[default]
+    None,
+    Switcher,
+    NewNote,
+    /// The block menu, at the pointer.
+    Menu {
+        x: f64,
+        y: f64,
+        block: Block,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Panel {
+    #[default]
+    Backlinks,
+    Search,
+}
+
+/// The block being edited: `from..to` of the note is shown as a textarea.
+/// The blocks around it are kept from when editing started (only the
+/// region changes while editing), the ones after it shifted by the
+/// region's growth.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Edit {
+    pub from: usize,
+    pub to: usize,
+    orig_to: usize,
+    pub before: Vec<Block>,
+    after: Vec<Block>,
+    /// Bumped when Rust rewrites the region other than through the
+    /// textarea: the textarea is uncontrolled, so it is created again with
+    /// the new text.
+    pub version: u64,
+    /// A completion was written into the textarea: the region it should
+    /// now hold, and the caret in it (bytes), for the `input` event that
+    /// follows.
+    pub expect: Option<(String, usize)>,
+}
+
+impl Edit {
+    pub fn new(text: &str, from: usize, to: usize) -> Edit {
+        let blocks = blocks_of(text);
+        Edit {
+            from,
+            to,
+            orig_to: to,
+            before: blocks
+                .iter()
+                .copied()
+                .filter(|b| b.to <= from && b.from < from)
+                .collect(),
+            after: blocks
+                .into_iter()
+                .filter(|b| b.from >= to && b.from > from)
+                .collect(),
+            version: 0,
+            expect: None,
+        }
+    }
+
+    pub fn after(&self) -> Vec<Block> {
+        let grown = self.to as isize - self.orig_to as isize;
+        self.after
+            .iter()
+            .map(|b| Block {
+                from: b.from.saturating_add_signed(grown),
+                to: b.to.saturating_add_signed(grown),
+                kind: b.kind,
+            })
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum CompletionKind {
+    Slash(SlashTrigger),
+    Link { open: usize },
+    Tag { start: usize },
+}
+
+#[derive(Debug, Clone)]
+pub enum CompletionAction {
+    Slash(&'static SlashItem),
+    Template(String),
+    Link(String),
+    Tag(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct CompletionItem {
+    pub label: String,
+    pub detail: String,
+    pub action: CompletionAction,
+}
+
+/// An open `/`, `[[` or `#` menu under the editing textarea.
+#[derive(Debug, Clone)]
+pub struct Completion {
+    pub kind: CompletionKind,
+    pub cursor: usize,
+    pub items: Vec<CompletionItem>,
+    pub selected: usize,
+}
+
+/// Every signal of the window. `Copy`: pass it around freely, and take a
+/// `mut` copy to write.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Ui {
+    pub files: Signal<Vec<FileEntry>>,
+    pub notes: Signal<Vec<NoteMeta>>,
+    pub view: Signal<View>,
+    pub status: Signal<Status>,
+    pub toasts: Signal<VecDeque<Toast>>,
+    pub modal: Signal<Modal>,
+    pub panel: Signal<Panel>,
+    pub search: Signal<String>,
+    pub edit: Signal<Option<Edit>>,
+    pub completion: Signal<Option<Completion>>,
+    /// Bumped by every edit; a scheduled save runs only if it is unchanged.
+    pub save_gen: Signal<u64>,
+    /// Bumped whenever the vault changes on disk.
+    pub rev: Signal<u64>,
+    /// The window's root component: background tasks belong to it, so they
+    /// outlive the component that started them (a save after the editor
+    /// closed) and never outlive the signals they use.
+    pub scope: ScopeId,
+}
+
+impl Ui {
+    /// Create the signals and share them with every component below.
+    pub fn provide() -> Ui {
+        let ui = Ui {
+            files: use_signal(Vec::new),
+            notes: use_signal(Vec::new),
+            view: use_signal(View::default),
+            status: use_signal(Status::default),
+            toasts: use_signal(VecDeque::new),
+            modal: use_signal(Modal::default),
+            panel: use_signal(Panel::default),
+            search: use_signal(String::new),
+            edit: use_signal(|| None),
+            completion: use_signal(|| None),
+            save_gen: use_signal(|| 0),
+            rev: use_signal(|| 0),
+            scope: current_scope_id(),
+        };
+        use_context_provider(|| ui)
+    }
+
+    /// Run `task` in the window's root scope (see [`Ui::scope`]).
+    pub fn spawn(self, task: impl Future<Output = ()> + 'static) {
+        Runtime::current().spawn(self.scope, task);
+    }
+
+    pub fn toast(mut self, text: impl Into<String>, error: bool) {
+        let mut toasts = self.toasts.write();
+        let id = toasts.back().map_or(0, |t| t.id + 1);
+        toasts.push_back(Toast {
+            id,
+            text: text.into(),
+            error,
+            until: Instant::now() + TOAST_TIME,
+        });
+    }
+
+    pub fn error(self, text: impl Into<String>) {
+        self.toast(text, true);
+    }
+
+    /// The open note's text, if a note is open.
+    pub fn note(&self) -> Option<NoteDoc> {
+        match &*self.view.peek() {
+            View::Note(n) => Some(n.clone()),
+            _ => None,
+        }
+    }
+}

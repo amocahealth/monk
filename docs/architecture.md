@@ -7,24 +7,36 @@ has a single job.
 flowchart TB
     subgraph Interfaces
         CLI["monk-cli<br/>(today)"]
-        APP["desktop app<br/>(phase 4)"]
+        APP["monk-desktop<br/>desktop app (phase 4)"]
         MCP["MCP server<br/>(phase 3)"]
     end
     subgraph Intelligence
         AGENT["monk-agent<br/>Claude loop + tools (phase 3)"]
+    end
+    subgraph App["App core"]
+        APPCORE["monk-app<br/>vault state, saves, views, capture"]
+        EDITOR["monk-editor<br/>blocks, live-preview model"]
     end
     subgraph Knowledge
         GRAPH["monk-graph<br/>Relate client, schema, sync, queries"]
         VIEW["monk-view<br/>mind map / graph rendering"]
         LTM["monk-memory<br/>Neo4j promotion + recall (phase 2)"]
     end
+    subgraph Sharing
+        GIT["monk-git<br/>commits, reviewed pulls"]
+        PUB["monk-publish<br/>static site, export"]
+    end
     subgraph Foundation
         VAULT["monk-vault<br/>scan, parse, resolve links"]
         CORE["monk-core<br/>Note, NoteId, Link, Config"]
     end
-    CLI --> GRAPH & VAULT & VIEW
+    CLI --> GRAPH & VAULT & VIEW & GIT & PUB
+    GIT --> VAULT
+    PUB --> VAULT & VIEW & EDITOR
     VIEW --> GRAPH
-    APP --> AGENT
+    APP --> APPCORE & EDITOR
+    APPCORE --> GRAPH & VAULT
+    APP -.-> AGENT
     MCP --> AGENT
     AGENT --> GRAPH & LTM & VAULT
     LTM --> GRAPH
@@ -37,10 +49,14 @@ flowchart TB
 | `monk-vault` | done | Read Markdown into `Note`s and resolve links | Write to the vault |
 | `monk-graph` | done | Drive `relate`, own the harness schema, sync, queries | Interpolate values into Cypher |
 | `monk-view` | done | Render a map subgraph as offline HTML (mind map and graph views), Mermaid or JSON | Load anything from the network; query the graph itself |
+| `monk-git` | done | Built-in git: commits, history, pulls planned with `merge-tree` and written as `FileOp`s, push | Let git write the working tree; commit to a vault where git is not enabled |
+| `monk-publish` | done | Static site from `publish: true` notes; single-note HTML/PDF export | Load anything remote; show a note that is not published |
 | `monk-cli` | done | The `monk` binary | Hold logic that belongs in a library crate |
 | `monk-memory` | phase 2 | Promote to and recall from Neo4j | Delete anything in Neo4j by itself |
 | `monk-agent` | phase 3 | Claude Messages API loop, tool registry, approvals | Write without an approved proposal |
-| `monk-app` | phase 4 | Desktop UI (Tauri) | Bypass the agent's approval flow |
+| `monk-app` | phase 4 | The app's core, no GUI: vault state, hash-checked saves, `.base` views, capture, watching, graph sync | Write except through `monk-vault`'s checked paths |
+| `monk-editor` | phase 4 | The editor model, no GUI: blocks, moves, turn into, live-preview rendering, slash menu, fuzzy matching | Do I/O |
+| `monk-desktop` | phase 4 | The `monk-app` window (Dioxus): draws state, forwards events ([app.md](app.md)) | Hold logic that belongs in `monk-app` or `monk-editor`; load anything from the network |
 
 ## Data flow
 
@@ -55,8 +71,35 @@ flowchart TB
 3. `monk-graph::sync_vault` reads the `id → hash` map from the graph and
    rewrites only the notes whose hash changed. It deletes notes whose files are
    gone. It rebuilds every `LINKS_TO`/`TAGGED` edge, because a newly created
-   note can resolve a link written in an unchanged one. All of this runs in
-   **one Relate transaction**: either the whole sync applies or none of it does.
+   note can resolve a link written in an unchanged one. A note that vanished
+   and a new one with the identical hash (one-to-one) is a rename: the node's
+   `id` changes in place and the old one is kept in `former_ids`. All of this
+   runs in **one Relate transaction**: either the whole sync applies or none of
+   it does.
+
+### Writing notes (`monk_vault::edit`)
+
+The only code that writes `.md` files. A change is a `Patch` (path, the hash
+of the text it was computed from, new text, changed lines). Callers show the
+changed lines first; `Vault::apply_patch` re-reads the file, writes only if
+the hash still matches, and replaces it atomically. `monk fix-links` builds its
+patches with `Vault::plan_link_fixes`, which rewrites link targets in place
+using the parser's own regexes, so it finds links exactly where indexing does.
+See [ADR 0005](adr/0005-vault-edits-are-reviewed-patches.md).
+
+Changes to which files exist are `FileOp`s (move, trash, restore), planned by
+`Vault::plan_move`/`plan_trash`/`plan_restore` and carried out by
+`Vault::apply_op`, with the same hash check; a move never replaces a file.
+`FileOp::Put` creates a file or replaces one that still has a given hash;
+`monk-git` uses it (and `FileOp::Trash`) to write a pull, and `monk
+conflicts` to keep a conflict copy's content. Puts and trash may also reach
+the settings that sync with a vault (`.obsidian/`, `.monk/config.toml`,
+`.monk/types/`), never `.git/` or Monk's local state
+([ADR 0010](adr/0010-sync-with-git-and-file-sync-tools.md)).
+`plan_move` resolves every link before and after the move and rewrites only
+those whose target would change. Before any of these writes, the version
+being replaced goes to `monk_vault::history` (`.monk/history/`, [ADR
+0008](adr/0008-history-snapshots.md)).
 
 ### Watching (`monk watch`)
 
@@ -138,4 +181,9 @@ sequenceDiagram
 | Relate for the harness graph | Embedded, no server, openCypher, transactions, full-text and vector indexes, `push` into Neo4j | [0002](adr/0002-relate-as-the-harness-graph.md) |
 | Neo4j for long-term memory | Mature server, Bolt ecosystem, browser and Bloom tooling, scales past one vault | [0003](adr/0003-neo4j-for-long-term-memory.md) |
 | Claude over the Messages API, our own loop | Rust has no official SDK; writes need human approval; the vault stays local | [0004](adr/0004-agent-on-the-messages-api.md) |
+| Reviewed, hash-checked patches for every write | The notes are the user's; editors and sync clients write them too | [0005](adr/0005-vault-edits-are-reviewed-patches.md) |
+| Types in `.monk/types/`, value types in `.obsidian/types.json` | AnyType-style types without changing how Obsidian sees the vault | [0006](adr/0006-types-and-property-types.md) |
+| Obsidian `.base` for database views, evaluated in Rust | Same files in both apps; Bases expressions map poorly to Cypher | [0007](adr/0007-base-files-for-database-views.md) |
+| Content-addressed snapshots for history | Undo without needing git or touching the user's repository | [0008](adr/0008-history-snapshots.md) |
+| Dioxus desktop app with a Rust block editor | One language and test suite; the page loads nothing | [0009](adr/0009-dioxus-desktop-app.md) |
 | Rust | One fast binary, low memory, safe concurrency for a long-running app | — |

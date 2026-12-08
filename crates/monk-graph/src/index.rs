@@ -4,6 +4,7 @@
 use std::thread;
 use std::time::Duration;
 
+use monk_core::Note;
 use monk_vault::{ScanIssue, Vault, VaultError};
 
 use crate::{GraphError, Relate, SyncReport, sync_vault};
@@ -18,7 +19,8 @@ pub enum IndexError {
 
 #[derive(Debug)]
 pub struct IndexOutcome {
-    pub notes: usize,
+    /// The scan that was synced, sorted by id.
+    pub notes: Vec<Note>,
     /// Files that could not be read; they were left out of the graph.
     pub issues: Vec<ScanIssue>,
     pub report: SyncReport,
@@ -40,7 +42,7 @@ pub fn index_vault(
         match sync_vault(relate, &scan.notes) {
             Ok(report) => {
                 return Ok(IndexOutcome {
-                    notes: scan.notes.len(),
+                    notes: scan.notes,
                     issues: scan.issues,
                     report,
                 });

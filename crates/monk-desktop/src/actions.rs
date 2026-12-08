@@ -1,0 +1,568 @@
+//! What the UI does: every call into the app core goes through here.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::mem::DropGuard;
+use std::time::Duration;
+
+use base64::Engine as _;
+use chrono::Local;
+use dioxus::prelude::*;
+use monk_app::Changes;
+use monk_editor::blocks::frontmatter_end;
+use monk_editor::path::{base_name, ext_of, is_image};
+use monk_editor::slash::{self, complete_link, insert_snippet};
+use monk_editor::{Change, byte_to_utf16, fuzzy::fuzzy_filter};
+use monk_vault::{FileKind, Saved};
+use serde_json::Map;
+
+use crate::bridge;
+use crate::open;
+use crate::session::Session;
+use crate::state::{
+    Completion, CompletionAction, CompletionItem, CompletionKind, Edit, Modal, NoteDoc, Status, Ui,
+    View,
+};
+
+/// Quiet time after the last keystroke before a note is saved.
+const SAVE_DELAY: Duration = Duration::from_millis(600);
+/// Embedded images larger than this are not shown inline.
+const MAX_IMAGE: usize = 16 * 1024 * 1024;
+
+pub fn refresh_lists(s: &Session, mut ui: Ui) {
+    match s.app.files() {
+        Ok(files) => ui.files.set(files),
+        Err(e) => ui.error(format!("cannot list files: {e}")),
+    }
+    ui.notes.set(s.app.note_index());
+}
+
+/// Open a vault file in the main pane, saving the current note first.
+pub fn open(s: &Session, mut ui: Ui, path: &str) {
+    if *ui.status.peek() == Status::Dirty {
+        save_now(s, ui);
+    }
+    ui.edit.set(None);
+    ui.completion.set(None);
+    ui.modal.set(Modal::None);
+    ui.status.set(Status::Saved);
+    let view = match ext_of(path).as_str() {
+        "md" => match s.app.read(path) {
+            Ok(doc) => View::Note(NoteDoc {
+                path: doc.path,
+                text: doc.text,
+                hash: doc.hash,
+            }),
+            Err(e) => return ui.error(format!("cannot open {path}: {e}")),
+        },
+        "base" => View::Base {
+            path: path.to_owned(),
+            view: None,
+            result: s.app.base(path, None).map_err(|e| e.to_string()),
+        },
+        _ if is_image(path) => View::Image {
+            path: path.to_owned(),
+            url: data_url(s, path),
+        },
+        _ => View::Other {
+            path: path.to_owned(),
+        },
+    };
+    ui.view.set(view);
+}
+
+/// Run another view of the open `.base` file.
+pub fn base_view(s: &Session, mut ui: Ui, view: String) {
+    let path = match &*ui.view.peek() {
+        View::Base { path, .. } => path.clone(),
+        _ => return,
+    };
+    let result = s.app.base(&path, Some(&view)).map_err(|e| e.to_string());
+    ui.view.set(View::Base {
+        path,
+        view: Some(view),
+        result,
+    });
+}
+
+/// Save the open note now if it has unsaved changes.
+pub fn save_now(s: &Session, mut ui: Ui) {
+    let Some(note) = ui.note() else { return };
+    if *ui.status.peek() != Status::Dirty {
+        return;
+    }
+    ui.status.set(Status::Saving);
+    // Whatever happens below, never leave the status stuck at "Saving".
+    let _unstick = DropGuard::new(ui, |mut ui| {
+        if *ui.status.peek() == Status::Saving {
+            ui.status.set(Status::Dirty);
+        }
+    });
+    match s.app.save(&note.path, Some(&note.hash), &note.text) {
+        Ok(Saved::Written { hash }) => {
+            if let View::Note(n) = &mut *ui.view.write()
+                && n.path == note.path
+            {
+                n.hash = hash;
+            }
+            // Typing since the save started keeps the note dirty.
+            let unchanged = ui.note().is_some_and(|n| n.text == note.text);
+            ui.status.set(if unchanged {
+                Status::Saved
+            } else {
+                Status::Dirty
+            });
+        }
+        Ok(Saved::Conflict { current }) => ui.status.set(Status::Conflict { current }),
+        Err(e) => ui.error(format!("cannot save {}: {e}", note.path)),
+    }
+}
+
+/// Save after a quiet moment; every edit pushes the save back.
+pub fn schedule_save(s: &Session, mut ui: Ui) {
+    if matches!(*ui.status.peek(), Status::Conflict { .. }) {
+        return;
+    }
+    ui.status.set(Status::Dirty);
+    let generation = *ui.save_gen.peek() + 1;
+    ui.save_gen.set(generation);
+    let s = s.clone();
+    // Not tied to the component that typed: closing the editor must not
+    // cancel the save.
+    ui.spawn(async move {
+        tokio::time::sleep(SAVE_DELAY).await;
+        if *ui.save_gen.peek() == generation {
+            save_now(&s, ui);
+        }
+    });
+}
+
+/// Apply an edit to the open note, keep the editing region in step and
+/// schedule a save.
+pub fn apply_change(s: &Session, ui: Ui, change: &Change) {
+    change_text(s, ui, change, false);
+}
+
+/// `typed`: the change is what the textarea already shows, so it must not
+/// be drawn again (that would race the next keystroke).
+fn change_text(s: &Session, mut ui: Ui, change: &Change, typed: bool) {
+    {
+        let mut view = ui.view.write();
+        let View::Note(note) = &mut *view else { return };
+        note.text = change.apply(&note.text);
+    }
+    // Decide against the region as it was before this change.
+    let inside = ui
+        .edit
+        .peek()
+        .as_ref()
+        .map(|e| change.from >= e.from && change.to <= e.to);
+    match inside {
+        Some(true) => {
+            if let Some(edit) = &mut *ui.edit.write() {
+                edit.to = edit.to + change.insert.len() - (change.to - change.from);
+                if !typed {
+                    edit.version += 1;
+                }
+            }
+        }
+        // The change reached outside the region (a block menu action, a
+        // task box): the kept blocks are stale.
+        Some(false) => ui.edit.set(None),
+        None => {}
+    }
+    schedule_save(s, ui);
+}
+
+/// Replace the editing region with what the textarea holds, then update
+/// the `/`, `[[` and `#` menu for the caret. The caret is worked out from
+/// the change itself: asking the webview for it is a round trip that
+/// typing overtakes.
+pub fn edit_region(s: &Session, mut ui: Ui, value: &str) {
+    let (Some(edit), Some(note)) = (ui.edit.peek().clone(), ui.note()) else {
+        return;
+    };
+    let caret = match &edit.expect {
+        Some((text, caret)) if text == value => *caret,
+        _ => monk_editor::caret_after(&note.text[edit.from..edit.to], value),
+    };
+    if edit.expect.is_some()
+        && let Some(e) = &mut *ui.edit.write()
+    {
+        e.expect = None;
+    }
+    let caret = edit.from + caret;
+    change_text(s, ui, &Change::new(edit.from, edit.to, value), true);
+    complete_at(s, ui, caret);
+}
+
+pub fn begin_edit(mut ui: Ui, from: usize, to: usize) {
+    let Some(note) = ui.note() else { return };
+    ui.completion.set(None);
+    ui.edit.set(Some(Edit::new(&note.text, from, to)));
+}
+
+/// Start editing a new, empty block at the end of the note.
+pub fn append_block(s: &Session, ui: Ui) {
+    let Some(note) = ui.note() else { return };
+    let text = &note.text;
+    let body_empty = text[frontmatter_end(text)..].trim().is_empty();
+    let sep = match () {
+        _ if body_empty => "",
+        _ if text.ends_with("\n\n") => "",
+        _ if text.ends_with('\n') => "\n",
+        _ => "\n\n",
+    };
+    let at = if body_empty {
+        text.len()
+    } else {
+        text.len() + sep.len()
+    };
+    if !sep.is_empty() {
+        apply_change(s, ui, &Change::new(text.len(), text.len(), sep));
+    }
+    begin_edit(ui, at, at);
+}
+
+pub fn end_edit(mut ui: Ui) {
+    ui.completion.set(None);
+    ui.edit.set(None);
+}
+
+/// Open a link target: a web link outside, a note (or file) inside, and a
+/// note that does not exist yet is created, as in Obsidian.
+pub fn open_link(s: &Session, ui: Ui, target: &str) {
+    if open::is_external(target) {
+        if let Err(e) = open::external(target) {
+            ui.error(e.to_string());
+        }
+        return;
+    }
+    let target = target.trim();
+    if target.is_empty() {
+        return;
+    }
+    if let Some(path) = s.app.resolve(target).or_else(|| find_file(ui, target)) {
+        return open(s, ui, &path);
+    }
+    match s.app.create_note("", target, None, &Map::new()) {
+        Ok(doc) => {
+            refresh_lists(s, ui);
+            open(s, ui, &doc.path);
+            ui.toast(format!("Created {}", doc.path), false);
+        }
+        Err(e) => ui.error(format!("cannot create {target}: {e}")),
+    }
+}
+
+/// A vault file by path or by file name (attachments are linked by name).
+pub fn find_file(ui: Ui, target: &str) -> Option<String> {
+    let files = ui.files.peek();
+    let suffix = format!("/{target}");
+    files
+        .iter()
+        .filter(|f| f.kind != FileKind::Folder)
+        .find(|f| f.path == target || f.path.ends_with(&suffix))
+        .map(|f| f.path.clone())
+}
+
+thread_local! {
+    /// Data URLs of embedded images, by path. Cleared when the vault changes.
+    static IMAGES: RefCell<HashMap<String, Option<String>>> = RefCell::new(HashMap::new());
+}
+
+/// An image embed as a `data:` URL, so the page never loads a file or a
+/// network URL itself.
+pub fn image_url(s: &Session, ui: Ui, target: &str) -> Option<String> {
+    let path = find_file(ui, target)?;
+    IMAGES.with_borrow_mut(|cache| {
+        cache
+            .entry(path.clone())
+            .or_insert_with(|| data_url(s, &path))
+            .clone()
+    })
+}
+
+fn data_url(s: &Session, path: &str) -> Option<String> {
+    let bytes = s
+        .app
+        .read_bytes(path)
+        .ok()
+        .filter(|b| b.len() <= MAX_IMAGE)?;
+    let mime = match ext_of(path).as_str() {
+        "jpg" | "jpeg" => "jpeg".to_owned(),
+        // In an <img>, an SVG's scripts never run.
+        "svg" => "svg+xml".to_owned(),
+        ext @ ("png" | "gif" | "webp" | "bmp" | "avif") => ext.to_owned(),
+        _ => return None,
+    };
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Some(format!("data:image/{mime};base64,{data}"))
+}
+
+/// `title` may name a folder: `Ideas/Rust UI` creates `Rust UI.md` in
+/// `Ideas/`.
+pub fn new_note(s: &Session, ui: Ui, title: &str) {
+    let (folder, name) = title.rsplit_once('/').unwrap_or(("", title));
+    match s.app.create_note(folder.trim(), name, None, &Map::new()) {
+        Ok(doc) => {
+            refresh_lists(s, ui);
+            open(s, ui, &doc.path);
+            append_block(s, ui);
+        }
+        Err(e) => ui.error(format!("cannot create {title}: {e}")),
+    }
+}
+
+pub fn daily(s: &Session, ui: Ui) {
+    match s.app.daily(None) {
+        Ok(doc) => {
+            refresh_lists(s, ui);
+            open(s, ui, &doc.path);
+        }
+        Err(e) => ui.error(format!("cannot open today's note: {e}")),
+    }
+}
+
+pub fn capture(s: &Session, ui: Ui, text: &str) -> bool {
+    match s.app.capture(text) {
+        Ok(out) => {
+            refresh_lists(s, ui);
+            let verb = if out.created {
+                "Captured to"
+            } else {
+                "Added to"
+            };
+            ui.toast(format!("{verb} {}", out.path), false);
+            true
+        }
+        Err(e) => {
+            ui.error(e.to_string());
+            false
+        }
+    }
+}
+
+/// The vault changed on disk (our own saves included).
+pub fn on_changes(s: &Session, mut ui: Ui, changes: &Changes) {
+    IMAGES.with_borrow_mut(HashMap::clear);
+    refresh_lists(s, ui);
+    ui.rev.with_mut(|r| *r += 1);
+    let open_path = ui.view.peek().path().map(str::to_owned);
+    let Some(path) = open_path.filter(|p| changes.paths.contains(p)) else {
+        return;
+    };
+    match ext_of(&path).as_str() {
+        "md" => {
+            let Some(note) = ui.note() else { return };
+            let current = s.app.read(&path).ok();
+            if current.as_ref().is_some_and(|d| d.hash == note.hash) {
+                return; // our own save
+            }
+            let status = ui.status.peek().clone();
+            match (&status, current) {
+                (Status::Saved, Some(doc)) => {
+                    ui.edit.set(None);
+                    ui.view.set(View::Note(NoteDoc {
+                        path: doc.path,
+                        text: doc.text,
+                        hash: doc.hash,
+                    }));
+                }
+                (Status::Saved, None) => ui.status.set(Status::Conflict { current: None }),
+                (_, doc) => ui.status.set(Status::Conflict {
+                    current: doc.map(|d| d.hash),
+                }),
+            }
+        }
+        "base" => {
+            let shown = match &*ui.view.peek() {
+                View::Base { view, .. } => Some(view.clone()),
+                _ => None,
+            };
+            if let Some(view) = shown {
+                let result = s
+                    .app
+                    .base(&path, view.as_deref())
+                    .map_err(|e| e.to_string());
+                ui.view.set(View::Base { path, view, result });
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Conflict: drop our changes and load what is on disk.
+pub fn reload(s: &Session, mut ui: Ui) {
+    let Some(path) = ui.view.peek().path().map(str::to_owned) else {
+        return;
+    };
+    ui.status.set(Status::Saved);
+    open(s, ui, &path);
+}
+
+/// Conflict: write our text over what is on disk.
+pub fn overwrite(s: &Session, mut ui: Ui) {
+    let Some(note) = ui.note() else { return };
+    let Status::Conflict { current } = ui.status.peek().clone() else {
+        return;
+    };
+    match s.app.save(&note.path, current.as_deref(), &note.text) {
+        Ok(Saved::Written { hash }) => {
+            if let View::Note(n) = &mut *ui.view.write() {
+                n.hash = hash;
+            }
+            ui.status.set(Status::Saved);
+        }
+        Ok(Saved::Conflict { current }) => ui.status.set(Status::Conflict { current }),
+        Err(e) => ui.error(format!("cannot save {}: {e}", note.path)),
+    }
+}
+
+// ---------------------------------------------------------------- completion
+
+/// Work out which menu (if any) belongs at `cursor` in the open note.
+pub fn complete_at(s: &Session, mut ui: Ui, cursor: usize) {
+    let Some(note) = ui.note() else { return };
+    let text = &note.text;
+    let completion = if let Some(trigger) = slash::slash_trigger(text, cursor) {
+        let mut items: Vec<CompletionItem> =
+            slash::match_slash(&trigger.query, trigger.at_line_start)
+                .into_iter()
+                .map(|i| CompletionItem {
+                    label: i.label.to_owned(),
+                    detail: i.detail.to_owned(),
+                    action: CompletionAction::Slash(i),
+                })
+                .collect();
+        let q = trigger.query.to_lowercase();
+        items.extend(
+            s.app
+                .templates()
+                .into_iter()
+                .filter(|t| base_name(t).to_lowercase().contains(&q))
+                .map(|t| CompletionItem {
+                    label: format!("Template: {}", base_name(&t)),
+                    detail: t.clone(),
+                    action: CompletionAction::Template(t),
+                }),
+        );
+        Some((CompletionKind::Slash(trigger), items))
+    } else if let Some((open, query)) = slash::link_trigger(text, cursor) {
+        let notes = ui.notes.peek();
+        let items = fuzzy_filter(
+            query,
+            &notes,
+            |n| {
+                let mut keys = vec![n.title.as_str(), n.path.as_str()];
+                keys.extend(n.aliases.iter().map(String::as_str));
+                keys
+            },
+            20,
+        )
+        .into_iter()
+        .map(|n| CompletionItem {
+            label: n.title.clone(),
+            detail: n.path.clone(),
+            action: CompletionAction::Link(base_name(&n.path).to_owned()),
+        })
+        .collect();
+        Some((CompletionKind::Link { open }, items))
+    } else if let Some((start, query)) = slash::tag_trigger(text, cursor)
+        && !query.is_empty()
+    {
+        let q = query.to_lowercase();
+        let items = s
+            .app
+            .tags()
+            .into_iter()
+            .filter(|(t, _)| t.to_lowercase().starts_with(&q) && t.as_str() != query)
+            .take(20)
+            .map(|(t, n)| CompletionItem {
+                label: format!("#{t}"),
+                detail: format!("{n}"),
+                action: CompletionAction::Tag(t),
+            })
+            .collect();
+        Some((CompletionKind::Tag { start }, items))
+    } else {
+        None
+    };
+    ui.completion.set(completion.and_then(|(kind, items)| {
+        (!items.is_empty()).then_some(Completion {
+            kind,
+            cursor,
+            items,
+            selected: 0,
+        })
+    }));
+}
+
+/// Apply the menu's item `index`.
+pub fn accept_completion(s: &Session, mut ui: Ui, index: usize) {
+    let Some(c) = ui.completion.peek().clone() else {
+        return;
+    };
+    let Some(item) = c.items.get(index).cloned() else {
+        return;
+    };
+    let Some(note) = ui.note() else { return };
+    let now = Local::now();
+    let (today, time) = (
+        now.format("%Y-%m-%d").to_string(),
+        now.format("%H:%M").to_string(),
+    );
+    // Replace the whole word typed after the trigger, even if letters came
+    // in after the menu last looked at the caret.
+    let limit = ui.edit.peek().as_ref().map_or(note.text.len(), |e| e.to);
+    let part = match c.kind {
+        CompletionKind::Slash(_) => slash::is_slash_char,
+        CompletionKind::Link { .. } => slash::is_link_char,
+        CompletionKind::Tag { .. } => slash::is_tag_char,
+    };
+    let end = slash::word_end(&note.text, c.cursor, limit, part);
+    let (change, cursor) = match (&c.kind, &item.action) {
+        (CompletionKind::Slash(t), CompletionAction::Slash(i)) => {
+            slash::apply_slash(t, i, end, &today, &time)
+        }
+        (CompletionKind::Slash(t), CompletionAction::Template(path)) => {
+            let title = base_name(&note.path).to_owned();
+            let body = match s.app.read(path) {
+                Ok(doc) => monk_app::render_template(&doc.text, &title, &now),
+                Err(e) => return ui.error(format!("cannot read {path}: {e}")),
+            };
+            insert_snippet(t.slash, end, &body)
+        }
+        (CompletionKind::Link { open }, CompletionAction::Link(target)) => {
+            complete_link(&note.text, *open, end, target)
+        }
+        (CompletionKind::Tag { start }, CompletionAction::Tag(tag)) => {
+            (Change::new(*start, end, tag.clone()), start + tag.len())
+        }
+        _ => return,
+    };
+    ui.completion.set(None);
+    // The textarea holds the truth while editing (it may already have
+    // letters Rust has not seen), so the change is made there, and its
+    // `input` event brings the result back through `edit_region`, which
+    // opens the next menu if there is one (`/link` leaves `[[`).
+    let Some(edit) = ui.edit.peek().clone() else {
+        return;
+    };
+    if change.from < edit.from || change.to > edit.to {
+        return;
+    }
+    let region = &note.text[edit.from..edit.to];
+    let (from, to) = (change.from - edit.from, change.to - edit.from);
+    let expected = Change::new(from, to, change.insert.as_str()).apply(region);
+    let caret = cursor - edit.from;
+    bridge::replace_in_editor(
+        byte_to_utf16(region, from),
+        byte_to_utf16(region, to),
+        &change.insert,
+        byte_to_utf16(&expected, caret),
+    );
+    if let Some(e) = &mut *ui.edit.write() {
+        e.expect = Some((expected, caret));
+    }
+}

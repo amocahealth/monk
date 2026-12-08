@@ -1,0 +1,6 @@
+# Pinned to beta for Rust 1.101 (stable on 2026-12-24). On that day switch
+# `channel` to "1.101" (see PLAN.md, "Toolchain"). CI reads this file too.
+[toolchain]
+channel = "beta"
+components = ["rustfmt", "clippy", "rust-src"]
+profile = "minimal"

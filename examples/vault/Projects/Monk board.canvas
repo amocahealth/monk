@@ -1,0 +1,15 @@
+{
+  "nodes": [
+    {"id": "goal", "type": "text", "x": -420, "y": -200, "width": 300, "height": 120, "color": "4", "text": "## Goal\nA second brain that stays **plain Markdown**."},
+    {"id": "monk", "type": "file", "x": -40, "y": -230, "width": 340, "height": 220, "file": "Projects/Monk.md"},
+    {"id": "idea", "type": "file", "x": -40, "y": 60, "width": 340, "height": 180, "file": "Concepts/Second Brain.md"},
+    {"id": "books", "type": "file", "x": 380, "y": -230, "width": 320, "height": 180, "file": "Reading.base"},
+    {"id": "next", "type": "text", "x": -420, "y": 60, "width": 300, "height": 140, "color": "6", "text": "Next\n- typed notes\n- the agent\n- sync"},
+    {"id": "group", "type": "group", "x": -460, "y": -260, "width": 1200, "height": 540, "label": "Monk"}
+  ],
+  "edges": [
+    {"id": "e1", "fromNode": "goal", "fromSide": "right", "toNode": "monk", "toSide": "left", "label": "drives"},
+    {"id": "e2", "fromNode": "monk", "fromSide": "bottom", "toNode": "idea", "toSide": "top"},
+    {"id": "e3", "fromNode": "next", "fromSide": "right", "toNode": "idea", "toSide": "left", "toEnd": "arrow"}
+  ]
+}

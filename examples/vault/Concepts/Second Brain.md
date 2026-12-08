@@ -1,5 +1,6 @@
 ---
 tags: [concept, pkm]
+publish: true
 ---
 # Second Brain
 

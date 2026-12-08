@@ -1,0 +1,19 @@
+[package]
+name = "monk-git"
+description = "Built-in git for a Monk vault: commits, history, reviewed pulls, push"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+monk-vault.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

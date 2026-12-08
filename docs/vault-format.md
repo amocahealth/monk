@@ -7,10 +7,13 @@ already use Obsidian, your vault works unchanged. Monk ignores `.obsidian/`.
 my-vault/
 ├── .monk/
 │   ├── config.toml      # Monk settings (safe to commit)
-│   ├── .gitignore       # ignores graph/, views/ and *.env
+│   ├── .gitignore       # ignores graph/, views/, history/, trash.jsonl and *.env
 │   ├── graph/           # Relate harness graph (derived, git-ignored)
 │   ├── views/           # maps written by `monk map` (git-ignored)
+│   ├── history/         # earlier note versions (git-ignored, ADR 0008)
+│   ├── trash.jsonl      # where trashed files came from (git-ignored)
 │   └── neo4j.env        # Neo4j credentials (git-ignored, optional)
+├── .trash/              # deleted files, as in Obsidian (`monk rm`)
 ├── Welcome.md
 └── Projects/
     └── Monk.md
@@ -55,12 +58,27 @@ If several notes share a name, the one with the shortest path wins, which is
 the one closest to the vault root, as in Obsidian. A link that matches nothing
 points to a `Missing` node. `monk stats` counts these as `missing_links`.
 
+## Publishing and sync
+
+- `publish: true` in a note's properties puts it on the site `monk publish`
+  builds; `publish: false` keeps it off even with `--all`. Obsidian Publish
+  reads the same key.
+- `%%comments%%` never reach a published page or an export.
+- Conflict copies are recognized by name: `Note.sync-conflict-YYYYMMDD-HHMMSS-ID.md`
+  (Syncthing) and `Note (… conflicted copy …).md` (Dropbox, Nextcloud,
+  Obsidian, `monk git pull`). They are ordinary notes until `monk conflicts
+  resolve` settles them.
+
 ## What Monk never does to your files
 
-- It never rewrites a file during indexing.
+- It never rewrites a file during indexing or watching.
 - It never adds frontmatter on its own.
+- `monk fix-links` changes only link targets that use a renamed note's old
+  name, shows each line first, and writes only with `--apply`.
 - The agent (phase 3) changes files only through a diff you approve, and it
   keeps your formatting.
+- It never commits to git unless you ran `monk git init` for the vault, and
+  a pull changes notes only with `--apply`, through the same reviewed writes.
 
 ## Not yet supported
 

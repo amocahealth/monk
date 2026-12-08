@@ -28,6 +28,11 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      # monk-desktop (the `monk-app` window) builds against WebKitGTK.
+      - name: Install the app's system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev
       - name: Install Relate
         run: |
           curl -sSfL https://relatedb.ai/install.sh | bash
