@@ -9,7 +9,7 @@ loudly. Relative paths are relative to the vault root.
 attachments_folder = "/"     # where new attachments go, unless .obsidian/app.json says: / root, ./ note's folder, ./sub, or a folder
 
 [graph]
-relate_bin = "relate"        # name on PATH, or an absolute path
+relate_bin = "relate"        # name on PATH (else the copy a package bundles in ../lib/monk/), or a path
 path = ".monk/graph"         # Relate store directory
 serve = true                 # the app and `monk watch` keep the store open in `relate serve` (ADR 0014)
 

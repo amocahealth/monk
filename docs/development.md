@@ -127,6 +127,31 @@ not change pick up the new reading too.
   `MONK_RELATE_SERVE=1 cargo test -p monk-graph` serves every writable handle
   in the test process. Both runs must pass.
 
+## Packaging
+
+`scripts/package-deb.sh` builds the Ubuntu/Debian package on amd64
+([ADR 0017](adr/0017-distribution-and-the-relate-dependency.md)):
+
+1. checks the tools (`cargo-deb`, `dpkg-shlibdeps`) and the `relate` it will
+   bundle (`$RELATE_BIN` or the one on `PATH`): a Linux x86_64 build that
+   reports an Apache licence;
+2. builds `monk` and `monk-app` with `--release --locked`;
+3. stages `relate` and a licence notice in `target/release/bundled/`;
+4. runs `cargo deb -p monk-desktop --no-build`, which reads
+   `[package.metadata.deb]` in `crates/monk-desktop/Cargo.toml` and writes
+   `target/debian/monk_<version>-1_amd64.deb`.
+
+Check a package without installing it:
+
+```bash
+dpkg-deb --info target/debian/monk_*_amd64.deb      # control fields, Depends
+dpkg-deb --contents target/debian/monk_*_amd64.deb  # files and modes
+```
+
+The icons come from `crates/monk-desktop/packaging/icons/`: `monk.svg` is the
+source, and `render.py` (Pillow) draws the PNG sizes from the same shapes.
+The app embeds the 64 px PNG as its window and tray icon.
+
 ## Diagrams
 
 The pictures in the docs are hand-written SVG files in

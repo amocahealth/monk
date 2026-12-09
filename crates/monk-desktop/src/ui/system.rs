@@ -112,7 +112,8 @@ fn tray(ui: Ui) -> Option<TrayIcon> {
     menu.append(&PredefinedMenuItem::separator()).ok()?;
     menu.append(&MenuItem::with_id(QUIT, "Quit", true, None))
         .ok()?;
-    let icon = dioxus::desktop::trayicon::Icon::from_rgba(icon_rgba(), ICON, ICON).ok();
+    let icon =
+        dioxus::desktop::icon_from_memory::<dioxus::desktop::trayicon::Icon>(crate::APP_ICON).ok();
     let mut builder = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_tooltip("Monk");
@@ -132,23 +133,6 @@ fn tray(ui: Ui) -> Option<TrayIcon> {
             None
         }
     }
-}
-
-const ICON: u32 = 32;
-
-/// A plain icon drawn in code (no image file to ship): a filled circle in
-/// the app's accent colour.
-fn icon_rgba() -> Vec<u8> {
-    let mut out = Vec::with_capacity((ICON * ICON * 4) as usize);
-    let c = (ICON as f64 - 1.0) / 2.0;
-    for y in 0..ICON {
-        for x in 0..ICON {
-            let d = ((x as f64 - c).powi(2) + (y as f64 - c).powi(2)).sqrt();
-            let alpha = (c + 0.5 - d).clamp(0.0, 1.0);
-            out.extend_from_slice(&[0x5b, 0x5b, 0xd6, (alpha * 255.0) as u8]);
-        }
-    }
-    out
 }
 
 /// The window, shown and in front.

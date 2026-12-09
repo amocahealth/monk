@@ -31,3 +31,39 @@ tempfile.workspace = true
 
 [lints]
 workspace = true
+
+# The Ubuntu/Debian package: `scripts/package-deb.sh` builds the binaries,
+# stages the bundled `relate` (ADR 0017) and runs `cargo deb --no-build`.
+[package.metadata.deb]
+name = "monk"
+maintainer = "Monk contributors"
+copyright = "Monk contributors, released into the public domain (Unlicense)"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+Monk keeps notes as a folder of Markdown files, compatible with Obsidian, \
+and indexes them into a local graph database you can query. It includes a \
+desktop app (monk-app), the monk command-line tool, and a bundled copy of \
+the Relate graph engine, used when no relate is on PATH."""
+section = "editors"
+priority = "optional"
+depends = "$auto"
+# The tray icon loads AppIndicator at run time; without it the app runs
+# with no tray icon.
+recommends = "libayatana-appindicator3-1"
+assets = [
+    ["target/release/monk-app", "usr/bin/", "755"],
+    ["target/release/monk", "usr/bin/", "755"],
+    ["target/release/bundled/relate", "usr/lib/monk/", "755"],
+    ["target/release/bundled/relate-NOTICE", "usr/share/doc/monk/", "644"],
+    ["packaging/linux/monk.desktop", "usr/share/applications/", "644"],
+    ["packaging/icons/monk.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["packaging/icons/hicolor/16x16/apps/monk.png", "usr/share/icons/hicolor/16x16/apps/", "644"],
+    ["packaging/icons/hicolor/24x24/apps/monk.png", "usr/share/icons/hicolor/24x24/apps/", "644"],
+    ["packaging/icons/hicolor/32x32/apps/monk.png", "usr/share/icons/hicolor/32x32/apps/", "644"],
+    ["packaging/icons/hicolor/48x48/apps/monk.png", "usr/share/icons/hicolor/48x48/apps/", "644"],
+    ["packaging/icons/hicolor/64x64/apps/monk.png", "usr/share/icons/hicolor/64x64/apps/", "644"],
+    ["packaging/icons/hicolor/128x128/apps/monk.png", "usr/share/icons/hicolor/128x128/apps/", "644"],
+    ["packaging/icons/hicolor/256x256/apps/monk.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+    ["packaging/icons/hicolor/512x512/apps/monk.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
+    ["../../README.md", "usr/share/doc/monk/", "644"],
+]

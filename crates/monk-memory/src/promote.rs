@@ -272,6 +272,7 @@ pub fn push(
     dry_run: bool,
 ) -> Result<Value, MemoryError> {
     let origin = env.query_api_origin()?;
+    let relate_bin = &monk_graph::program(relate_bin);
     let mut cmd = Command::new(relate_bin);
     cmd.arg("push")
         .arg("--to")

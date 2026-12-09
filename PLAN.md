@@ -226,6 +226,23 @@ Capture and agent:
 neither Obsidian nor AnyType open, and the vault still opens cleanly in
 Obsidian afterwards.
 
+*Status 2026-12-09: every item is built; the week of daily use needs a
+person and has not been recorded.*
+
+## Phase 4.5: Distribution and app polish
+
+Goal: install Monk without a Rust toolchain, and close the app's
+"Not there yet" list ([docs/app.md](docs/app.md)). Plans:
+[packaging and releases](plans/261209-0653-packaging-and-releases/plan.md),
+[desktop app gaps](plans/261209-0653-desktop-app-gaps/plan.md).
+
+- [ ] App bundles for Linux, macOS and Windows (ADR 0017: packages bundle `relate`) *(partial: the Ubuntu/Debian amd64 `.deb`, `scripts/package-deb.sh`)*
+- [ ] `monk://` registered by the bundle on every platform, and a link handed to a window that is already open *(partial: the `.deb` registers it on Linux)*
+- [ ] Release workflow: a tag builds every bundle with checksums into a draft release; macOS and Windows build on CI
+- [ ] Global capture key on Wayland through the XDG GlobalShortcuts portal
+- [ ] Syntax colours in whole-note source mode
+- [ ] Several vaults in one window (**decision first:** ADR 0020)
+
 ## Phase 5: Sync, collaboration, publishing *(in progress)*
 
 Goal: several devices and people, still with no server we run. **Decided:**

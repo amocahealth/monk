@@ -26,6 +26,10 @@ use monk_core::find_vault_root;
 use crate::session::Session;
 use crate::ui::vaults::RecentStore;
 
+/// The app icon (window and tray), drawn by `packaging/icons/render.py`;
+/// packages install the same design as the desktop entry's icon.
+pub const APP_ICON: &[u8] = include_bytes!("../packaging/icons/hicolor/64x64/apps/monk.png");
+
 const USAGE: &str = "usage: monk-app [VAULT | monk://open?vault=NAME&note=PATH]\n\
     Opens the Monk vault at VAULT, else $MONK_VAULT, else the vault around the current folder,\n\
     else a window to pick or make one.";
@@ -145,7 +149,7 @@ fn desktop_config(title: &str) -> Config {
         csp(),
         include_str!("../assets/monk.css")
     );
-    Config::new()
+    let config = Config::new()
         .with_window(
             WindowBuilder::new()
                 .with_title(title)
@@ -169,7 +173,12 @@ fn desktop_config(title: &str) -> Config {
         // (the board's cards, canvas cards); the app takes no file drops.
         .with_disable_drag_drop_handler(cfg!(windows))
         .with_navigation_handler(|_| false)
-        .with_menu(None)
+        .with_menu(None);
+    // Without an icon of its own, the window would show Dioxus's.
+    match dioxus::desktop::icon_from_memory(APP_ICON) {
+        Ok(icon) => config.with_icon(icon),
+        Err(_) => config,
+    }
 }
 
 #[cfg(test)]
@@ -213,6 +222,17 @@ mod tests {
         let entry = include_str!("../packaging/linux/monk.desktop");
         assert!(entry.contains("MimeType=x-scheme-handler/monk;"));
         assert!(entry.contains("Exec=monk-app %u"));
+        // The package installs the icon as `monk`; GTK names the window
+        // after the program, so the dock files it under this entry.
+        assert!(entry.contains("Icon=monk\n"));
+        assert!(entry.contains("StartupWMClass=monk-app\n"));
+    }
+
+    #[test]
+    fn the_app_icon_decodes() {
+        let icon =
+            dioxus::desktop::icon_from_memory::<dioxus::desktop::tao::window::Icon>(APP_ICON);
+        assert!(icon.is_ok());
     }
 
     #[test]

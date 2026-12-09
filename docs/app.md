@@ -7,6 +7,28 @@ in the system webview. The page loads nothing from the network.
 
 ![How the app is layered: the webview window draws state and forwards events through monk-desktop; the logic lives in monk-app and monk-editor, which have no GUI; monk-app writes files through monk-vault, owns the graph's relate serve, and reaches Claude through monk-agent.](diagrams/app.svg)
 
+## Install on Ubuntu
+
+The `.deb` package installs on Ubuntu (and Debian) on amd64:
+
+```bash
+cargo install cargo-deb --locked            # once
+scripts/package-deb.sh                      # builds target/debian/monk_<version>-1_amd64.deb
+sudo apt install ./target/debian/monk_*_amd64.deb
+```
+
+It puts `monk-app` and `monk` in `/usr/bin`, Monk in the app grid with its
+icon, and registers `monk://` links (no `xdg-mime` step needed). It also
+carries a copy of Relate in `/usr/lib/monk/relate`, which Monk uses only when
+no `relate` is on `PATH`; `monk doctor` says which one runs ([ADR
+0017](adr/0017-distribution-and-the-relate-dependency.md)). The package
+recommends `libayatana-appindicator3-1` for the tray icon. Remove it with
+`sudo apt remove monk`; vaults are never touched.
+
+Building the package needs `cargo-deb`, `dpkg-dev` (for `dpkg-shlibdeps`),
+the build libraries below, and a `relate` to bundle: the one on `PATH`, or
+set `RELATE_BIN`.
+
 ## Build and run
 
 ```bash
@@ -57,7 +79,8 @@ paths, hidden folders such as `.monk`, missing files, and symlinks that lead
 out of the vault. A link it cannot follow opens the welcome screen with the
 reason.
 
-On Linux, register the handler once:
+The Ubuntu package registers the handler. For a build from source on Linux,
+register it once:
 
 ```bash
 install -Dm644 crates/monk-desktop/packaging/linux/monk.desktop ~/.local/share/applications/monk.desktop
@@ -333,11 +356,11 @@ outside references) and shown as `data:` images.
 
 ## Not there yet
 
-These are tracked in [PLAN.md](../PLAN.md), phase 4:
+These are tracked in [PLAN.md](../PLAN.md), phase 4.5:
 
 - several vaults in one window (each vault opens a window of its own);
-- `monk://` registration on macOS and Windows (no app bundle or installer yet);
-- a tray icon and a global capture hotkey;
+- packages and `monk://` registration on macOS and Windows (only the Ubuntu `.deb` exists);
+- a global capture key on Wayland (bind `monk capture` to a desktop shortcut instead);
 - syntax colours inside source mode (code blocks are coloured in live preview).
 
 ## Code

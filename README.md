@@ -51,7 +51,17 @@ Read [docs/architecture.md](docs/architecture.md) for the full design, and
 
 ## Quick start
 
-Requirements: Rust 1.88+ and the [`relate`](https://relatedb.ai) CLI on your `PATH`.
+**Ubuntu (amd64):** build the package once and install it. It holds the
+desktop app (`monk-app`, in the app grid), the `monk` CLI and a bundled copy
+of Relate ([docs/app.md](docs/app.md#install-on-ubuntu)):
+
+```bash
+scripts/package-deb.sh                      # needs cargo-deb and relate on PATH
+sudo apt install ./target/debian/monk_*_amd64.deb
+```
+
+**From source, anywhere:** Rust 1.88+ and the [`relate`](https://relatedb.ai)
+CLI on your `PATH`.
 
 ```bash
 # 1. Install Relate (single binary)

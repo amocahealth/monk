@@ -1,0 +1,120 @@
+//! Which `relate` executable to run.
+//!
+//! `[graph] relate_bin` is a name looked up on `PATH` (the default,
+//! `relate`) or a path. A bare name that is not on `PATH` falls back to the
+//! copy a Monk package installs beside its own programs:
+//! `<bin dir>/../lib/monk/<name>`, so `/usr/bin/monk` finds
+//! `/usr/lib/monk/relate` (docs/adr/0017). A `relate` on `PATH` always
+//! wins, and a path the user set is used as written.
+
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+
+/// Where a package puts the programs Monk bundles, relative to the folder
+/// holding Monk's own binaries.
+pub const BUNDLED_DIR: &str = "../lib/monk";
+
+/// The program to start for `bin`.
+pub fn program(bin: &Path) -> PathBuf {
+    let exe = std::env::current_exe().ok();
+    resolve(bin, std::env::var_os("PATH").as_deref(), exe.as_deref())
+}
+
+fn resolve(bin: &Path, path_var: Option<&OsStr>, exe: Option<&Path>) -> PathBuf {
+    let bare = bin.components().count() == 1 && !bin.is_absolute();
+    if !bare || on_path(bin, path_var) {
+        return bin.to_path_buf();
+    }
+    exe.and_then(Path::parent)
+        .map(|dir| dir.join(BUNDLED_DIR).join(bin))
+        .filter(|p| p.is_file())
+        .map(|p| normalize(&p))
+        .unwrap_or_else(|| bin.to_path_buf())
+}
+
+fn on_path(name: &Path, path_var: Option<&OsStr>) -> bool {
+    path_var.is_some_and(|p| std::env::split_paths(p).any(|dir| dir.join(name).is_file()))
+}
+
+/// `a/b/../c` as `a/c`, for readable messages (`monk doctor`).
+fn normalize(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    /// `<root>/usr/bin/monk` and, if `bundled`, `<root>/usr/lib/monk/relate`.
+    fn layout(bundled: bool) -> (tempfile::TempDir, PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let bin = root.path().join("usr/bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(bin.join("monk"), "").unwrap();
+        if bundled {
+            let lib = root.path().join("usr/lib/monk");
+            fs::create_dir_all(&lib).unwrap();
+            fs::write(lib.join("relate"), "").unwrap();
+        }
+        let exe = bin.join("monk");
+        (root, exe)
+    }
+
+    #[test]
+    fn falls_back_to_the_bundled_copy() {
+        let (root, exe) = layout(true);
+        let empty = tempfile::tempdir().unwrap();
+        let got = resolve(
+            Path::new("relate"),
+            Some(empty.path().as_os_str()),
+            Some(&exe),
+        );
+        assert_eq!(got, root.path().join("usr/lib/monk/relate"));
+    }
+
+    #[test]
+    fn a_relate_on_path_wins() {
+        let (_root, exe) = layout(true);
+        let path_dir = tempfile::tempdir().unwrap();
+        fs::write(path_dir.path().join("relate"), "").unwrap();
+        let got = resolve(
+            Path::new("relate"),
+            Some(path_dir.path().as_os_str()),
+            Some(&exe),
+        );
+        assert_eq!(got, PathBuf::from("relate"));
+    }
+
+    #[test]
+    fn a_set_path_is_used_as_written() {
+        let (_root, exe) = layout(true);
+        let set = Path::new("/opt/relate/bin/relate");
+        assert_eq!(resolve(set, None, Some(&exe)), set);
+        let relative = Path::new("tools/relate");
+        assert_eq!(resolve(relative, None, Some(&exe)), relative);
+    }
+
+    #[test]
+    fn without_a_bundled_copy_the_name_stays() {
+        let (_root, exe) = layout(false);
+        assert_eq!(
+            resolve(Path::new("relate"), None, Some(&exe)),
+            PathBuf::from("relate")
+        );
+        assert_eq!(
+            resolve(Path::new("relate"), None, None),
+            PathBuf::from("relate")
+        );
+    }
+}
