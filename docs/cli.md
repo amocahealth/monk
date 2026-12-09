@@ -285,6 +285,8 @@ computes the merge with `git merge-tree`, lists each incoming file, and with
 replaced version saved to `.monk/history/` (reason `sync`), deletions moved to
 `.trash/`. Then it records a fast-forward or a merge commit.
 
+![A reviewed git pull: start from a clean tree and fetch; compute the merge with git merge-tree, which touches no files; review every incoming file; write each through monk-vault as a FileOp, hash-checked and saved to history; record the merge with git plumbing; re-index.](diagrams/git-pull.svg)
+
 ```
 $ monk git sync
 committed 653f2b2bb1b6  monk: Welcome.md

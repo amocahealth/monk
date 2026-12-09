@@ -1,49 +1,20 @@
 # Architecture
 
-Monk has four layers. Each layer depends only on the layers below it, and each
-has a single job.
+Monk is a set of Rust crates around one rule: **the Markdown vault is the
+source of truth**. Everything else, the Relate harness graph, the embeddings,
+Neo4j long-term memory, the published site, is derived from the vault or
+curated from it, and every write to the vault goes through one reviewed,
+hash-checked path.
 
-```mermaid
-flowchart TB
-    subgraph Interfaces
-        CLI["monk-cli<br/>(today)"]
-        APP["monk-desktop<br/>desktop app (phase 4)"]
-        MCP["monk mcp<br/>MCP server for other agents"]
-    end
-    subgraph Intelligence
-        AGENT["monk-agent<br/>Claude loop + tools"]
-    end
-    subgraph App["App core"]
-        APPCORE["monk-app<br/>vault state, saves, views, capture"]
-        EDITOR["monk-editor<br/>blocks, live-preview model"]
-    end
-    subgraph Knowledge
-        GRAPH["monk-graph<br/>Relate client, schema, sync, queries"]
-        VIEW["monk-view<br/>mind map / graph rendering"]
-        LTM["monk-memory<br/>Neo4j promotion + recall"]
-        EMBED["monk-embed<br/>chunks, local embedding model"]
-    end
-    subgraph Sharing
-        GIT["monk-git<br/>commits, reviewed pulls"]
-        PUB["monk-publish<br/>static site, export"]
-    end
-    subgraph Foundation
-        VAULT["monk-vault<br/>scan, parse, resolve links"]
-        CORE["monk-core<br/>Note, NoteId, Link, Config"]
-    end
-    CLI --> GRAPH & VAULT & VIEW & GIT & PUB
-    GIT --> VAULT
-    PUB --> VAULT & VIEW & EDITOR
-    VIEW --> GRAPH
-    APP --> APPCORE & EDITOR
-    APPCORE --> GRAPH & VAULT
-    APP -.-> AGENT
-    MCP --> AGENT
-    AGENT --> GRAPH & LTM & VAULT
-    LTM --> GRAPH
-    GRAPH --> EMBED
-    GRAPH --> VAULT --> CORE
-```
+![How Monk fits together](diagrams/overview.svg)
+
+## Crates
+
+Each crate has one job. Dependencies only point down: a crate never uses one
+drawn above it, and the logic of both binaries lives in library crates that
+are tested without them.
+
+![Crates and their dependencies: monk-desktop uses monk-app and monk-editor; monk-cli uses monk-app, monk-publish and monk-git; monk-app uses monk-agent and monk-view; monk-agent uses monk-memory; monk-publish uses monk-view and monk-editor; monk-memory and monk-view use monk-graph; monk-graph uses monk-vault and monk-embed; monk-git uses monk-vault; monk-vault and monk-embed use monk-core.](diagrams/crates.svg)
 
 | Crate | Status | Job | Must not |
 |---|---|---|---|
@@ -57,13 +28,18 @@ flowchart TB
 | `monk-memory` | done | Promote to and recall from Neo4j (HTTP Query API; `relate push` from a staging store) | Delete a note in Neo4j; write in a recall |
 | `monk-agent` | done | Claude Messages API loop (raw HTTPS, SSE, retries), tools, approvals and their log, sessions, the MCP server and its queue of proposals, evals | Write without an approved, recorded proposal |
 | `monk-embed` | done | Cut notes into chunks; embed them with the local Model2Vec model or the hashed fallback; fetch the pinned model on request ([ADR 0012](adr/0012-embedding-provider.md)) | Download anything on its own |
-| `monk-app` | phase 4 | The app's core, no GUI: vault state, hash-checked saves, `.base` views, capture, watching, graph sync | Write except through `monk-vault`'s checked paths |
-| `monk-editor` | phase 4 | The editor model, no GUI: blocks, moves, turn into, live-preview rendering, slash menu, fuzzy matching | Do I/O |
-| `monk-desktop` | phase 4 | The `monk-app` window (Dioxus): draws state, forwards events ([app.md](app.md)) | Hold logic that belongs in `monk-app` or `monk-editor`; load anything from the network |
+| `monk-app` | done | The app's core, no GUI: vault state, hash-checked saves, `.base` views, capture, watching, graph sync | Write except through `monk-vault`'s checked paths |
+| `monk-editor` | done | The editor model, no GUI: blocks, moves, turn into, live-preview rendering, slash menu, fuzzy matching | Do I/O |
+| `monk-desktop` | done | The `monk-app` window (Dioxus): draws state, forwards events ([app.md](app.md)) | Hold logic that belongs in `monk-app` or `monk-editor`; load anything from the network |
 
 ## Data flow
 
 ### Indexing (`monk index`)
+
+![Indexing in five steps: scan, resolve, compare, write in one Relate transaction, then replay working memory and embed changed chunks. A conflict with another writer means wait, scan again and retry.](diagrams/indexing.svg)
+
+`monk index`, `monk watch` and the app all call `monk_graph::index_vault`,
+which holds `.monk/sync.lock` from the scan to the end of the write:
 
 1. `monk-vault` walks the vault. It skips `.monk/`, `.obsidian/`, `.git/`,
    `.trash/` and `node_modules/`, and parses every `.md` file into a `Note`: id,
@@ -88,8 +64,19 @@ flowchart TB
    old bodies read from the graph. All of this, schema statements included,
    runs in **one Relate transaction**: either the whole sync applies or none of
    it does.
+4. If the store has no working memory but `.monk/agent/` has logs (a deleted
+   or rebuilt store), the logs are replayed into it
+   ([ADR 0013](adr/0013-working-memory-storage.md)). With an embedder set up,
+   chunks whose text changed are embedded again
+   ([ADR 0012](adr/0012-embedding-provider.md)).
+
+If another process holds the store (`conflict`, exit code 5), the sync lets
+go of the lock, waits, scans again and retries, so the retry sees the newest
+files.
 
 ### Writing notes (`monk_vault::edit`)
+
+![Every write: a Patch or FileOp, shown to you first, applied only if the file's hash still matches, with the old version saved to history, an atomic write, and a re-index.](diagrams/write-path.svg)
 
 The only code that writes `.md` files. A change is a `Patch` (path, the hash
 of the text it was computed from, new text, changed lines). Callers show the
@@ -144,27 +131,28 @@ that a user or the agent types use `Relate::read_only()`. A read-only handle
 opens a snapshot, can run while a writer holds the store, and rejects writes
 with `WriteOnReadOnlyAccessDatabase`.
 
-### Agent turn (phase 3)
+### One writer per store
 
-```mermaid
-sequenceDiagram
-    participant U as You
-    participant A as monk-agent
-    participant C as Claude API
-    participant G as Relate (read-only)
-    participant V as Vault
-    U->>A: "link my notes about graph databases"
-    A->>C: messages + tools
-    C-->>A: tool_use search_notes / graph_query
-    A->>G: read-only Cypher
-    G-->>A: rows
-    A->>C: tool_result
-    C-->>A: tool_use propose_edit(note, diff)
-    A->>U: show diff
-    U-->>A: approve
-    A->>V: write file
-    A->>A: monk index (incremental)
-```
+![One writer per store: the app or monk watch owns a relate serve and writes .monk/graph.serve.json; other writers send statements to it over HTTP when it answers, or run a relate query process when it does not; read-only handles always open a snapshot with relate query --read-only.](diagrams/relate-transport.svg)
+
+Relate lets one process write a store at a time. A `monk` command that runs
+once and exits simply runs `relate query`, which takes the writer lock for
+the length of one statement or transaction. The app and `monk watch` stay up,
+so they keep the store open in a `relate serve` they own, and publish its
+port and password in `.monk/graph.serve.json` (mode `0600`, git-ignored).
+Every other writable handle checks that file first and, if the server
+answers, sends its statements there as one managed transaction instead of
+waiting for the lock. Read-only handles never use the server, because the
+server does not refuse writes sent to it. Details and measurements:
+[ADR 0014](adr/0014-relate-transport.md).
+
+### Agent turn
+
+![An agent turn: read tools run freely in a loop; a write tool stops for your approval, the decision is logged to approvals.jsonl first, and only an approved edit is applied through monk-vault and re-indexed.](diagrams/agent-turn.svg)
+
+The agent runs its own tool loop on the Messages API. Read tools run as soon
+as Claude asks for them; write tools (`propose_edit`, `create_note`,
+`remember`) stop the loop until you decide. See [agent.md](agent.md).
 
 ## Design rules
 
@@ -182,7 +170,7 @@ sequenceDiagram
    and publish it in `.monk/graph.serve.json`, and every other writable
    handle sends its statements there over HTTP while it runs. Without a
    server, each write is a `relate query` process
-   ([ADR 0014](adr/0014-relate-transport.md)).
+   ([One writer per store](#one-writer-per-store), [ADR 0014](adr/0014-relate-transport.md)).
 4. **Parsing never fails the scan.** A note with bad frontmatter is indexed
    without frontmatter. An unreadable file is reported and skipped.
 5. **Swappable engine access.** `monk-graph::Relate` hides how statements
@@ -202,4 +190,8 @@ sequenceDiagram
 | Obsidian `.base` for database views, evaluated in Rust | Same files in both apps; Bases expressions map poorly to Cypher | [0007](adr/0007-base-files-for-database-views.md) |
 | Content-addressed snapshots for history | Undo without needing git or touching the user's repository | [0008](adr/0008-history-snapshots.md) |
 | Dioxus desktop app with a Rust block editor | One language and test suite; the page loads nothing | [0009](adr/0009-dioxus-desktop-app.md) |
+| Git and file-sync tools for sync, no Monk server | Tools people already trust; a pull is a reviewed edit like any other | [0010](adr/0010-sync-with-git-and-file-sync-tools.md) |
+| A local Model2Vec model for embeddings, fetched only on request | Semantic search without a network call per note; pinned digests | [0012](adr/0012-embedding-provider.md) |
+| Working memory in the harness graph, logged to `.monk/agent/` | One store to query across notes and memory; the logs rebuild it | [0013](adr/0013-working-memory-storage.md) |
+| `relate serve` for long-running writers | Saves sync in half the time; commands run beside the app without `conflict` | [0014](adr/0014-relate-transport.md) |
 | Rust | One fast binary, low memory, safe concurrency for a long-running app | — |

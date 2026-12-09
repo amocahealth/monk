@@ -5,6 +5,8 @@ left, the open note in the middle, backlinks and search on the right. It is
 all Rust ([ADR 0009](adr/0009-dioxus-desktop-app.md)) and draws with Dioxus
 in the system webview. The page loads nothing from the network.
 
+![How the app is layered: the webview window draws state and forwards events through monk-desktop; the logic lives in monk-app and monk-editor, which have no GUI; monk-app writes files through monk-vault, owns the graph's relate serve, and reaches Claude through monk-agent.](diagrams/app.svg)
+
 ## Build and run
 
 ```bash

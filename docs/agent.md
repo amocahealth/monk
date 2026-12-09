@@ -17,6 +17,23 @@ free** and **writing needs your approval**.
 - **Remember**: write entities and observations into working memory, and
   propose promoting durable knowledge to Neo4j.
 
+## A turn, step by step
+
+![An agent turn: the question goes to Claude with the tool list; read tools run in a loop without asking; a write tool stops for your approval, the decision is appended to approvals.jsonl before anything is written, and only an approved edit is applied and re-indexed; then Claude answers with citations.](diagrams/agent-turn.svg)
+
+1. You ask (`monk ask`, `monk chat`, or the app's agent panel). The agent
+   sends the conversation, the fixed system prompt and the tool list.
+2. While Claude asks for **read tools**, the agent runs them at once and
+   returns the results wrapped as data. A turn can take many of these.
+3. When Claude asks for a **write tool**, the loop stops. You see the exact
+   diff, new note or memory, and approve, edit or reject it.
+4. Your decision goes to `.monk/agent/approvals.jsonl` **before** anything is
+   written. Only an approved change is applied, through the same hash-checked
+   path every write takes ([architecture.md](architecture.md#writing-notes-monk_vaultedit)),
+   and the graph is re-indexed.
+5. The outcome (applied, or your reason for rejecting it) goes back to Claude
+   as the tool result, and the turn goes on until Claude answers.
+
 ## How it calls Claude
 
 | Setting | Value | Why |
@@ -130,8 +147,9 @@ most cause a *proposal* that you then reject.
   to run before and after a prompt, tool or model change
   ([cli.md](cli.md#monk-eval---set-file---only-id)). The set is
   `crates/monk-agent/evals/questions.json`; live scores need a key.
-- The desktop app (phase 4) uses the same loop, with a diff viewer for
-  approvals.
+- The desktop app's agent panel (Ctrl/Cmd+Shift+A) uses the same loop and
+  tools, with an approval queue that shows each change as a diff
+  ([app.md](app.md)).
 
 ## Why not a hosted agent?
 

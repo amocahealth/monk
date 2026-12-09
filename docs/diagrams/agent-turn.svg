@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1090 720" width="1090" height="720" role="img" aria-labelledby="title desc">
+  <title id="title">One agent turn, with the approval step</title>
+  <desc id="desc">You ask a question. monk-agent sends the messages and tool list to the Claude API. While Claude asks for read tools, the agent runs them read-only against Relate, the files or Neo4j and returns the rows as data. When Claude proposes an edit, the agent shows you the diff. Your decision is appended to approvals.jsonl before anything is written; only an approved edit is applied through monk-vault, hash-checked, and re-indexed. The outcome goes back to Claude, which streams a final answer that cites notes.</desc>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
+    .h { font-size: 19px; font-weight: 700; }
+    .s { font-size: 12.5px; fill: #52606d; }
+    .lt { font-size: 14px; font-weight: 700; text-anchor: middle; }
+    .ls { font-size: 11px; fill: #52606d; text-anchor: middle; }
+    .ml { font-size: 12.5px; fill: #1f2933; text-anchor: middle; paint-order: stroke; stroke: #ffffff; stroke-width: 5px; stroke-linejoin: round; }
+    .mm { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; text-anchor: middle; paint-order: stroke; stroke: #ffffff; stroke-width: 5px; stroke-linejoin: round; }
+    .fl { font-size: 11.5px; font-weight: 700; fill: #52606d; paint-order: stroke; stroke-width: 5px; stroke-linejoin: round; }
+    .nt { font-size: 12.5px; fill: #52606d; paint-order: stroke; stroke: #ffffff; stroke-width: 5px; stroke-linejoin: round; }
+    .card { fill: #ffffff; stroke: #d9e2ec; }
+    .user { fill: #eceff1; stroke: #455a64; stroke-width: 1.5; }
+    .agent { fill: #fff3e0; stroke: #e65100; stroke-width: 1.5; }
+    .api { fill: #fbe9e7; stroke: #bf360c; stroke-width: 1.5; }
+    .relate { fill: #e3f2fd; stroke: #1565c0; stroke-width: 1.5; }
+    .log { fill: #fffde7; stroke: #b28704; stroke-width: 1.5; }
+    .vault { fill: #e8f5e9; stroke: #2e7d32; stroke-width: 1.5; }
+    .life { stroke: #bcccdc; stroke-width: 1.5; stroke-dasharray: 4 4; }
+    .loop { fill: #f0f4f8; stroke: #9fb3c8; stroke-width: 1.2; }
+    .gate { fill: #fff5f5; stroke: #e57373; stroke-width: 1.2; stroke-dasharray: 6 4; }
+    .e { stroke: #334e68; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+    .r { stroke: #627d98; stroke-width: 1.4; fill: none; stroke-dasharray: 6 4; marker-end: url(#arrow-g); }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334e68"/></marker>
+    <marker id="arrow-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#627d98"/></marker>
+  </defs>
+  <rect class="card" x="0.5" y="0.5" width="1089" height="719" rx="12"/>
+  <text class="h" x="28" y="36">An agent turn</text>
+  <text class="s" x="28" y="57">Reading is free. Writing stops for you, and your decision is logged before any file changes.</text>
+
+  <!-- frames -->
+  <rect class="loop" x="190" y="208" width="580" height="150" rx="6"/>
+  <rect class="gate" x="30" y="372" width="1030" height="228" rx="6"/>
+
+  <!-- lifelines -->
+  <line class="life" x1="80" y1="122" x2="80" y2="690"/>
+  <line class="life" x1="270" y1="122" x2="270" y2="690"/>
+  <line class="life" x1="470" y1="122" x2="470" y2="690"/>
+  <line class="life" x1="680" y1="122" x2="680" y2="690"/>
+  <line class="life" x1="860" y1="122" x2="860" y2="690"/>
+  <line class="life" x1="1000" y1="122" x2="1000" y2="690"/>
+
+  <rect x="196" y="211" width="284" height="18" fill="#f0f4f8"/>
+  <text class="fl" x="200" y="224" style="stroke:#f0f4f8">LOOP while stop_reason = tool_use (read tools)</text>
+  <rect x="36" y="377" width="316" height="18" fill="#fff5f5"/>
+  <text class="fl" x="40" y="390" style="fill:#c62828;stroke:#fff5f5">WRITE TOOLS: propose_edit, create_note, remember</text>
+
+  <!-- lane heads -->
+  <rect class="user" x="20" y="76" width="120" height="46" rx="8"/>
+  <text class="lt" x="80" y="96">You</text><text class="ls" x="80" y="112">terminal or app</text>
+  <rect class="agent" x="195" y="76" width="150" height="46" rx="8"/>
+  <text class="lt" x="270" y="96">monk-agent</text><text class="ls" x="270" y="112">our own tool loop</text>
+  <rect class="api" x="395" y="76" width="150" height="46" rx="8"/>
+  <text class="lt" x="470" y="96">Claude API</text><text class="ls" x="470" y="112">/v1/messages, SSE</text>
+  <rect class="relate" x="590" y="76" width="180" height="46" rx="8"/>
+  <text class="lt" x="680" y="96">Read tools</text><text class="ls" x="680" y="112">Relate read-only, files, Neo4j</text>
+  <rect class="log" x="790" y="76" width="140" height="46" rx="8"/>
+  <text class="lt" x="860" y="96">approvals.jsonl</text><text class="ls" x="860" y="112">.monk/agent/</text>
+  <rect class="vault" x="945" y="76" width="110" height="46" rx="8"/>
+  <text class="lt" x="1000" y="96">Vault</text><text class="ls" x="1000" y="112">monk-vault edit</text>
+
+  <!-- messages -->
+  <path class="e" d="M80,160 L266,160"/>
+  <text class="ml" x="175" y="153">a question</text>
+
+  <path class="e" d="M270,196 L466,196"/>
+  <text class="ml" x="370" y="189">messages + strict tools</text>
+
+  <path class="r" d="M470,250 L274,250"/>
+  <text class="mm" x="370" y="243">tool_use: graph_query</text>
+
+  <path class="e" d="M270,284 L676,284"/>
+  <text class="ml" x="575" y="277">read-only Cypher, read a file</text>
+
+  <path class="r" d="M680,316 L274,316"/>
+  <text class="ml" x="575" y="309">rows, text (wrapped as data)</text>
+
+  <path class="e" d="M270,346 L466,346"/>
+  <text class="mm" x="370" y="339">tool_result</text>
+
+  <path class="r" d="M470,420 L274,420"/>
+  <text class="mm" x="370" y="413">tool_use: propose_edit</text>
+
+  <path class="e" d="M270,454 L84,454"/>
+  <text class="ml" x="175" y="447">shows the exact diff</text>
+
+  <path class="r" d="M80,488 L266,488"/>
+  <text class="ml" x="175" y="481">approve, edit, or reject</text>
+
+  <path class="e" d="M270,522 L856,522"/>
+  <text class="ml" x="660" y="515">decision appended first</text>
+
+  <path class="e" d="M270,560 L996,560"/>
+  <text class="ml" x="760" y="553">only if approved: apply_patch (hash-checked), then re-index</text>
+
+  <path class="e" d="M270,588 L466,588"/>
+  <text class="mm" x="370" y="581">tool_result</text>
+
+  <path class="r" d="M470,630 L274,630"/>
+  <text class="ml" x="370" y="623">answer citing [[notes]]</text>
+
+  <path class="e" d="M270,666 L84,666"/>
+  <text class="ml" x="175" y="659">streamed to you</text>
+
+  <rect x="572" y="626" width="344" height="58" fill="#ffffff"/>
+  <text class="nt" x="580" y="640">A rejection's reason goes back as the tool_result.</text>
+  <text class="nt" x="580" y="658">Without a terminal, every proposal is rejected.</text>
+  <text class="nt" x="580" y="676">monk mcp queues proposals for monk proposals review.</text>
+</svg>

@@ -7,6 +7,8 @@ it exists, and how it relates to the harness graph:
 [storage-tiers.md](storage-tiers.md) and
 [ADR 0003](adr/0003-neo4j-for-long-term-memory.md).
 
+![Promotion and recall: each named vault promotes a scope of notes through a scratch Relate store and relate push into Neo4j, where note keys name the vault and entity keys do not, so vaults meet on shared entities; monk recall and the agent read it back in a read session.](diagrams/promotion.svg)
+
 ## Set up
 
 Neo4j **2026.x** is needed: `relate push` writes with the Query API's

@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 520" width="1060" height="520" role="img" aria-labelledby="title desc">
+  <title id="title">What is in a vault's .monk folder</title>
+  <desc id="desc">Travels with the vault, through git or a sync tool: config.toml, types, snippets, bookmarks.toml, .gitignore, and agent with approvals.jsonl, memory.jsonl, sessions and pending. Stays on this machine and is git-ignored: graph (the Relate store, rebuildable), graph.serve.json (a running server's port and password), history (snapshots, not rebuildable), views, site and exports (generated pages), neo4j.env (secrets), workspace.json, trash.jsonl, app.lock and sync.lock.</desc>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
+    .h { font-size: 19px; font-weight: 700; }
+    .s { font-size: 12.5px; fill: #52606d; }
+    .t { font-size: 15px; font-weight: 700; }
+    .f { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; font-weight: 600; fill: #1f2933; }
+    .d { font-size: 12.5px; fill: #3e4c59; }
+    .tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; }
+    .card { fill: #ffffff; stroke: #d9e2ec; }
+    .sync { fill: #e8f5e9; stroke: #2e7d32; stroke-width: 1.5; }
+    .local { fill: #f5f7fa; stroke: #52606d; stroke-width: 1.5; }
+    .tr { stroke: #9aa5b1; stroke-width: 1.2; fill: none; }
+    .warn { fill: #ffebee; stroke: #c62828; stroke-width: 1; }
+    .keep { fill: #f3e5f5; stroke: #6a1b9a; stroke-width: 1; }
+    .reb { fill: #e3f2fd; stroke: #1565c0; stroke-width: 1; }
+  </style>
+  <rect class="card" x="0.5" y="0.5" width="1059" height="519" rx="12"/>
+  <text class="h" x="28" y="36">Inside &lt;vault&gt;/.monk/</text>
+  <text class="s" x="28" y="57">Delete .monk/ and you have a plain folder of notes again. Delete only graph/ and monk index rebuilds it.</text>
+
+  <!-- travels -->
+  <rect class="sync" x="24" y="76" width="480" height="420" rx="10"/>
+  <text class="t" x="42" y="102">Travels with the vault</text>
+  <text class="s" x="42" y="120">not git-ignored; git and sync tools carry it</text>
+
+  <path class="tr" d="M50,140 V348"/>
+  <path class="tr" d="M50,152 H62 M50,196 H62 M50,240 H62 M50,284 H62 M50,316 H62 M50,348 H62"/>
+  <text class="f" x="68" y="156">config.toml</text>
+  <text class="d" x="68" y="174">makes the folder a vault; every setting</text>
+  <text class="f" x="68" y="200">types/</text>
+  <text class="d" x="68" y="218">note types, one TOML file each</text>
+  <text class="f" x="68" y="244">snippets/</text>
+  <text class="d" x="68" y="262">CSS snippets for the app</text>
+  <text class="f" x="68" y="288">bookmarks.toml</text>
+  <text class="f" x="68" y="320">.gitignore</text>
+  <text class="f" x="68" y="352">agent/</text>
+  <path class="tr" d="M80,360 V438 M80,372 H92 M80,394 H92 M80,416 H92 M80,438 H92"/>
+  <text class="f" x="98" y="376">approvals.jsonl</text>
+  <text class="d" x="240" y="376">every write decision</text>
+  <text class="f" x="98" y="398">memory.jsonl</text>
+  <text class="d" x="240" y="398">approved remember calls</text>
+  <text class="f" x="98" y="420">sessions/</text>
+  <text class="d" x="240" y="420">conversation transcripts</text>
+  <text class="f" x="98" y="442">pending/</text>
+  <text class="d" x="240" y="442">MCP proposals to review</text>
+  <text class="s" x="42" y="478">The graph replays working memory from agent/ after a rebuild.</text>
+
+  <!-- local -->
+  <rect class="local" x="530" y="76" width="506" height="420" rx="10"/>
+  <text class="t" x="548" y="102">Stays on this machine</text>
+  <text class="s" x="548" y="120">git-ignored (.monk/.gitignore and .git/info/exclude)</text>
+
+  <path class="tr" d="M556,140 V440"/>
+  <path class="tr" d="M556,152 H568 M556,184 H568 M556,216 H568 M556,248 H568 M556,280 H568 M556,312 H568 M556,344 H568 M556,376 H568 M556,408 H568 M556,440 H568"/>
+  <text class="f" x="574" y="156">graph/</text>
+  <rect class="reb" x="633" y="143" width="96" height="17" rx="8"/><text class="tag" x="681" y="156" text-anchor="middle" style="fill:#1565c0">REBUILDABLE</text>
+  <text class="d" x="739" y="156">the Relate store</text>
+
+  <text class="f" x="574" y="188">graph.serve.json</text>
+  <rect class="warn" x="712" y="175" width="62" height="17" rx="8"/><text class="tag" x="743" y="188" text-anchor="middle" style="fill:#c62828">SECRET</text>
+  <text class="d" x="784" y="188">a running server's port, password</text>
+
+  <text class="f" x="574" y="220">history/</text>
+  <rect class="keep" x="649" y="207" width="84" height="17" rx="8"/><text class="tag" x="691" y="220" text-anchor="middle" style="fill:#6a1b9a">ONLY COPY</text>
+  <text class="d" x="743" y="220">earlier versions of notes</text>
+
+  <text class="f" x="574" y="252">neo4j.env</text>
+  <rect class="warn" x="657" y="239" width="62" height="17" rx="8"/><text class="tag" x="688" y="252" text-anchor="middle" style="fill:#c62828">SECRET</text>
+  <text class="d" x="729" y="252">Neo4j credentials</text>
+
+  <text class="f" x="574" y="284">views/ site/ exports/</text>
+  <text class="d" x="752" y="284">generated pages</text>
+
+  <text class="f" x="574" y="316">workspace.json</text>
+  <text class="d" x="697" y="316">the app's tabs and recent notes</text>
+
+  <text class="f" x="574" y="348">trash.jsonl</text>
+  <text class="d" x="673" y="348">where each trashed file came from</text>
+
+  <text class="f" x="574" y="380">app.lock</text>
+  <text class="d" x="649" y="380">one app window per vault</text>
+
+  <text class="f" x="574" y="412">sync.lock</text>
+  <text class="d" x="657" y="412">one sync at a time</text>
+
+  <text class="f" x="574" y="444">*.tmp</text>
+  <text class="d" x="626" y="444">partial writes</text>
+
+  <text class="s" x="548" y="478">history/ is the one local part that monk index cannot rebuild.</text>
+</svg>

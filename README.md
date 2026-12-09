@@ -30,15 +30,7 @@ tidy your notes. Any change it wants to make to a file waits for your approval.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    V["Markdown vault<br/>(source of truth)"] -->|monk index| H["Relate harness graph<br/>.monk/graph (embedded)"]
-    H -->|read-only tools| A["Monk agent<br/>(Claude)"]
-    A -->|proposed edits<br/>you approve| V
-    A -->|working memory| H
-    H -->|promote: relate push| N["Neo4j<br/>long-term memory"]
-    N -->|recall| A
-```
+![How Monk fits together: you write the Markdown vault; monk index derives the Relate harness graph; the agent reads the graph and Neo4j freely, and proposes diffs that you approve before they are written; monk promote copies curated notes into Neo4j.](docs/diagrams/overview.svg)
 
 - **Markdown vault**: the source of truth. Obsidian conventions: `[[wikilinks]]`,
   `![[embeds]]`, `#tags`, YAML frontmatter, `aliases`.
@@ -54,7 +46,8 @@ flowchart LR
   vault and both graphs. It reads freely. Changing a note, or anything else, is
   shown to you as a diff first.
 
-Read [docs/architecture.md](docs/architecture.md) for the full design.
+Read [docs/architecture.md](docs/architecture.md) for the full design, and
+[docs/storage-tiers.md](docs/storage-tiers.md) for what lives where.
 
 ## Quick start
 
@@ -158,24 +151,38 @@ Full reference: [docs/cli.md](docs/cli.md).
 
 ```
 crates/
-  monk-core/    domain types (Note, NoteId, Link) and .monk/config.toml
-  monk-vault/   Markdown scanning, frontmatter, wikilinks, tags, link resolution
-  monk-graph/   Relate client, graph schema, vault -> graph sync, queries, map subgraphs
-  monk-view/    renders maps: offline HTML mind map/graph, Mermaid, JSON
-  monk-cli/     the `monk` binary
-examples/vault/ a small vault used by tests and demos
-docs/           architecture, data model, guides, ADRs
-.claude/        Claude Code skills and settings for working on this repo
+  monk-core/     plain data: Note, NoteId, Link, Config (.monk/config.toml)
+  monk-vault/    scan and parse Markdown, resolve links, watch; the only code that writes vault files
+  monk-embed/    note chunks, the local embedding model, a hashed fallback
+  monk-graph/    Relate client (process or relate serve), schema, sync, queries, semantic search
+  monk-view/     maps: offline HTML mind map and graph, Mermaid, JSON, layout
+  monk-memory/   Neo4j long-term memory: promote and recall
+  monk-git/      built-in git: commits, reviewed pulls, push
+  monk-agent/    the Claude agent: tool loop, approvals, sessions, MCP server, evals
+  monk-publish/  static site and single-note HTML/PDF export
+  monk-editor/   the editor model and bundled renderers, no GUI
+  monk-app/      the desktop app's core, no GUI
+  monk-desktop/  the monk-app window (Dioxus)
+  monk-cli/      the monk binary
+examples/vault/  a small vault used by tests and demos
+docs/            guides, reference, diagrams, ADRs
+.claude/         Claude Code skills and settings for working on this repo
 ```
+
+How the crates depend on each other: [docs/architecture.md](docs/architecture.md#crates).
 
 ## Documentation
 
-- [Architecture](docs/architecture.md): components, data flow, design rules
-- [Storage tiers](docs/storage-tiers.md): the Relate harness graph and Neo4j long-term memory
+Start at [docs/README.md](docs/README.md), which suggests a reading order for
+users and for contributors.
+
+- [Architecture](docs/architecture.md): crates, data flow, design rules
+- [Storage tiers](docs/storage-tiers.md): the vault, the Relate harness graph, Neo4j, and what is in `.monk/`
 - [Data model](docs/data-model.md): graph labels, relationships, constraints
 - [Vault format](docs/vault-format.md): which Markdown conventions Monk understands
 - [Agent](docs/agent.md): the Claude agent's tools, approval flow and model settings
-- [Configuration](docs/configuration.md) · [CLI](docs/cli.md) · [Development](docs/development.md)
+- [Long-term memory](docs/memory.md): promotion into Neo4j and recall
+- [Desktop app](docs/app.md) · [Configuration](docs/configuration.md) · [CLI](docs/cli.md) · [Development](docs/development.md)
 - [Feature parity](docs/parity.md): every Obsidian and AnyType feature, and how Monk does it locally
 - [Decisions (ADRs)](docs/adr/) · [Plan and roadmap](PLAN.md)
 

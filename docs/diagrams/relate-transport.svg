@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 520" width="1060" height="520" role="img" aria-labelledby="title desc">
+  <title id="title">One writer per Relate store: how statements reach .monk/graph</title>
+  <desc id="desc">The desktop app or monk watch starts relate serve on a loopback port with a random password, writes .monk/graph.serve.json, and the server holds the store's writer lock. Any other monk command with a writable handle checks that file: if a server answers, it sends its statements over HTTP as one managed transaction; if not, it runs a relate query process, which takes the lock and retries on conflict. Read-only handles always run relate query --read-only, which opens a snapshot beside the writer.</desc>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
+    .h { font-size: 19px; font-weight: 700; }
+    .s { font-size: 12.5px; fill: #52606d; }
+    .t { font-size: 15px; font-weight: 700; }
+    .b { font-size: 12.5px; fill: #243b53; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; font-weight: 700; fill: #1f2933; }
+    .ms { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; fill: #1f2933; }
+    .l { font-size: 12.5px; font-weight: 600; fill: #243b53; paint-order: stroke; stroke: #ffffff; stroke-width: 5px; stroke-linejoin: round; }
+    .card { fill: #ffffff; stroke: #d9e2ec; }
+    .app { fill: #e0f2f1; stroke: #00695c; stroke-width: 1.5; }
+    .cli { fill: #eceff1; stroke: #455a64; stroke-width: 1.5; }
+    .relate { fill: #e3f2fd; stroke: #1565c0; stroke-width: 1.5; }
+    .file { fill: #fffde7; stroke: #b28704; stroke-width: 1.5; }
+    .chk { fill: #fffde7; stroke: #b28704; stroke-width: 1.5; }
+    .ro { fill: #f3f8fc; stroke: #1565c0; stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .store { fill: #bbdefb; stroke: #0d47a1; stroke-width: 1.8; }
+    .e { stroke: #52606d; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+    .ed { stroke: #1565c0; stroke-width: 1.6; fill: none; stroke-dasharray: 6 4; marker-end: url(#arrow-b); }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606d"/></marker>
+    <marker id="arrow-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1565c0"/></marker>
+  </defs>
+  <rect class="card" x="0.5" y="0.5" width="1059" height="519" rx="12"/>
+  <text class="h" x="28" y="36">One writer per store</text>
+  <text class="s" x="28" y="57">Relate lets one process write a store at a time. Long-running processes own it through a server; everyone else goes through them.</text>
+
+  <!-- edges -->
+  <path class="e" d="M250,125 L396,125"/>
+  <text class="l" x="262" y="116">starts and owns</text>
+  <text class="s" x="262" y="146">dies with its owner</text>
+  <path class="e" d="M140,160 L140,206"/>
+  <text class="l" x="150" y="188">writes</text>
+  <path class="e" d="M520,160 L520,340"/>
+  <text class="l" x="530" y="300">holds the writer lock</text>
+  <path class="e" d="M910,160 L910,184"/>
+  <path class="e" d="M834,236 L646,148"/>
+  <text class="l" x="700" y="250">yes: HTTP Query API,</text>
+  <text class="l" x="700" y="268">one managed transaction</text>
+  <path class="e" d="M910,288 L910,342"/>
+  <text class="l" x="920" y="320">no</text>
+  <path class="e" d="M790,380 L606,384"/>
+  <text class="l" x="650" y="372">takes the lock itself</text>
+  <path class="ed" d="M280,420 L436,404"/>
+  <text class="l" x="282" y="448" style="fill:#1565c0">always, served or not:</text>
+  <text class="l" x="282" y="466" style="fill:#1565c0">a snapshot beside the writer</text>
+
+  <!-- owner -->
+  <rect class="app" x="30" y="90" width="220" height="70" rx="10"/>
+  <text class="t" x="48" y="118">monk-app or monk watch</text>
+  <text class="b" x="48" y="140">long-running, [graph] serve on</text>
+
+  <!-- discovery file -->
+  <path class="file" d="M30,210 h196 l24,20 v52 h-220 z"/>
+  <text class="ms" x="46" y="236">.monk/graph.serve.json</text>
+  <text class="b" x="46" y="256">port, pid, user, password</text>
+  <text class="b" x="46" y="274">mode 0600, never committed</text>
+
+  <!-- server -->
+  <rect class="relate" x="400" y="90" width="242" height="70" rx="10"/>
+  <text class="m" x="418" y="118">relate serve --http</text>
+  <text class="b" x="418" y="140">loopback port, random password</text>
+
+  <!-- store cylinder -->
+  <path class="store" d="M440,354 a80,16 0 0 1 160,0 v72 a80,16 0 0 1 -160,0 z"/>
+  <path d="M440,354 a80,16 0 0 0 160,0" fill="none" stroke="#0d47a1" stroke-width="1.8"/>
+  <text class="m" x="474" y="400">.monk/graph</text>
+  <text class="b" x="470" y="420">the Relate store</text>
+
+  <!-- other commands -->
+  <rect class="cli" x="790" y="90" width="240" height="70" rx="10"/>
+  <text class="t" x="808" y="118">Other writers</text>
+  <text class="b" x="808" y="140">monk index, mv, the agent, ...</text>
+
+  <!-- decision -->
+  <path class="chk" d="M910,186 L986,236 L910,286 L834,236 Z"/>
+  <text class="b" x="910" y="232" text-anchor="middle" style="font-weight:700">serve.json there,</text>
+  <text class="b" x="910" y="248" text-anchor="middle" style="font-weight:700">server answers?</text>
+
+  <!-- process -->
+  <rect class="cli" x="790" y="346" width="240" height="70" rx="10"/>
+  <text class="m" x="808" y="374">relate query</text>
+  <text class="b" x="808" y="396">a process; on conflict, retry</text>
+
+  <!-- read-only -->
+  <rect class="ro" x="30" y="350" width="250" height="70" rx="10"/>
+  <text class="ms" x="48" y="376" style="font-weight:700">relate query --read-only</text>
+  <text class="b" x="48" y="398">monk query, search, agent reads</text>
+
+  <text class="s" x="28" y="500">A stale serve.json (server killed, port reused) is harmless: no answer, or a 401, counts as "not served". Test both ways: MONK_RELATE_SERVE=1 cargo test -p monk-graph</text>
+</svg>

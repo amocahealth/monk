@@ -3,6 +3,12 @@
 The schema lives in code in `crates/monk-graph/src/schema.rs`. This page is
 the prose version. **Change both together.**
 
+Monk has two graphs with two schemas. The harness graph in `.monk/graph` is
+one vault's, mostly derived from it; Neo4j long-term memory holds what you
+promote from every vault ([below](#neo4j-long-term-memory)).
+
+![The harness graph's schema: Note at the centre, linked to Tag, Type, Missing, File, Block, Date, Task and Canvas (the vault projection), Chunk and SUGGESTED_LINK (semantic search), and Entity, Observation and Session (the agent's working memory).](diagrams/harness-schema.svg)
+
 ## Identity
 
 A note's id is its vault-relative path, `/`-separated, without `.md`:
@@ -13,7 +19,7 @@ the node and whatever is attached to it survive, and the old id goes into
 `former_ids`. Links that still use the old name are fixed only through
 `monk fix-links` (see [cli.md](cli.md#renames)).
 
-## Harness graph: vault projection (today)
+## Harness graph: vault projection
 
 ```
 (:Note)-[:LINKS_TO {kind, heading, block, alias, via, order}]->(:Note)

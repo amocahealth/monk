@@ -3,6 +3,8 @@
 Monk keeps knowledge in three places. Each has a different job and a different
 owner.
 
+![Three tiers: the vault (yours, forever, the source), the Relate harness graph (Monk's, rebuilt from the vault and from the agent's logs), and Neo4j long-term memory (yours through Monk, curated, across vaults).](diagrams/storage-tiers.svg)
+
 | Tier | Where | Owner | Lifetime | Rebuildable? |
 |---|---|---|---|---|
 | **Vault** | `*.md` files | You | Forever | It *is* the source |
@@ -44,8 +46,9 @@ Operational notes:
 - `relate` also has a Markdown storage format (`--snapshot-format markdown`)
   that writes the graph as an Obsidian-style vault. Monk does **not** use it for
   your vault, because the engine would own your files. It could be a
-  human-readable format for the agent's working memory; that is being
-  considered for phase 3.
+  human-readable format for the agent's working memory, but
+  [ADR 0013](adr/0013-working-memory-storage.md) keeps working memory in the
+  graph, with JSON-lines logs in `.monk/agent/` as its durable record.
 
 ## Long-term memory: Neo4j
 
@@ -84,7 +87,7 @@ Rules:
 
 ### Recall
 
-`monk recall` (and, in phase 3, the agent) queries Neo4j in a read session
+`monk recall` (and the agent's `recall` tool) queries Neo4j in a read session
 for context the current vault doesn't have, such as "what did I conclude
 about X last year?". Results carry their provenance.
 
@@ -94,3 +97,24 @@ about X last year?". Results carry their provenance.
 (2026.x is needed for `relate push`, see [memory.md](memory.md)). The
 credentials live in `.env` and `<vault>/.monk/neo4j.env`, and both are
 git-ignored. See [configuration.md](configuration.md).
+
+## What's in `.monk/`
+
+`monk init` creates `.monk/` with a `config.toml` and a `.gitignore`. Some of
+what lands there belongs to the vault and travels with it; the rest is this
+machine's state and is git-ignored (`monk git init` also lists it in
+`.git/info/exclude`).
+
+![Inside .monk/: config.toml, types/, snippets/, bookmarks.toml and agent/ travel with the vault; graph/, graph.serve.json, history/, neo4j.env, generated pages, workspace.json, trash.jsonl and the lock files stay on this machine.](diagrams/monk-folder.svg)
+
+Two things in the local half need care:
+
+- **`history/` is not rebuildable.** It holds the earlier versions of your
+  notes ([ADR 0008](adr/0008-history-snapshots.md)). Deleting it loses old
+  versions, never current notes.
+- **`neo4j.env` and `graph.serve.json` hold secrets.** The first has the
+  Neo4j password, the second the password of a running `relate serve`
+  (written with mode `0600`). Both are git-ignored; keep them that way.
+
+Everything else local is derived or disposable: `graph/` is rebuilt by
+`monk index`, and `views/`, `site/` and `exports/` are pages Monk generated.

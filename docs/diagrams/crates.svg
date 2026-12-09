@@ -101,7 +101,7 @@
   <text class="j" x="304" y="668">Note, NoteId, Link, Config</text>
 
   <!-- outside programs -->
-  <rect class="panel" x="815" y="96" width="220" height="330" rx="10"/>
+  <rect class="panel" x="815" y="96" width="220" height="352" rx="10"/>
   <text class="pt" x="833" y="124">Outside programs</text>
   <text class="pi" x="833" y="144">Monk drives these; none is linked in.</text>
   <text class="pm" x="833" y="176">relate</text>
@@ -115,7 +115,8 @@
   <text class="pi" x="833" y="338">monk-memory</text>
   <text class="pm" x="833" y="368">git</text>
   <text class="pi" x="833" y="386">monk-git, opt-in per vault</text>
-  <text class="pm" x="833" y="412">Chromium (PDF export)</text>
+  <text class="pm" x="833" y="412">headless Chromium</text>
+  <text class="pi" x="833" y="430">monk-publish, PDF export only</text>
 
   <!-- legend -->
   <rect class="bin" x="40" y="712" width="14" height="14" rx="3"/><text class="j" x="60" y="724">binary</text>

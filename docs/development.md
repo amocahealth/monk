@@ -93,14 +93,17 @@ not change pick up the new reading too.
 - **Schema changes**: edit `monk-graph/src/schema.rs` **and**
   `docs/data-model.md` together. Every label that may be promoted needs a
   uniqueness constraint.
-- **The vault is read-only** to everything except `Vault::apply_patch`, which
-  writes a patch the user has reviewed (ADR 0005). New write paths go through
-  it.
-- **No `unsafe`** (`forbid` at the workspace level). The future FFI binding to
-  Relate will live in its own crate with a narrow, documented `unsafe` surface.
+- **The vault is read-only** to everything except `Vault::apply_patch` (a
+  `Patch`) and `Vault::apply_op` (a `FileOp`: move, trash, restore, put),
+  which write a change the user has reviewed (ADR 0005). New write paths go
+  through them ([architecture.md](architecture.md#writing-notes-monk_vaultedit)).
+- **No `unsafe`** (`forbid` at the workspace level). This is why Monk talks to
+  Relate as a process or over `relate serve`'s HTTP API rather than through
+  its C library ([ADR 0014](adr/0014-relate-transport.md)).
 - **Dependencies**: add them to `[workspace.dependencies]` and reference them
   with `.workspace = true`.
-- **Docs**: user-visible behaviour changes update `docs/` in the same commit.
+- **Docs**: user-visible behaviour changes update `docs/` in the same commit,
+  including any [diagram](#diagrams) that shows the changed behaviour.
   Architecture decisions get an ADR in `docs/adr/`.
 
 ## Adding a CLI command
@@ -123,3 +126,44 @@ not change pick up the new reading too.
 - Run the graph suite on the HTTP transport too:
   `MONK_RELATE_SERVE=1 cargo test -p monk-graph` serves every writable handle
   in the test process. Both runs must pass.
+
+## Diagrams
+
+The pictures in the docs are hand-written SVG files in
+[docs/diagrams/](diagrams/), listed in [docs/README.md](README.md#diagrams).
+Edit them as text, like code. Each one:
+
+- **Stands alone.** Styles are inline in a `<style>` element; there are no
+  external fonts, images, scripts or links. Fonts are the system's
+  (`-apple-system, "Segoe UI", Helvetica, Arial` and a monospace stack).
+- **Says in words what it shows.** `<title>` names it and `<desc>` describes
+  it in full sentences, for screen readers and for reviewers reading a diff.
+  The Markdown that embeds it gives alt text too.
+- **Draws on a white card** (an opaque rounded `rect` first), so it reads the
+  same in GitHub's light and dark themes.
+- **Uses the shared colours**, one per part of the system:
+
+  | Part | Fill | Stroke |
+  |---|---|---|
+  | Vault, `monk-vault`, foundation | `#e8f5e9` | `#2e7d32` |
+  | Harness graph, Relate, `monk-graph` | `#e3f2fd` | `#1565c0` |
+  | Long-term memory, Neo4j | `#f3e5f5` | `#6a1b9a` |
+  | Agent, Claude | `#fff3e0` | `#e65100` |
+  | Desktop app | `#e0f2f1` | `#00695c` |
+  | Git, publishing, checks | `#fffde7` | `#b28704` |
+  | You, binaries | `#eceff1` | `#455a64` |
+  | Refusals, stops | `#ffebee` | `#c62828` |
+
+- **Is checked by eye.** After an edit, check it parses and look at it:
+
+  ```bash
+  python3 -c 'import sys, xml.dom.minidom as x; [x.parse(f) for f in sys.argv[1:]]' docs/diagrams/*.svg
+  xdg-open docs/diagrams/indexing.svg      # macOS: open
+  ```
+
+  Text must not run past its box or across a line. A label that sits on a
+  line gets a white halo (`paint-order: stroke; stroke: #ffffff`).
+
+A diagram that disagrees with the code is a bug, like a wrong sentence. When
+a change alters what a diagram shows (a crate dependency, a step of
+indexing, the write path, the `.monk/` layout), update it in the same change.
