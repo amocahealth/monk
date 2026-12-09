@@ -276,6 +276,9 @@ pub struct Ui {
     pub chat: Signal<monk_app::chat::ChatLog>,
     /// The agent's worker, started by the first question or review.
     pub chat_handle: Signal<Option<std::rc::Rc<monk_app::chat::ChatHandle>>>,
+    /// Bumped to put the cursor in the quick-capture box (the global
+    /// capture key, the tray).
+    pub capture_focus: Signal<u64>,
     /// The window's root component: background tasks belong to it, so they
     /// outlive the component that started them (a save after the editor
     /// closed) and never outlive the signals they use.
@@ -308,6 +311,7 @@ impl Ui {
             css: use_signal(String::new),
             chat: use_signal(monk_app::chat::ChatLog::default),
             chat_handle: use_signal(|| None),
+            capture_focus: use_signal(|| 0),
             scope: current_scope_id(),
         };
         use_context_provider(|| ui)

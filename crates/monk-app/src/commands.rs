@@ -145,6 +145,71 @@ impl Chord {
     }
 }
 
+/// `[app] capture_hotkey` as a system-wide shortcut, in the form the
+/// `global-hotkey` crate reads (`CmdOrCtrl+Alt+Space`). `Ok(None)` when
+/// it is empty (no shortcut). A global key needs Ctrl/Cmd or Alt, or it
+/// would take ordinary typing away from every other program.
+pub fn global_hotkey(text: &str) -> Result<Option<String>, String> {
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    let bad = |why: &str| Err(format!("capture_hotkey {text:?}: {why}"));
+    let Some(chord) = Chord::parse(text) else {
+        return bad("not a key (write it like Mod+Alt+Space)");
+    };
+    if !(chord.primary || chord.alt) {
+        return bad("needs Ctrl/Cmd (Mod) or Alt");
+    }
+    let k = chord.key.as_str();
+    let code = match k {
+        _ if k.len() == 1 && k.as_bytes()[0].is_ascii_lowercase() => {
+            format!("Key{}", k.to_ascii_uppercase())
+        }
+        _ if k.len() == 1 && k.as_bytes()[0].is_ascii_digit() => format!("Digit{k}"),
+        _ if k.starts_with('f') && k[1..].parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)) => {
+            k.to_ascii_uppercase()
+        }
+        "space" | " " => "Space".into(),
+        "enter" => "Enter".into(),
+        "tab" => "Tab".into(),
+        "backspace" => "Backspace".into(),
+        "delete" => "Delete".into(),
+        "insert" => "Insert".into(),
+        "home" => "Home".into(),
+        "end" => "End".into(),
+        "pageup" => "PageUp".into(),
+        "pagedown" => "PageDown".into(),
+        "arrowup" | "up" => "ArrowUp".into(),
+        "arrowdown" | "down" => "ArrowDown".into(),
+        "arrowleft" | "left" => "ArrowLeft".into(),
+        "arrowright" | "right" => "ArrowRight".into(),
+        "," => "Comma".into(),
+        "." => "Period".into(),
+        "/" => "Slash".into(),
+        ";" => "Semicolon".into(),
+        "'" => "Quote".into(),
+        "[" => "BracketLeft".into(),
+        "]" => "BracketRight".into(),
+        "\\" => "Backslash".into(),
+        "-" => "Minus".into(),
+        "=" => "Equal".into(),
+        "`" => "Backquote".into(),
+        _ => return bad("that key cannot be a system-wide shortcut"),
+    };
+    let mut out = String::new();
+    if chord.primary {
+        out.push_str("CmdOrCtrl+");
+    }
+    if chord.alt {
+        out.push_str("Alt+");
+    }
+    if chord.shift {
+        out.push_str("Shift+");
+    }
+    out.push_str(&code);
+    Ok(Some(out))
+}
+
 /// A chord two commands wanted, and who got it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Conflict {
@@ -214,6 +279,35 @@ impl Hotkeys {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_hotkeys_become_global_shortcuts() {
+        let g = |t: &str| global_hotkey(t);
+        assert_eq!(g(""), Ok(None));
+        assert_eq!(g("  "), Ok(None));
+        assert_eq!(
+            g("CmdOrCtrl+Alt+Space").unwrap().as_deref(),
+            Some("CmdOrCtrl+Alt+Space")
+        );
+        assert_eq!(
+            g("Mod+Shift+m").unwrap().as_deref(),
+            Some("CmdOrCtrl+Shift+KeyM")
+        );
+        assert_eq!(g("Alt+3").unwrap().as_deref(), Some("Alt+Digit3"));
+        assert_eq!(
+            g("Ctrl+Alt+F12").unwrap().as_deref(),
+            Some("CmdOrCtrl+Alt+F12")
+        );
+        assert_eq!(g("Mod+,").unwrap().as_deref(), Some("CmdOrCtrl+Comma"));
+        assert!(g("Shift+K").is_err(), "no Ctrl/Cmd or Alt");
+        assert!(g("K").is_err());
+        assert!(g("Mod+Hyper+K").is_err(), "unknown modifier");
+        assert!(
+            g("Mod+Escape").is_err(),
+            "not a key the shortcut crate takes"
+        );
+        assert!(g("Mod+F25").is_err());
+    }
 
     fn chord(t: &str) -> Chord {
         Chord::parse(t).unwrap()

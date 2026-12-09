@@ -364,9 +364,12 @@ pub struct AppConfig {
     pub daily_folder: PathBuf,
     /// Folder of templates offered by the `/` menu and new notes.
     pub templates: PathBuf,
-    /// Global shortcut that will open quick capture (not used yet: bind
-    /// `monk capture` to a system shortcut). Empty disables it.
+    /// System-wide shortcut that brings the app forward with the cursor in
+    /// quick capture (`Mod+Alt+Space`). Empty disables it. Read at start.
     pub capture_hotkey: String,
+    /// An icon in the system tray (notification area) with quick capture,
+    /// today's note and quit. Read at start.
+    pub tray: bool,
     /// Vim keys (Normal, Insert and Visual modes) in whole-note source
     /// mode.
     pub vim: bool,
@@ -393,6 +396,7 @@ impl Default for AppConfig {
             daily_folder: PathBuf::from("Daily"),
             templates: PathBuf::from("Templates"),
             capture_hotkey: "CmdOrCtrl+Alt+Space".into(),
+            tray: true,
             vim: false,
             hotkeys: Default::default(),
             snippets: Vec::new(),

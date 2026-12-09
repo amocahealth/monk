@@ -44,6 +44,8 @@ roxmltree = "0.21"
 mermaid-rs-renderer = { version = "0.3", default-features = false }
 dioxus = { version = "0.7", features = ["desktop"] }
 dioxus-ssr = "0.7"
+# The version dioxus-desktop uses, for its `HotKey` type.
+global-hotkey = "0.7"
 tokio = { version = "1", features = ["time", "sync"] }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

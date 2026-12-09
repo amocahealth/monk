@@ -12,6 +12,7 @@ pub mod panels;
 pub mod panes;
 pub mod pdf;
 pub mod settings;
+pub mod system;
 pub mod vaults;
 pub mod views;
 
@@ -93,6 +94,7 @@ pub fn App() -> Element {
             onmounted: move |e| async move { _ = e.set_focus(true).await; },
             onkeydown: move |e| shortcut(&s_key, ui, e),
             Snippets {}
+            system::System {}
             panels::Sidebar {}
             main { class: "main",
                 StatusBar {}

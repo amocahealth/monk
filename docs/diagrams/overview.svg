@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" width="960" height="430" role="img" aria-labelledby="title desc">
+  <title id="title">How Monk fits together</title>
+  <desc id="desc">You write Markdown notes in the vault, the source of truth. monk index derives the Relate harness graph from it. The agent reads the harness graph and Neo4j long-term memory freely, proposes edits that you approve before they are written to the vault, and writes approved working memory to the harness graph. monk promote copies curated notes from the harness graph into Neo4j with relate push.</desc>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
+    .h { font-size: 19px; font-weight: 700; }
+    .t { font-size: 15px; font-weight: 600; }
+    .s { font-size: 12.5px; fill: #52606d; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; fill: #334e68; }
+    .l { font-size: 12.5px; fill: #243b53; font-weight: 600; }
+    .ls { font-size: 11.5px; fill: #52606d; }
+    .card { fill: #ffffff; stroke: #d9e2ec; }
+    .vault { fill: #e8f5e9; stroke: #2e7d32; stroke-width: 1.5; }
+    .relate { fill: #e3f2fd; stroke: #1565c0; stroke-width: 1.5; }
+    .neo { fill: #f3e5f5; stroke: #6a1b9a; stroke-width: 1.5; }
+    .agent { fill: #fff3e0; stroke: #e65100; stroke-width: 1.5; }
+    .user { fill: #eceff1; stroke: #455a64; stroke-width: 1.5; }
+    .e { stroke: #52606d; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+    .ew { stroke: #c62828; stroke-width: 1.8; fill: none; marker-end: url(#arrow-w); }
+    .d { stroke-dasharray: 6 4; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606d"/></marker>
+    <marker id="arrow-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c62828"/></marker>
+  </defs>
+  <rect class="card" x="0.5" y="0.5" width="959" height="429" rx="12"/>
+  <text class="h" x="28" y="38">How Monk fits together</text>
+  <text class="s" x="28" y="60">Files are the truth. Every database is derived from them or curated from them.</text>
+
+  <!-- You -->
+  <rect class="user" x="40" y="88" width="250" height="62" rx="10"/>
+  <text class="t" x="58" y="114">You</text>
+  <text class="s" x="58" y="134">the app, Obsidian, any editor</text>
+
+  <!-- Vault -->
+  <rect class="vault" x="40" y="214" width="250" height="120" rx="10"/>
+  <text class="t" x="58" y="242">Markdown vault</text>
+  <text class="s" x="58" y="262">source of truth, plain files</text>
+  <text class="m" x="58" y="290">*.md  *.canvas  *.base</text>
+  <text class="m" x="58" y="310">.obsidian/  .monk/types/</text>
+
+  <!-- Harness -->
+  <rect class="relate" x="380" y="214" width="250" height="120" rx="10"/>
+  <text class="t" x="398" y="242">Relate harness graph</text>
+  <text class="s" x="398" y="262">embedded openCypher, no server</text>
+  <text class="m" x="398" y="290">.monk/graph</text>
+  <text class="s" x="398" y="312">vault projection + working memory</text>
+
+  <!-- Agent -->
+  <rect class="agent" x="700" y="88" width="230" height="100" rx="10"/>
+  <text class="t" x="718" y="116">Monk agent</text>
+  <text class="s" x="718" y="136">Claude, over the Messages API</text>
+  <text class="s" x="718" y="156">reads freely, writes after</text>
+  <text class="s" x="718" y="173">your approval</text>
+
+  <!-- Neo4j -->
+  <rect class="neo" x="700" y="290" width="230" height="100" rx="10"/>
+  <text class="t" x="718" y="318">Neo4j long-term memory</text>
+  <text class="s" x="718" y="338">optional, local Docker</text>
+  <text class="s" x="718" y="358">curated, across vaults</text>
+  <text class="s" x="718" y="375">and years</text>
+
+  <!-- You write the vault -->
+  <path class="e" d="M165,150 L165,210"/>
+  <text class="l" x="175" y="178">write notes</text>
+  <text class="ls" x="175" y="194">and approve diffs</text>
+
+  <!-- vault -> harness -->
+  <path class="e" d="M290,262 L376,262"/>
+  <text class="l" x="296" y="252">monk index</text>
+  <text class="ls" x="296" y="280">or watch</text>
+
+  <!-- harness -> agent: reads -->
+  <path class="e" d="M600,214 L700,168"/>
+  <text class="l" x="574" y="176">read-only</text>
+  <text class="ls" x="574" y="192">tools</text>
+
+  <!-- agent -> harness: remember -->
+  <path class="e d" d="M728,188 L630,240"/>
+  <text class="ls" x="690" y="232">remember</text>
+
+  <!-- agent -> you: proposals -->
+  <path class="ew" d="M700,118 L294,118"/>
+  <text class="l" x="420" y="108" style="fill:#c62828">proposes a diff, waits for you</text>
+
+  <!-- harness -> neo4j -->
+  <path class="e" d="M630,300 L696,330"/>
+  <text class="l" x="520" y="358">monk promote</text>
+  <text class="ls" x="520" y="374">relate push, opt-in scopes</text>
+
+  <!-- neo4j -> agent: recall -->
+  <path class="e" d="M880,290 L880,192"/>
+  <text class="l" x="888" y="246">recall</text>
+</svg>

@@ -146,6 +146,17 @@ fn Capture(focus: bool, on_done: EventHandler<()>) -> Element {
     let s = use_context::<Session>();
     let ui = use_context::<Ui>();
     let mut text = use_signal(String::new);
+    let mut field = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    // The global capture key or the tray asked for the box.
+    use_effect(move || {
+        if (ui.capture_focus)() > 0
+            && let Some(f) = field.peek().clone()
+        {
+            spawn(async move {
+                _ = f.set_focus(true).await;
+            });
+        }
+    });
     rsx! {
         textarea {
             class: "capture",
@@ -153,6 +164,7 @@ fn Capture(focus: bool, on_done: EventHandler<()>) -> Element {
             rows: "2",
             // After a capture the box is new and empty, ready for the next.
             onmounted: move |e| async move {
+                field.set(Some(e.data()));
                 if focus {
                     _ = e.set_focus(true).await;
                 }
