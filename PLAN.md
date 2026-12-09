@@ -238,7 +238,7 @@ Goal: install Monk without a Rust toolchain, and close the app's
 
 - [ ] App bundles for Linux, macOS and Windows (ADR 0017: packages bundle `relate`; no AppImage) *(partial: `scripts/package.sh` builds the Ubuntu/Debian `.deb` (checked), and `Monk.app`/`.dmg` and a Windows installer from one cargo-packager config, not yet built on a Mac or Windows machine)*
 - [ ] `monk://` registered by the bundle on every platform, and a link handed to a window that is already open *(partial: the `.deb` registers it, the `.app` and Windows installer declare it (not yet opened on a Mac or Windows machine), macOS open-URL events are routed, and a second `monk-app` hands its link to the open window)*
-- [ ] Release workflow: a tag builds every bundle with checksums into a draft release; macOS and Windows build on CI
+- [ ] Release workflow: a tag builds every bundle with checksums into a draft release; macOS and Windows build on CI *(partial: `release.yml` and the macOS/Windows jobs in `ci.yml` are written, not yet run on GitHub)*
 - [ ] Global capture key on Wayland through the XDG GlobalShortcuts portal
 - [ ] Syntax colours in whole-note source mode
 - [ ] Several vaults in one window (**decision first:** ADR 0020)

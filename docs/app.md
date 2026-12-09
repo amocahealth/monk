@@ -9,7 +9,9 @@ in the system webview. The page loads nothing from the network.
 
 ## Install on Ubuntu
 
-The `.deb` package installs on Ubuntu (and Debian) on amd64:
+A release's `monk_<version>-1_amd64.deb` installs on Ubuntu 22.04+ (and
+Debian 12+) on amd64: `sudo apt install ./monk_*_amd64.deb`. To build it
+yourself:
 
 ```bash
 cargo install cargo-deb --locked            # once
@@ -32,6 +34,8 @@ it was built on, so build on the oldest release you will install it on.
 
 ## Install on macOS and Windows
 
+A release carries `Monk_<version>_aarch64.dmg` (Apple silicon) and
+`Monk_<version>_x64-setup.exe`; on an Intel Mac, build it yourself.
 `scripts/package.sh` builds the package for the machine it runs on, with
 `cargo-packager` (`cargo install cargo-packager --version 0.11.8 --locked`)
 and a `relate` for that platform to bundle (on `PATH`, or `RELATE_BIN`):

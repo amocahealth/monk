@@ -35,7 +35,7 @@ of `cargo install` from a checkout.
 |---|-------|--------|
 | 1 | [App bundles](./phase-01-app-bundles.md) | In progress (built on Linux; macOS/Windows builds wait for the CI runners) |
 | 2 | [Deep-link registration on every platform](./phase-02-deep-link-registration.md) | In progress (built; manual macOS/Windows check pending) |
-| 3 | [Release workflow](./phase-03-release-workflow.md) | Pending |
+| 3 | [Release workflow](./phase-03-release-workflow.md) | In progress (written; first run needs a push) |
 
 ## Decision first
 

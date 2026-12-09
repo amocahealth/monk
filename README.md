@@ -51,17 +51,25 @@ Read [docs/architecture.md](docs/architecture.md) for the full design, and
 
 ## Quick start
 
-**Ubuntu (amd64):** build the package once and install it. It holds the
-desktop app (`monk-app`, in the app grid), the `monk` CLI and a bundled copy
-of Relate ([docs/app.md](docs/app.md#install-on-ubuntu)):
+**From a release:** each tagged version on the
+[releases page](https://github.com/amocahealth/monk-note/releases) carries an
+Ubuntu/Debian `.deb` (amd64), a macOS `.dmg` (Apple silicon) and a Windows
+installer, with `SHA256SUMS`. Each holds the desktop app (`monk-app`), the
+`monk` CLI and a bundled copy of Relate ([docs/app.md](docs/app.md#install-on-ubuntu)):
 
 ```bash
-scripts/package-deb.sh                      # needs cargo-deb and relate on PATH
-sudo apt install ./target/debian/monk_*_amd64.deb
+sha256sum -c SHA256SUMS --ignore-missing
+sudo apt install ./monk_*_amd64.deb         # Ubuntu; on macOS open the .dmg, on Windows run the installer
 ```
 
-**macOS and Windows:** `scripts/package.sh` builds a `.dmg` or an
-installer the same way ([docs/app.md](docs/app.md#install-on-macos-and-windows)).
+**Build the package yourself:** `scripts/package.sh` builds the one for
+your machine (needs `cargo-deb` on Linux or `cargo-packager` elsewhere, and
+`relate` on `PATH`), e.g. on Ubuntu:
+
+```bash
+scripts/package.sh
+sudo apt install ./target/debian/monk_*_amd64.deb
+```
 
 **From source, anywhere:** Rust 1.88+ and the [`relate`](https://relatedb.ai)
 CLI on your `PATH`.

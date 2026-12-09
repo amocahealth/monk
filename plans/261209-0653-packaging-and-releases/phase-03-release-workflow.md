@@ -1,7 +1,7 @@
 ---
 phase: 3
 title: "Release workflow"
-status: pending
+status: in-progress
 priority: P2
 effort: "2d"
 dependencies: [1, 2]
@@ -45,8 +45,30 @@ checksums, to a draft GitHub release that a person publishes.
 
 ## Todo
 
-- [ ] release.yml with the SHA-256 checkout
-- [ ] Draft release with SHA256SUMS
-- [ ] Signing when secrets exist
-- [ ] macOS/Windows build jobs in ci.yml
-- [ ] README + development.md
+- [x] release.yml with the SHA-256 checkout (`base64 | tr -d '\n'`, as macOS's `base64` has no `-w0`)
+- [x] Draft release with SHA256SUMS (`gh release create --draft --verify-tag`; the tag must match the workspace version)
+- [x] Signing when secrets exist (macOS identity + notarization env read by cargo-packager; Windows PFX imported, thumbprint added to the CI checkout's config)
+- [x] macOS/Windows build jobs in ci.yml (`cargo build --locked --all-targets`)
+- [x] README + development.md ("Cutting a release")
+- [ ] Run it: `workflow_dispatch` on GitHub, or a throwaway tag, and check every artifact and checksum (needs a push, which waits for the user)
+
+## Choices
+
+- Linux builds on `ubuntu-22.04`: the `.deb` depends on the glibc of the
+  build machine, and Relate 1.6.0 needs glibc 2.35, which 22.04 has.
+- macOS: Apple silicon only (`macos-latest`). Intel Macs build from source;
+  adding them means a second runner or a cross build with
+  `relate-darwin-amd64`.
+- Relate is pinned (`RELATE_VERSION`, 1.6.0) and checked against the
+  release's `SHA256SUMS`; `scripts/lib/bundled-relate.sh` still checks its
+  platform and licence.
+
+## Evidence (2026-12-09, local)
+
+- Both workflow files parse (PyYAML); jobs `check`/`build` and
+  `package`/`release`.
+- `relate-linux-amd64` 1.6.0 matched its `SHA256SUMS` line and reported
+  `{"os":"linux","arch":"x86_64","license":"Apache 2.0 (binary)"}`; its
+  newest glibc symbol is `GLIBC_2.35`.
+- `monk doctor` exits 0 on a fresh copy of `examples/vault` with the
+  bundled Relate, so the Linux check step passes under `pipefail`.

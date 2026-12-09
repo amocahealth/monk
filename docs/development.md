@@ -174,6 +174,44 @@ source, and `render.py` (Pillow) draws the PNG sizes and `monk.ico` from the
 same shapes.
 The app embeds the 64 px PNG as its window and tray icon.
 
+## Cutting a release
+
+`.github/workflows/release.yml` turns a version tag into a draft GitHub
+release. For each platform (Ubuntu 22.04, macOS on Apple silicon, Windows)
+it checks out by hand (the repository uses SHA-256 object ids), checks the
+tag against `[workspace.package] version`, downloads the pinned Relate
+(`RELATE_VERSION`) and checks it against Relate's `SHA256SUMS`, runs
+`scripts/package.sh`, and on Linux unpacks the `.deb` and runs `monk doctor`
+and `monk index` on a copy of `examples/vault` with the bundled Relate. A
+last job writes `SHA256SUMS` and creates the **draft** release; nothing is
+published by CI.
+
+1. Bump `version` in `[workspace.package]` (root `Cargo.toml`), run
+   `cargo check` so `Cargo.lock` follows, and commit.
+2. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+3. When the workflow is done, open the draft release, download each
+   package, check it against `SHA256SUMS`, install it, and open a vault and
+   a `monk://` link.
+4. Publish the draft.
+
+**Signing.** Without secrets the packages are unsigned, and the release
+notes say so. With these repository secrets the workflow signs:
+
+| Secret | For |
+|---|---|
+| `APPLE_SIGNING_IDENTITY` | The Developer ID identity (`Developer ID Application: …`); turns signing on |
+| `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD` | The identity's `.p12`, base64-encoded, and its password |
+| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | Notarization (an app-specific password) |
+| `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` | A code-signing `.pfx`, base64-encoded, and its password; turns signing on |
+
+cargo-packager reads the macOS identity and the Windows certificate
+thumbprint from its config only, so the workflow adds them to the CI
+checkout's `crates/monk-desktop/Cargo.toml` (never to the repository).
+
+To try the workflow without a release, run it by hand (**Actions**,
+**release**, **Run workflow**): it builds the packages as workflow
+artifacts and skips the release job.
+
 ## Diagrams
 
 The pictures in the docs are hand-written SVG files in
