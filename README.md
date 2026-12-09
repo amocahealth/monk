@@ -164,7 +164,7 @@ monk doctor
 | `monk search <QUERY>` | Search with Obsidian's syntax (`tag:`, `path:`, `line:`, `[prop:value]`, `/regex/`, `OR`, `-`), showing matching lines; `--semantic` finds notes by meaning |
 | `monk stats` | Notes, tags, links, missing links |
 | `monk query <CYPHER> [--write]` | Raw openCypher on the harness graph, read-only by default |
-| `monk doctor` | Check `relate`, the vault, Neo4j, the embedding model and Claude credentials |
+| `monk doctor` | Check `relate`, the vault, Neo4j, the embedding model, and the agent's model server and credentials |
 
 Full reference: [docs/cli.md](docs/cli.md).
 

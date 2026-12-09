@@ -6,10 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use monk_agent::{
-    Agent, Approver, Client, Credentials, Decision, Display, Ending, Events, Proposal, RejectAll,
-    Tools,
-};
+use monk_agent::{Agent, Approver, Decision, Display, Ending, Events, Proposal, RejectAll, Tools};
 use monk_core::Config;
 use monk_graph::Relate;
 use monk_vault::Vault;
@@ -199,8 +196,7 @@ fn build(root: &Path, relate: &Relate) -> Result<Agent> {
 
 fn build_with(root: &Path, relate: &Relate, approver: Box<dyn Approver>) -> Result<Agent> {
     let cfg = Config::load(root)?;
-    let creds = Credentials::resolve()?;
-    let client = Client::new(creds, None)?;
+    let (client, _) = monk_agent::connect(&cfg.agent)?;
     let tools = tools(root, relate, &cfg)?;
     Ok(Agent::new(
         client,
@@ -386,10 +382,24 @@ pub fn chat(root: &Path, relate: &Relate, thinking: bool) -> Result<()> {
     Ok(())
 }
 
-/// `monk doctor`'s Claude line.
-pub fn doctor_line() -> (bool, String) {
-    match Credentials::resolve() {
-        Ok(c) => (true, format!("credentials found ({})", c.describe())),
+/// `monk doctor`'s agent line: the server `[agent]` names, and where its
+/// credentials come from.
+pub fn doctor_line(cfg: &Config) -> (bool, String) {
+    match monk_agent::connect(&cfg.agent) {
+        Ok((client, source)) => (
+            true,
+            format!(
+                "{} at {}, {} (model {})",
+                if cfg.agent.is_local() {
+                    "local server"
+                } else {
+                    "Claude API"
+                },
+                client.base_url(),
+                source.describe(),
+                cfg.agent.model
+            ),
+        ),
         Err(e) => (false, e.to_string()),
     }
 }

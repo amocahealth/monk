@@ -242,6 +242,12 @@ Goal: install Monk without a Rust toolchain, and close the app's
 - [ ] Global capture key on Wayland through the XDG GlobalShortcuts portal
 - [ ] Syntax colours in whole-note source mode
 - [ ] Several vaults in one window (**decision first:** ADR 0020)
+- [x] Settings as pages (General, Editor, Graph, AI, Embeddings, Git, Appearance), still saved as one reviewed diff
+- [x] AI settings (LM Studio-style): model server cards, address presets, **Test connection** listing the server's models (`GET /v1/models`) to pick from, effort and limits; a saved change applies to the next question without reopening the vault; the agent panel shows the model and server
+- [x] Local model servers (ADR 0021): `[agent] provider = "local"` runs the agent on LM Studio or Ollama through their Anthropic-compatible `/v1/messages`, loopback only unless `allow_remote` *(tested against a mock server; not yet against a running LM Studio or Ollama)*
+- [x] API keys typed in the app go to the OS keychain (`keyring`), after the environment and before `ant`; `monk doctor` shows the server and where its credentials come from
+- [x] SGLang engine (ADR 0022): `[agent] provider = "sglang"` and `[sglang]`; the AI page checks the install, starts and stops the user's SGLang (Linux GPU only), shows loading, ready or why it stopped, and its log; the tool-call parser is picked from the model name; the server and its workers stop with the window; `[sglang] autostart` *(tested with a fake server that forks; not yet on a GPU)*
+- [x] Download the local embedding model from Settings, Embeddings
 
 ## Phase 5: Sync, collaboration, publishing *(in progress)*
 

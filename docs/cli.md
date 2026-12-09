@@ -809,9 +809,16 @@ the same hash-checked, history-keeping path as `monk mv` and friends.
 go to `.monk/agent/sessions/<id>.jsonl` and a `Session` node.
 `--thinking` shows Claude's thinking summaries, dimmed, on stderr.
 
-Credentials, first found: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, the
+Credentials, first found: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, a
+key saved from the app's AI settings (the system keychain), the
 `ant auth login` profile (`ant auth print-credentials --access-token`).
-`ANTHROPIC_BASE_URL` overrides the endpoint.
+`ANTHROPIC_BASE_URL` overrides the endpoint unless `[agent] base_url` is
+set. With `[agent] provider = "local"` the agent talks to LM Studio or
+Ollama on this machine instead, with that server's saved key or none
+([agent.md](agent.md#model-servers), ADR 0021). With `"sglang"` it asks
+the SGLang server the app started ([agent.md](agent.md#sglang), ADR 0022);
+`monk` itself never starts one. `MONK_NO_KEYCHAIN` keeps Monk from reading
+the keychain.
 
 ## `monk mcp`
 
@@ -878,8 +885,9 @@ Run it before and after changing the prompt, the tools or `[agent] model`.
 
 Checks the vault, the `relate` binary and its version, that Neo4j answers
 with the configured credentials (if enabled), the embedding model
-(information only), and whether Claude credentials are found (information
-only: the agent is optional). Exits non-zero if any check
+(information only), and the agent's server (the Claude API or a local
+server, its address and model) and where its credentials come from
+(information only: the agent is optional). Exits non-zero if any check
 fails.
 
 ## Exit codes

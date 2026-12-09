@@ -12,6 +12,45 @@ use toml_edit::{DocumentMut, Item, Value, value};
 
 use crate::AppError;
 
+/// A page of the settings view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Section {
+    General,
+    Editor,
+    Graph,
+    /// The agent: which model server, which model, its limits.
+    Ai,
+    Embeddings,
+    Git,
+    /// CSS snippets; no config keys of its own.
+    Appearance,
+}
+
+impl Section {
+    /// In the order the view lists them.
+    pub const ALL: &[Section] = &[
+        Section::General,
+        Section::Editor,
+        Section::Graph,
+        Section::Ai,
+        Section::Embeddings,
+        Section::Git,
+        Section::Appearance,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Section::General => "General",
+            Section::Editor => "Editor",
+            Section::Graph => "Graph",
+            Section::Ai => "AI",
+            Section::Embeddings => "Embeddings",
+            Section::Git => "Git",
+            Section::Appearance => "Appearance",
+        }
+    }
+}
+
 /// A key the settings view shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Setting {
@@ -21,24 +60,35 @@ pub struct Setting {
     pub help: &'static str,
     /// The values it may take, when the set is fixed.
     pub choices: &'static [&'static str],
+    pub section: Section,
 }
 
-const fn s(key: &'static str, label: &'static str, help: &'static str) -> Setting {
+const fn s(
+    section: Section,
+    key: &'static str,
+    label: &'static str,
+    help: &'static str,
+) -> Setting {
     Setting {
         key,
         label,
         help,
         choices: &[],
+        section,
     }
 }
 
+use Section::{Ai, Editor, Embeddings, General, Git, Graph};
+
 pub const SETTINGS: &[Setting] = &[
     s(
+        General,
         "vault.attachments_folder",
         "Attachments folder",
         "Where pasted files go: / for the vault root, ./ for the note's folder.",
     ),
     s(
+        General,
         "app.inbox",
         "Inbox folder",
         "Where quick capture puts new notes.",
@@ -46,90 +96,207 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         choices: &["note", "daily"],
         ..s(
+            General,
             "app.capture",
             "Capture into",
             "A new note in the inbox, or today's daily note.",
         )
     },
     s(
+        General,
         "app.daily_folder",
         "Daily notes folder",
         "Where daily notes live.",
     ),
     s(
+        General,
         "periodic.daily_format",
         "Daily note name",
         "A date format such as %Y-%m-%d.",
     ),
     s(
+        Editor,
         "app.vim",
         "Vim keys",
         "Normal, Insert and Visual modes in source mode (Ctrl+E).",
     ),
     s(
+        Editor,
         "app.templates",
         "Templates folder",
         "Notes here are templates, not content.",
     ),
     s(
+        Editor,
+        "tasks.done_date",
+        "Date finished tasks",
+        "Add a done date when a task is ticked.",
+    ),
+    s(
+        Editor,
         "history.save_interval_secs",
         "History interval (s)",
         "At most one saved version of a note per this many seconds.",
     ),
     s(
+        Editor,
         "history.keep_days",
         "Keep history (days)",
         "Older versions are pruned.",
     ),
     s(
+        Graph,
         "graph.relate_bin",
         "Relate program",
         "The relate executable: a name on PATH or a full path.",
     ),
     s(
+        Graph,
         "graph.serve",
         "Keep the graph open",
         "Serve the graph while the app runs, so monk commands write through it.",
     ),
     Setting {
-        choices: &["potion-base-8M", "hash", "off"],
+        choices: &["anthropic", "local", "sglang"],
         ..s(
-            "embed.model",
-            "Embedding model",
-            "Semantic search: the local model (monk model fetch), a hashed fallback, or off.",
+            Ai,
+            "agent.provider",
+            "Model server",
+            "anthropic: the Claude API. local: LM Studio or Ollama on this machine. sglang: SGLang, started by Monk.",
         )
     },
     s(
-        "embed.suggest_min_score",
-        "Link suggestion score",
-        "Suggest links between notes this alike (0 to 1).",
+        Ai,
+        "agent.base_url",
+        "Server address",
+        "Empty for the default: the Claude API, http://localhost:1234 for a local server, http://127.0.0.1:30000 for SGLang.",
     ),
-    s("agent.model", "Claude model", "The model the agent uses."),
+    s(
+        Ai,
+        "agent.model",
+        "Model",
+        "The model the agent uses. For SGLang, the one it loads: a Hugging Face repository such as Qwen/Qwen3-8B, or a folder.",
+    ),
+    s(
+        Ai,
+        "sglang.python",
+        "Python with SGLang",
+        "python3, or the bin/python of the environment SGLang is installed in.",
+    ),
+    s(
+        Ai,
+        "sglang.tool_call_parser",
+        "Tool-call parser",
+        "Empty: chosen from the model's name (qwen, llama3, mistral, deepseekv3, gpt-oss, glm, kimi_k2). Without one the agent cannot use its tools.",
+    ),
+    s(
+        Ai,
+        "sglang.reasoning_parser",
+        "Reasoning parser",
+        "For thinking models, such as qwen3 or deepseek-r1. Empty: none.",
+    ),
+    s(
+        Ai,
+        "sglang.mem_fraction",
+        "GPU memory share",
+        "Of the GPU's memory, for the model and its cache (0 to 1). 0: SGLang decides.",
+    ),
+    s(
+        Ai,
+        "sglang.context_length",
+        "Context length",
+        "In tokens. 0: the model's own.",
+    ),
+    s(
+        Ai,
+        "sglang.tp_size",
+        "GPUs",
+        "Split the model over this many GPUs (tensor parallel).",
+    ),
+    s(
+        Ai,
+        "sglang.autostart",
+        "Start with the app",
+        "Start SGLang when this vault opens.",
+    ),
     Setting {
         choices: &["low", "medium", "high", "xhigh", "max"],
-        ..s("agent.effort", "Agent effort", "How hard the agent thinks.")
+        ..s(
+            Ai,
+            "agent.effort",
+            "Effort",
+            "How hard Claude thinks. Local servers ignore it.",
+        )
     },
     s(
+        Ai,
+        "agent.max_tokens",
+        "Answer length (tokens)",
+        "The most one reply may hold. Local models often need less, such as 8192.",
+    ),
+    s(
+        Ai,
+        "agent.max_steps",
+        "Steps per question",
+        "Model calls per question at most, tool round trips included.",
+    ),
+    s(
+        Ai,
         "agent.confirm_writes",
         "Confirm memory writes",
         "Ask before the agent remembers something. File edits always ask.",
     ),
     s(
+        Ai,
+        "agent.query_rows",
+        "Graph query rows",
+        "Rows a graph query by the agent returns at most.",
+    ),
+    s(
+        Ai,
+        "agent.query_timeout_secs",
+        "Graph query timeout (s)",
+        "A graph query by the agent gives up after this long.",
+    ),
+    s(
+        Ai,
+        "agent.allow_remote",
+        "Allow a remote server",
+        "Let a local server's address name another machine. Your notes' excerpts go there.",
+    ),
+    Setting {
+        choices: &["potion-base-8M", "hash", "off"],
+        ..s(
+            Embeddings,
+            "embed.model",
+            "Embedding model",
+            "Semantic search: the local model (downloaded once), a hashed fallback, or off.",
+        )
+    },
+    s(
+        Embeddings,
+        "embed.suggest_min_score",
+        "Link suggestion score",
+        "Suggest links between notes this alike (0 to 1).",
+    ),
+    s(
+        Git,
         "git.enabled",
         "Git commits",
         "Commit the vault with git (it must be a repository).",
     ),
     s(
+        Git,
         "git.auto_commit_minutes",
         "Auto-commit (minutes)",
         "Commit changes this often; 0 turns it off.",
     ),
-    s(
-        "tasks.done_date",
-        "Date finished tasks",
-        "Add a done date when a task is ticked.",
-    ),
 ];
+
+/// The settings on page `section`, in order.
+pub fn in_section(section: Section) -> impl Iterator<Item = &'static Setting> {
+    SETTINGS.iter().filter(move |s| s.section == section)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -237,7 +404,20 @@ pub fn preview(root: &Path, edits: &[(String, String)]) -> Result<ConfigChange, 
         }
     }
     let new = doc.to_string();
-    let _: Config = toml::from_str(&new).map_err(|e| AppError::Invalid(e.to_string()))?;
+    let cfg: Config = toml::from_str(&new).map_err(|e| AppError::Invalid(e.to_string()))?;
+    if edits.iter().any(|(k, _)| k.starts_with("agent.")) {
+        // The server must be one the agent may use; ANTHROPIC_BASE_URL is
+        // not a setting, so it is left out of the check.
+        cfg.agent.endpoint(None).map_err(AppError::Invalid)?;
+    }
+    if !(0.0..1.0).contains(&cfg.sglang.mem_fraction) {
+        return Err(AppError::Invalid(
+            "GPU memory share: a number from 0 to below 1".into(),
+        ));
+    }
+    if cfg.sglang.tp_size == 0 {
+        return Err(AppError::Invalid("GPUs: at least 1".into()));
+    }
     Ok(ConfigChange {
         hunks: line_diff(&old, &new),
         base_hash: hash(&old),
@@ -331,6 +511,43 @@ mod tests {
         assert_eq!(get("history.save_interval_secs").kind, Kind::Integer);
         assert_eq!(get("embed.suggest_min_score").kind, Kind::Float);
         assert_eq!(get("agent.effort").value, "high");
+        assert_eq!(get("agent.provider").value, "anthropic");
+        assert_eq!(get("agent.allow_remote").kind, Kind::Bool);
+        // Every section but Appearance has keys; every key has a section.
+        for sec in Section::ALL {
+            assert_eq!(
+                in_section(*sec).count() == 0,
+                *sec == Section::Appearance,
+                "{sec:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_local_server_must_be_on_this_machine() {
+        let dir = vault("");
+        let root = dir.path();
+        let c = preview(
+            root,
+            &[
+                edit("agent.provider", "local"),
+                edit("agent.base_url", "http://127.0.0.1:11434"),
+                edit("agent.model", "qwen3:8b"),
+            ],
+        )
+        .unwrap();
+        assert!(c.new.contains("provider = \"local\""), "{}", c.new);
+        let far = [
+            edit("agent.provider", "local"),
+            edit("agent.base_url", "http://192.168.1.4:1234"),
+        ];
+        let e = preview(root, &far).unwrap_err().to_string();
+        assert!(e.contains("allow_remote"), "{e}");
+        let mut allowed = far.to_vec();
+        allowed.push(edit("agent.allow_remote", "true"));
+        assert!(preview(root, &allowed).is_ok());
+        assert!(preview(root, &[edit("agent.base_url", "localhost:1234")]).is_err());
+        assert!(preview(root, &[edit("agent.provider", "openai")]).is_err());
     }
 
     #[test]
@@ -374,6 +591,10 @@ mod tests {
             ("history.keep_days", "-3"),
             ("history.keep_days", "ten"),
             ("embed.suggest_min_score", "high"),
+            ("agent.max_tokens", "lots"),
+            ("sglang.mem_fraction", "1.5"),
+            ("sglang.tp_size", "0"),
+            ("agent.provider", "vllm"),
             ("nope.key", "1"),
         ] {
             assert!(preview(dir.path(), &[edit(k, v)]).is_err(), "{k}={v}");

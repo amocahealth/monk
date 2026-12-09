@@ -50,7 +50,10 @@ fn serve(replies: Vec<Reply>) -> (String, Seen) {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { break };
             let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut headers = Vec::new();
+            // The request line, as `:line` (`GET /v1/models?limit=1000 HTTP/1.1`).
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut headers = vec![(":line".to_owned(), first.trim_end().to_owned())];
             let mut len = 0;
             loop {
                 let mut line = String::new();
@@ -184,19 +187,37 @@ fn vault(dir: &Path) -> Vault {
 }
 
 fn agent(url: &str, dir: &Path, decisions: Vec<Decision>, asked: Arc<Mutex<Vec<String>>>) -> Agent {
+    agent_with(
+        url,
+        dir,
+        Credentials::ApiKey("sk-test".into()),
+        AgentConfig::default(),
+        Box::new(Scripted(decisions, asked)),
+    )
+}
+
+fn agent_with(
+    url: &str,
+    dir: &Path,
+    creds: Credentials,
+    cfg: AgentConfig,
+    approver: Box<dyn Approver>,
+) -> Agent {
     let v = vault(dir);
     let graph = Relate::new("relate", v.root().join(".monk/graph"));
-    let client = Client::new(Credentials::ApiKey("sk-test".into()), Some(url.to_owned()))
+    let client = Client::new(creds, Some(url.to_owned()))
         .unwrap()
         .with_retries(3, Duration::from_millis(1));
     let tools = Tools::new(Vault::open(v.root()).unwrap(), graph.clone(), 10, 50, None);
-    Agent::new(
-        client,
-        AgentConfig::default(),
-        tools,
-        graph,
-        Box::new(Scripted(decisions, asked)),
-    )
+    Agent::new(client, cfg, tools, graph, approver)
+}
+
+fn json_reply(status: u16, body: Value) -> Reply {
+    Reply {
+        status,
+        headers: vec![("content-type", "application/json".into())],
+        body: body.to_string(),
+    }
 }
 
 fn relate_available() -> bool {
@@ -274,6 +295,101 @@ fn streams_text_with_the_documented_request_shape() {
     let log = fs::read_to_string(s.path()).unwrap();
     assert_eq!(log.lines().count(), 3);
     assert!(!log.contains("sk-test"));
+}
+
+#[test]
+fn a_local_server_gets_only_the_common_fields() {
+    if !relate_available() {
+        return;
+    }
+    let (url, seen) = serve(vec![
+        tool_reply("toolu_1", "read_note", r#"{"note": "Dune"}"#),
+        text_reply("Dune is by [[Frank Herbert]]."),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = AgentConfig {
+        provider: "local".into(),
+        model: "qwen3-8b".into(),
+        ..AgentConfig::default()
+    };
+    let mut a = agent_with(
+        &url,
+        dir.path(),
+        Credentials::None,
+        cfg,
+        Box::new(Scripted(vec![], Arc::default())),
+    );
+    let mut s = a.start("Who wrote Dune?").unwrap();
+    let turn = a
+        .ask(&mut s, "Who wrote Dune?", &mut Screen::default())
+        .unwrap();
+    assert_eq!(turn.ending, Ending::Answered);
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 2, "the tool round trip works the same way");
+    for (headers, body) in &seen {
+        let names: Vec<&str> = headers.iter().map(|(k, _)| k.as_str()).collect();
+        assert!(!names.contains(&"x-api-key") && !names.contains(&"authorization"));
+        assert!(!names.contains(&"anthropic-beta"));
+        assert_eq!(body["model"], "qwen3-8b");
+        assert_eq!(body["stream"], true);
+        assert!(body["system"].is_string());
+        for k in [
+            "thinking",
+            "output_config",
+            "fallbacks",
+            "cache_control",
+            "tool_choice",
+        ] {
+            assert!(body.get(k).is_none(), "{k} sent to a local server");
+        }
+        for t in body["tools"].as_array().unwrap() {
+            assert!(t.get("strict").is_none() && t.get("eager_input_streaming").is_none());
+            assert!(t["input_schema"].is_object());
+        }
+    }
+}
+
+#[test]
+fn models_are_listed_page_by_page() {
+    let (url, seen) = serve(vec![
+        json_reply(
+            200,
+            json!({"data": [{"id": "claude-opus-5-5", "display_name": "Claude Opus 5.5"}], "has_more": true, "last_id": "claude-opus-5-5"}),
+        ),
+        // LM Studio's and Ollama's shape: no paging, no display names.
+        json_reply(
+            200,
+            json!({"object": "list", "data": [{"id": "qwen3-8b", "object": "model"}]}),
+        ),
+        json_reply(
+            401,
+            json!({"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}}),
+        ),
+    ]);
+    let client = Client::new(Credentials::ApiKey("sk-test".into()), Some(url)).unwrap();
+    let models = client.models().unwrap();
+    let ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["claude-opus-5-5", "qwen3-8b"]);
+    assert_eq!(models[0].display_name.as_deref(), Some("Claude Opus 5.5"));
+    assert_eq!(models[1].display_name, None);
+    let lines: Vec<String> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(h, _)| h[0].1.clone())
+        .collect();
+    assert!(
+        lines[0].starts_with("GET /v1/models?limit=1000 "),
+        "{}",
+        lines[0]
+    );
+    assert!(
+        lines[1].contains("after_id=claude-opus-5-5"),
+        "{}",
+        lines[1]
+    );
+    let e = client.models().unwrap_err();
+    assert!(e.to_string().contains("401"), "{e}");
 }
 
 #[test]

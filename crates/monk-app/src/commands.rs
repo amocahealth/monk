@@ -35,6 +35,11 @@ pub const COMMANDS: &[Command] = &[
     c("vault.switch", "Open another vault", "Mod+Shift+O"),
     c("settings.open", "Open settings", "Mod+,"),
     c(
+        "settings.ai",
+        "Open AI settings (model server, model, API key)",
+        "",
+    ),
+    c(
         "bookmark.toggle",
         "Bookmark or unbookmark this note",
         "Mod+Shift+B",

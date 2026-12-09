@@ -21,3 +21,5 @@ with a new one.
 | [0013](0013-working-memory-storage.md) | Agent working memory lives in the harness graph, backed by an append-only log | Accepted |
 | [0014](0014-relate-transport.md) | Long-running processes write to the harness graph through `relate serve`; math, Mermaid and highlighting are bundled Rust renderers | Accepted |
 | [0017](0017-distribution-and-the-relate-dependency.md) | Monk ships as packages (Ubuntu `.deb`, macOS `.dmg`, Windows installer) that bundle `relate` | Accepted |
+| [0021](0021-agent-providers-and-keychain.md) | The agent can use a local Anthropic-compatible model server (LM Studio, Ollama); API keys typed in the app go to the OS keychain | Accepted |
+| [0022](0022-managed-sglang-server.md) | The app starts and stops an SGLang server the user installed (Linux GPU only), in its own process group | Accepted |

@@ -195,4 +195,6 @@ as Claude asks for them; write tools (`propose_edit`, `create_note`,
 | Working memory in the harness graph, logged to `.monk/agent/` | One store to query across notes and memory; the logs rebuild it | [0013](adr/0013-working-memory-storage.md) |
 | `relate serve` for long-running writers | Saves sync in half the time; commands run beside the app without `conflict` | [0014](adr/0014-relate-transport.md) |
 | Packages (`.deb`, `.dmg`, Windows installer) that bundle `relate` | One install gives a working app, graph included; a `relate` on `PATH` still wins | [0017](adr/0017-distribution-and-the-relate-dependency.md) |
+| The agent on a local Anthropic-compatible server (LM Studio, Ollama), keys in the OS keychain | Offline answers with notes kept on the machine, without OpenAI-format shims; no secret in the synced vault | [0021](adr/0021-agent-providers-and-keychain.md) |
+| The app starts, watches and stops the user's SGLang install (Linux GPU) | A fast open-model server without bundling Python or CUDA; no orphaned GPU processes | [0022](adr/0022-managed-sglang-server.md) |
 | Rust | One fast binary, low memory, safe concurrency for a long-running app | — |

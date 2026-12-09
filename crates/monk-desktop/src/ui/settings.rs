@@ -1,18 +1,20 @@
-//! The settings view (Ctrl+,): the keys `monk_app::settings` offers. Edits
-//! are collected, shown as a diff of `.monk/config.toml`, and written only
-//! when confirmed.
+//! The settings view (Ctrl+,): the keys `monk_app::settings` offers, a
+//! page per section. Edits are collected across pages, shown as a diff of
+//! `.monk/config.toml`, and written only when confirmed. The AI and
+//! Embeddings pages are `ui::ai`.
 
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
-use monk_app::settings::{self, ConfigChange, Field, Kind};
+use monk_app::settings::{self, ConfigChange, Field, Kind, Section};
 use monk_vault::diff::DiffLine;
 
 use crate::session::Session;
 use crate::state::{Modal, Ui};
+use crate::ui::ai::{AiSettings, EmbedSettings};
 
 #[component]
-pub fn Settings() -> Element {
+pub fn Settings(start: Section) -> Element {
     let s = use_context::<Session>();
     let ui = use_context::<Ui>();
     let fields = use_hook({
@@ -22,6 +24,7 @@ pub fn Settings() -> Element {
     let edits = use_signal(BTreeMap::<String, String>::new);
     let mut review = use_signal(|| None::<ConfigChange>);
     let mut problem = use_signal(|| None::<String>);
+    let mut section = use_signal(|| start);
 
     let fields = match fields {
         Ok(f) => f,
@@ -35,9 +38,15 @@ pub fn Settings() -> Element {
     let root = s.app.root().to_path_buf();
     let root_save = root.clone();
     let mut modal = ui.modal;
+    let here = section();
+    let on_page: Vec<Field> = fields
+        .iter()
+        .filter(|f| f.setting.section == here)
+        .cloned()
+        .collect();
     rsx! {
         div { class: "modal-title", "Settings" }
-        p { class: "muted", "Saved in .monk/config.toml. Graph and agent settings apply the next time the vault opens." }
+        p { class: "muted", "Saved in .monk/config.toml. Graph settings apply the next time the vault opens; AI settings, to the next question." }
         if let Some(change) = review() {
             if change.hunks.is_empty() {
                 div { class: "muted", "Nothing changed." }
@@ -69,8 +78,12 @@ pub fn Settings() -> Element {
                     button {
                         onclick: move |_| match settings::apply(&root_save, &change) {
                             Ok(()) => {
+                                let agent = edits.peek().keys().any(|k| k.starts_with("agent."));
                                 modal.set(Modal::None);
                                 ui.toast("Settings saved", false);
+                                if agent {
+                                    crate::actions::chat_reload(ui);
+                                }
                             }
                             Err(e) => ui.error(e.to_string()),
                         },
@@ -79,12 +92,31 @@ pub fn Settings() -> Element {
                 }
             }
         } else {
-            div { class: "settings",
-                for f in fields {
-                    SettingRow { key: "{f.setting.key}", field: f.clone(), edits }
+            div { class: "settings-layout",
+                nav { class: "settings-nav", "aria-label": "Settings sections",
+                    for sec in Section::ALL.iter().copied() {
+                        button {
+                            key: "{sec.label()}",
+                            class: if sec == here { "on" } else { "" },
+                            "aria-current": if sec == here { "page" } else { "false" },
+                            onclick: move |_| section.set(sec),
+                            "{sec.label()}"
+                        }
+                    }
+                }
+                div { class: "settings", key: "{here.label()}",
+                    match here {
+                        Section::Ai => rsx! { AiSettings { fields: on_page, edits } },
+                        Section::Embeddings => rsx! { EmbedSettings { fields: on_page, edits } },
+                        Section::Appearance => rsx! { SnippetList {} },
+                        _ => rsx! {
+                            for f in on_page {
+                                SettingRow { key: "{f.setting.key}", field: f.clone(), edits }
+                            }
+                        },
+                    }
                 }
             }
-            SnippetList {}
             if let Some(p) = problem() {
                 div { class: "notice", role: "alert", "{p}" }
             }
@@ -109,9 +141,10 @@ pub fn Settings() -> Element {
 }
 
 /// One setting: a checkbox, a list of choices, or a field. Fields are
-/// uncontrolled; what is typed goes into `edits`.
+/// uncontrolled; what is typed goes into `edits`, and a row made again
+/// (another page, a new `key`) starts from the edit.
 #[component]
-fn SettingRow(field: Field, edits: Signal<BTreeMap<String, String>>) -> Element {
+pub(crate) fn SettingRow(field: Field, edits: Signal<BTreeMap<String, String>>) -> Element {
     let key = field.setting.key.to_owned();
     let id = format!("setting-{}", key.replace('.', "-"));
     let help = field.setting.help;

@@ -2,6 +2,7 @@
 //! (status bar, quick switcher, new-note prompt, block menu, toasts).
 
 pub mod agent;
+pub mod ai;
 pub mod canvas;
 pub mod editor;
 pub mod graph;
@@ -265,7 +266,7 @@ fn Modals() -> Element {
         Modal::Switcher => rsx! { Switcher {} },
         Modal::NewNote => rsx! { NewNote {} },
         Modal::Vaults => rsx! { Shade { vaults::VaultSwitcher {} } },
-        Modal::Settings => rsx! { Shade { settings::Settings {} } },
+        Modal::Settings(start) => rsx! { Shade { settings::Settings { start } } },
         Modal::Palette => rsx! { palette::Palette {} },
         Modal::Workspaces => rsx! { layout::Workspaces {} },
         Modal::Menu { x, y, block } => rsx! { BlockMenu { x, y, block } },

@@ -127,14 +127,10 @@ impl Neo4jEnv {
             return Ok(());
         }
         let origin = self.query_api_origin()?;
-        let authority = origin.split_once("://").map_or(origin.as_str(), |(_, r)| r);
-        let (host, _) = split_port(authority);
-        let host = host.trim_start_matches('[').trim_end_matches(']');
-        let local = host == "localhost"
-            || host == "::1"
-            || host
-                .parse::<std::net::Ipv4Addr>()
-                .is_ok_and(|ip| ip.is_loopback());
+        let host = monk_core::net::url_host(&origin)
+            .unwrap_or(&origin)
+            .to_owned();
+        let local = monk_core::net::is_loopback_url(&origin);
         if local {
             Ok(())
         } else {

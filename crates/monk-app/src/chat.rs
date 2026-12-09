@@ -61,6 +61,9 @@ pub enum ChatEvent {
     Failed(String),
     /// A queued `monk mcp` write was looked at: its result.
     Reviewed(String),
+    /// The settings changed: the next question starts a new conversation
+    /// with the new server, model or key. The text says so.
+    Reset(String),
 }
 
 /// A proposed write as the panel shows it.
@@ -133,6 +136,7 @@ enum Job {
     Ask(String),
     Review,
     NewSession,
+    Reload,
 }
 
 /// The panel's line to the worker. Dropping it ends the worker (after the
@@ -158,14 +162,20 @@ impl ChatHandle {
         self.jobs.send(Job::NewSession).is_ok()
     }
 
+    /// Read the settings again: the agent is made anew, with a new
+    /// conversation, before the next question.
+    pub fn reload(&self) -> bool {
+        self.jobs.send(Job::Reload).is_ok()
+    }
+
     /// Answer proposal `id`.
     pub fn decide(&self, id: u64, answer: Answer) -> bool {
         self.decisions.send((id, answer)).is_ok()
     }
 }
 
-/// How the worker reaches Claude. Both `None` in the app: credentials
-/// are found as `monk ask` finds them, and the API is Anthropic's.
+/// How the worker reaches the model. Both `None` in the app: the server
+/// and credentials come from `[agent]`, as for `monk ask`.
 #[derive(Debug, Clone, Default)]
 pub struct ChatSetup {
     pub credentials: Option<Credentials>,
@@ -247,8 +257,14 @@ impl Display for Relay {
 }
 
 /// What a missing setup looks like to the user.
-const NO_CREDENTIALS: &str =
-    "No Claude credentials. Run `ant auth login` (or set ANTHROPIC_API_KEY) and ask again.";
+const NO_CREDENTIALS: &str = "No Claude credentials. Save an API key in Settings, AI (or run `ant auth login`, or set ANTHROPIC_API_KEY) and ask again.";
+
+/// What the panel says when SGLang does not answer.
+const SGLANG_DOWN: &str =
+    "SGLang is not running. Start it in Settings, AI (or set [sglang] autostart), and ask again.";
+
+/// What the panel says when the settings changed under a conversation.
+pub const RELOADED: &str = "AI settings changed; the next question starts a new conversation.";
 
 impl App {
     /// Writes `monk mcp` queued and nobody has decided on yet.
@@ -301,6 +317,12 @@ impl Worker {
         while let Ok(job) = jobs.recv() {
             match job {
                 Job::NewSession => session = None,
+                Job::Reload => {
+                    // Thinking from one model is not for another: start over.
+                    agent = None;
+                    session = None;
+                    (self.emit)(ChatEvent::Reset(RELOADED.into()));
+                }
                 Job::Review => match self.review(&next) {
                     Ok(n) => (self.emit)(ChatEvent::Answered {
                         ending: format!("reviewed {n} queued writes"),
@@ -341,11 +363,21 @@ impl Worker {
                                 Ending::OutOfSteps => "stopped: too many steps".into(),
                             },
                         }),
-                        Err(e) => (self.emit)(ChatEvent::Failed(e.to_string())),
+                        Err(e) => (self.emit)(ChatEvent::Failed(self.explain(&e))),
                     }
                 }
             }
         }
+    }
+
+    /// A failed question in words: SGLang that is not running says how
+    /// to start it.
+    fn explain(&self, e: &monk_agent::AgentError) -> String {
+        let sglang = Config::load(&self.root).is_ok_and(|c| c.agent.is_sglang());
+        if sglang && matches!(e, monk_agent::AgentError::Http(_)) {
+            return SGLANG_DOWN.to_owned();
+        }
+        e.to_string()
     }
 
     fn graph(&self) -> Result<&Relate, String> {
@@ -383,11 +415,18 @@ impl Worker {
 
     fn agent(&self, next: &Arc<AtomicU64>) -> Result<Agent, String> {
         let cfg = Config::load(&self.root).map_err(|e| e.to_string())?;
-        let creds = match &self.setup.credentials {
-            Some(c) => c.clone(),
-            None => Credentials::resolve().map_err(|_| NO_CREDENTIALS.to_owned())?,
+        let client = match (&self.setup.credentials, &self.setup.base_url) {
+            (Some(c), url) => Client::new(c.clone(), url.clone()).map_err(|e| e.to_string())?,
+            (None, _) => match monk_agent::connect(&cfg.agent) {
+                Ok((client, _)) => client,
+                Err(monk_agent::AgentError::Credentials(why))
+                    if why.starts_with("no Claude credentials") =>
+                {
+                    return Err(NO_CREDENTIALS.to_owned());
+                }
+                Err(e) => return Err(e.to_string()),
+            },
         };
-        let client = Client::new(creds, self.setup.base_url.clone()).map_err(|e| e.to_string())?;
         let tools = self.tools(&cfg)?;
         Ok(Agent::new(
             client,
@@ -536,6 +575,11 @@ impl ChatLog {
                 self.note(why, true);
             }
             ChatEvent::Reviewed(text) => self.note(text, false),
+            ChatEvent::Reset(text) => {
+                if !self.entries.is_empty() {
+                    self.note(text, false);
+                }
+            }
         }
     }
 }

@@ -2,7 +2,9 @@
 //! HTTPS, in a loop Monk owns so that every write stops for approval.
 //!
 //! - [`Client`]: `POST /v1/messages`, streamed (SSE), retried on rate
-//!   limits, overload and dropped connections.
+//!   limits, overload and dropped connections, to the Claude API or a local
+//!   Anthropic-compatible server; [`connect`] builds one from `[agent]`.
+//! - [`keychain`]: API keys typed into the app, in the OS keychain.
 //! - [`Tools`]: read tools that run at once; write tools that return a
 //!   [`Proposal`].
 //! - [`approval`]: the decision, its record in `.monk/agent/approvals.jsonl`,
@@ -17,6 +19,7 @@ mod client;
 mod credentials;
 mod error;
 pub mod eval;
+pub mod keychain;
 pub mod mcp;
 pub mod pending;
 pub mod sse;
@@ -24,8 +27,8 @@ pub mod tools;
 
 pub use agent::{Agent, BETAS, Display, Ending, SYSTEM, Session, Turn, echoable};
 pub use approval::{Approver, Decision, Proposal, RejectAll};
-pub use client::{API_VERSION, Client, DEFAULT_BASE_URL};
-pub use credentials::Credentials;
+pub use client::{API_VERSION, Client, DEFAULT_BASE_URL, ModelInfo, connect};
+pub use credentials::{Credentials, Source};
 pub use error::AgentError;
 pub use sse::{Events, Message, Quiet};
 pub use tools::{Outcome, Tools};

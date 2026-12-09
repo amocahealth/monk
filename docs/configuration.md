@@ -31,14 +31,27 @@ ids = []                     # note ids
 queries = []                 # names in [queries] that return note ids as `id`
 # bodies = true              # overrides [memory] bodies for this scope
 
-[agent]                      # `monk ask` / `monk chat` (docs/agent.md)
-model = "claude-opus-5-5"
-effort = "high"              # low | medium | high | xhigh | max
+[agent]                      # `monk ask` / `monk chat` / the app's agent panel (docs/agent.md)
+provider = "anthropic"       # anthropic (the Claude API) | local (LM Studio, Ollama; ADR 0021) | sglang (started by the app; ADR 0022)
+base_url = ""                # empty: ANTHROPIC_BASE_URL or the Claude API; local: http://localhost:1234; sglang: http://127.0.0.1:30000 (always this machine)
+allow_remote = false         # let a local base_url name another machine (your notes' excerpts go there)
+model = "claude-opus-5-5"    # local: the server's model id (Test connection lists them); sglang: the Hugging Face model or folder it loads
+effort = "high"              # low | medium | high | xhigh | max (Claude API only)
 confirm_writes = true        # false skips approval for `remember` only; file edits always ask
 max_tokens = 64000           # output cap per response (always streamed)
 max_steps = 25               # model calls per question, tool round trips included
 query_rows = 200             # rows a graph_query / recall tool call returns at most
 query_timeout_secs = 10      # a graph_query tool call gives up after this long
+
+[sglang]                     # the SGLang server the app runs when [agent] provider = "sglang" (Linux GPU; docs/agent.md#sglang)
+python = "python3"           # the Python that has SGLang: a name on PATH or a virtual environment's bin/python
+tool_call_parser = ""        # --tool-call-parser; empty: picked from the model's name (qwen, llama3, deepseekv3, ...)
+reasoning_parser = ""        # --reasoning-parser, e.g. qwen3 or deepseek-r1; empty: none
+mem_fraction = 0.0           # --mem-fraction-static, the GPU memory share for weights and cache, 0..1; 0: SGLang's choice
+context_length = 0           # --context-length; 0: the model's own
+tp_size = 1                  # --tp-size, GPUs to split the model over
+extra_args = []              # more launch_server arguments, as given
+autostart = false            # start it when the app opens the vault
 
 [embed]                      # semantic search and link suggestions (ADR 0012)
 model = "potion-base-8M"     # the local model (`monk model fetch` once) | "hash" (lexical, no download) | "off"

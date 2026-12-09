@@ -13,7 +13,7 @@ monk-vault.workspace = true
 monk-graph.workspace = true
 monk-view.workspace = true
 monk-agent.workspace = true
-monk-embed = { workspace = true, features = ["model2vec"] }
+monk-embed = { workspace = true, features = ["model2vec", "fetch"] }
 monk-memory.workspace = true
 chrono.workspace = true
 serde.workspace = true

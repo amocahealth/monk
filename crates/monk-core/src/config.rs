@@ -38,6 +38,8 @@ pub struct Config {
     pub neo4j: Neo4jConfig,
     pub memory: MemoryConfig,
     pub agent: AgentConfig,
+    /// How Monk launches SGLang when `[agent] provider = "sglang"`.
+    pub sglang: SglangConfig,
     pub embed: EmbedConfig,
     pub app: AppConfig,
     pub history: HistoryConfig,
@@ -290,10 +292,24 @@ impl Default for Neo4jConfig {
     }
 }
 
-/// The Claude-powered agent (planned, see PLAN.md phase 3).
+/// The agent (docs/agent.md): which server it talks to, and its limits.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AgentConfig {
+    /// `anthropic` (the Claude API), `local` (a model server on this
+    /// machine with an Anthropic-compatible Messages API: LM Studio,
+    /// Ollama; docs/adr/0021) or `sglang` (an SGLang server Monk starts
+    /// and stops, see [`SglangConfig`]; docs/adr/0022).
+    pub provider: String,
+    /// The server's base URL. Empty: `ANTHROPIC_BASE_URL`, else the Claude
+    /// API, for `anthropic`; [`LOCAL_SERVER`] for `local`;
+    /// [`SGLANG_SERVER`] for `sglang`, which must be on this machine.
+    pub base_url: String,
+    /// Let a `local` provider's base URL name another machine. Off: the
+    /// vault excerpts the agent reads stay on this one.
+    pub allow_remote: bool,
+    /// The model. For `sglang`, the one it loads: a Hugging Face repository
+    /// (`Qwen/Qwen3-8B`) or a folder.
     pub model: String,
     /// `low` | `medium` | `high` | `xhigh` | `max`
     pub effort: String,
@@ -312,6 +328,9 @@ pub struct AgentConfig {
 impl Default for AgentConfig {
     fn default() -> Self {
         AgentConfig {
+            provider: PROVIDER_ANTHROPIC.into(),
+            base_url: String::new(),
+            allow_remote: false,
             model: "claude-opus-5-5".into(),
             effort: "high".into(),
             confirm_writes: true,
@@ -319,6 +338,122 @@ impl Default for AgentConfig {
             max_steps: 25,
             query_rows: 200,
             query_timeout_secs: 10,
+        }
+    }
+}
+
+/// `[agent] provider` for the Claude API.
+pub const PROVIDER_ANTHROPIC: &str = "anthropic";
+/// `[agent] provider` for a model server on this machine.
+pub const PROVIDER_LOCAL: &str = "local";
+/// `[agent] provider` for an SGLang server Monk runs.
+pub const PROVIDER_SGLANG: &str = "sglang";
+/// Where Monk starts SGLang when `[agent] base_url` is empty (its own default port).
+pub const SGLANG_SERVER: &str = "http://127.0.0.1:30000";
+/// The Claude API's base URL.
+pub const ANTHROPIC_API: &str = "https://api.anthropic.com";
+/// A local provider's base URL when none is set: LM Studio's server.
+pub const LOCAL_SERVER: &str = "http://localhost:1234";
+
+impl AgentConfig {
+    /// The providers `[agent] provider` may name.
+    pub const PROVIDERS: &[&str] = &[PROVIDER_ANTHROPIC, PROVIDER_LOCAL, PROVIDER_SGLANG];
+
+    /// A model server rather than the Claude API: it gets the Messages
+    /// API's common fields only, and never a Claude key.
+    pub fn is_local(&self) -> bool {
+        self.provider == PROVIDER_LOCAL || self.is_sglang()
+    }
+
+    /// An SGLang server that Monk starts and stops.
+    pub fn is_sglang(&self) -> bool {
+        self.provider == PROVIDER_SGLANG
+    }
+
+    /// The base URL requests go to. `env_base` is `ANTHROPIC_BASE_URL`,
+    /// which only the `anthropic` provider reads. A `local` URL must be on
+    /// this machine unless `allow_remote`.
+    pub fn endpoint(&self, env_base: Option<&str>) -> Result<String, String> {
+        if !Self::PROVIDERS.contains(&self.provider.as_str()) {
+            return Err(format!(
+                "[agent] provider {:?} is not one of {}",
+                self.provider,
+                Self::PROVIDERS.join(", ")
+            ));
+        }
+        let set = self.base_url.trim();
+        let url = if !set.is_empty() {
+            set.to_owned()
+        } else if self.is_sglang() {
+            SGLANG_SERVER.to_owned()
+        } else if self.is_local() {
+            LOCAL_SERVER.to_owned()
+        } else {
+            env_base
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(ANTHROPIC_API)
+                .to_owned()
+        };
+        let url = url.trim_end_matches('/').to_owned();
+        let scheme_ok = url.starts_with("http://") || url.starts_with("https://");
+        if !scheme_ok || crate::net::url_host(&url).is_none() {
+            return Err(format!(
+                "[agent] base_url {url:?} is not an http:// or https:// address"
+            ));
+        }
+        if self.is_sglang() && !crate::net::is_loopback_url(&url) {
+            return Err(format!(
+                "Monk starts SGLang on this machine only; {url} is not on it"
+            ));
+        }
+        if self.is_local() && !self.allow_remote && !crate::net::is_loopback_url(&url) {
+            return Err(format!(
+                "the model server at {url} is not on this machine; set [agent] allow_remote = true to send it your notes"
+            ));
+        }
+        Ok(url)
+    }
+}
+
+/// How Monk launches SGLang (`python -m sglang.launch_server`) for
+/// `[agent] provider = "sglang"` (docs/adr/0022). The model is
+/// `[agent] model`; the host and port come from `[agent] base_url`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SglangConfig {
+    /// The Python that has SGLang installed: `python3`, or a virtual
+    /// environment's `bin/python`.
+    pub python: PathBuf,
+    /// `--tool-call-parser`, without which tool calls come back as text.
+    /// Empty: chosen from the model's name.
+    pub tool_call_parser: String,
+    /// `--reasoning-parser` (`qwen3`, `deepseek-r1`, ...). Empty: none.
+    pub reasoning_parser: String,
+    /// `--mem-fraction-static`, the GPU memory share for weights and cache.
+    /// 0: SGLang's own choice.
+    pub mem_fraction: f64,
+    /// `--context-length`. 0: the model's.
+    pub context_length: u32,
+    /// `--tp-size`: GPUs to split the model over.
+    pub tp_size: u32,
+    /// More `launch_server` arguments, each as one list item.
+    pub extra_args: Vec<String>,
+    /// Start SGLang when the app opens the vault.
+    pub autostart: bool,
+}
+
+impl Default for SglangConfig {
+    fn default() -> Self {
+        SglangConfig {
+            python: PathBuf::from("python3"),
+            tool_call_parser: String::new(),
+            reasoning_parser: String::new(),
+            mem_fraction: 0.0,
+            context_length: 0,
+            tp_size: 1,
+            extra_args: Vec::new(),
+            autostart: false,
         }
     }
 }
@@ -453,6 +588,46 @@ pub fn find_vault_root(start: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_endpoints() {
+        let mut a = AgentConfig::default();
+        assert_eq!(a.endpoint(None).unwrap(), ANTHROPIC_API);
+        assert_eq!(
+            a.endpoint(Some("http://proxy:8080/")).unwrap(),
+            "http://proxy:8080"
+        );
+        a.provider = PROVIDER_LOCAL.into();
+        // A local server ignores ANTHROPIC_BASE_URL.
+        assert_eq!(a.endpoint(Some("http://proxy:8080")).unwrap(), LOCAL_SERVER);
+        a.base_url = "http://127.0.0.1:11434/".into();
+        assert_eq!(a.endpoint(None).unwrap(), "http://127.0.0.1:11434");
+        a.base_url = "http://192.168.1.9:1234".into();
+        let e = a.endpoint(None).unwrap_err();
+        assert!(e.contains("allow_remote"), "{e}");
+        a.allow_remote = true;
+        assert!(a.endpoint(None).is_ok());
+        a.base_url = "localhost:1234".into();
+        assert!(a.endpoint(None).is_err());
+        a.provider = "openai".into();
+        assert!(a.endpoint(None).is_err());
+        // SGLang: its own default port, on this machine only, whatever
+        // allow_remote says.
+        let mut g = AgentConfig {
+            provider: PROVIDER_SGLANG.into(),
+            ..AgentConfig::default()
+        };
+        assert!(g.is_local() && g.is_sglang());
+        assert_eq!(
+            g.endpoint(Some("http://proxy:8080")).unwrap(),
+            SGLANG_SERVER
+        );
+        g.base_url = "http://localhost:30001".into();
+        assert!(g.endpoint(None).is_ok());
+        g.base_url = "http://10.0.0.5:30000".into();
+        g.allow_remote = true;
+        assert!(g.endpoint(None).unwrap_err().contains("this machine only"));
+    }
 
     #[test]
     fn missing_file_gives_defaults() {

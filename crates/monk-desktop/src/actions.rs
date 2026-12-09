@@ -13,6 +13,7 @@ use monk_app::commands::Chord;
 use monk_app::deeplink::{self, Route};
 use monk_app::layout::{Direction, GRAPH_TAB, Layout};
 use monk_app::recent::Recent;
+use monk_app::settings::Section;
 use monk_editor::blocks::{BlockType, blocks_of, frontmatter_end};
 use monk_editor::path::{base_name, ext_of, is_image};
 use monk_editor::slash::{self, complete_link, insert_snippet};
@@ -519,7 +520,8 @@ pub fn run_command(s: &Session, mut ui: Ui, id: &str) {
         "source.toggle" => toggle_source(ui),
         "search.open" => show(Panel::Search),
         "vault.switch" => ui.modal.set(Modal::Vaults),
-        "settings.open" => ui.modal.set(Modal::Settings),
+        "settings.open" => ui.modal.set(Modal::Settings(Section::General)),
+        "settings.ai" => ui.modal.set(Modal::Settings(Section::Ai)),
         "bookmark.toggle" => toggle_bookmark(s, ui),
         "pane.backlinks" => show(Panel::Backlinks),
         "pane.outgoing" => show(Panel::Outgoing),
@@ -1004,6 +1006,15 @@ pub fn chat_new(mut ui: Ui) {
         h.new_session();
     }
     ui.chat.set(monk_app::chat::ChatLog::default());
+}
+
+/// The AI settings or a saved key changed: the agent is made anew before
+/// the next question, in a new conversation.
+/// (No worker yet: nothing to do, the first question reads the settings.)
+pub fn chat_reload(ui: Ui) {
+    if let Some(h) = ui.chat_handle.peek().as_ref() {
+        h.reload();
+    }
 }
 
 /// The user's answer to a proposal.

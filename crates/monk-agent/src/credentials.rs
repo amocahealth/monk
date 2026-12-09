@@ -1,10 +1,15 @@
-//! Claude credentials, in the order the SDKs use: `ANTHROPIC_API_KEY`,
-//! `ANTHROPIC_AUTH_TOKEN`, then the `ant auth login` profile through
-//! `ant auth print-credentials --access-token`. Never printed.
+//! Credentials. For the Claude API, in the order the SDKs use:
+//! `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, then a key saved in the
+//! system keychain from the app, then the `ant auth login` profile through
+//! `ant auth print-credentials --access-token`. A local model server gets
+//! only the key saved for it, or none: a Claude key never goes there.
+//! Never printed.
 
 use std::process::Command;
 
-use crate::AgentError;
+use monk_core::AgentConfig;
+
+use crate::{AgentError, keychain};
 
 #[derive(Clone)]
 pub enum Credentials {
@@ -12,6 +17,31 @@ pub enum Credentials {
     ApiKey(String),
     /// Sent as `Authorization: Bearer`.
     Bearer(String),
+    /// No auth header: a local server that asks for none.
+    None,
+}
+
+/// Where credentials came from, for the settings page and `monk doctor`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    EnvApiKey,
+    EnvAuthToken,
+    Keychain,
+    Ant,
+    /// A local server with no key saved.
+    Nothing,
+}
+
+impl Source {
+    pub fn describe(self) -> &'static str {
+        match self {
+            Source::EnvApiKey => "ANTHROPIC_API_KEY",
+            Source::EnvAuthToken => "ANTHROPIC_AUTH_TOKEN",
+            Source::Keychain => "a key saved in the system keychain",
+            Source::Ant => "the `ant auth login` sign-in",
+            Source::Nothing => "no key (the server asks for none)",
+        }
+    }
 }
 
 impl std::fmt::Debug for Credentials {
@@ -19,45 +49,81 @@ impl std::fmt::Debug for Credentials {
         f.write_str(match self {
             Credentials::ApiKey(_) => "ApiKey(…)",
             Credentials::Bearer(_) => "Bearer(…)",
+            Credentials::None => "None",
         })
     }
 }
 
 impl Credentials {
-    /// From the environment, else from `ant`.
+    /// The Claude API's credentials: the environment, the keychain, `ant`.
     pub fn resolve() -> Result<Credentials, AgentError> {
-        Credentials::from_sources(|k| std::env::var(k).ok(), ant_token)
+        Credentials::from_sources(
+            |k| std::env::var(k).ok(),
+            saved,
+            ant_token,
+            monk_core::config::PROVIDER_ANTHROPIC,
+        )
+        .map(|(c, _)| c)
+    }
+
+    /// Credentials for `cfg`'s provider, and where they came from.
+    pub fn for_agent(cfg: &AgentConfig) -> Result<(Credentials, Source), AgentError> {
+        Credentials::from_sources(|k| std::env::var(k).ok(), saved, ant_token, &cfg.provider)
     }
 
     fn from_sources(
         env: impl Fn(&str) -> Option<String>,
+        keychain: impl Fn(&str) -> Option<String>,
         ant: impl Fn() -> Result<String, String>,
-    ) -> Result<Credentials, AgentError> {
+        provider: &str,
+    ) -> Result<(Credentials, Source), AgentError> {
+        // Monk starts SGLang itself, with no key.
+        if provider == monk_core::config::PROVIDER_SGLANG {
+            return Ok((Credentials::None, Source::Nothing));
+        }
+        if provider == monk_core::config::PROVIDER_LOCAL {
+            return Ok(match keychain(keychain::account(provider)) {
+                Some(k) => (Credentials::ApiKey(k), Source::Keychain),
+                None => (Credentials::None, Source::Nothing),
+            });
+        }
         let set = |k: &str| {
             env(k)
                 .map(|v| v.trim().to_owned())
                 .filter(|v| !v.is_empty())
         };
         if let Some(k) = set("ANTHROPIC_API_KEY") {
-            return Ok(Credentials::ApiKey(k));
+            return Ok((Credentials::ApiKey(k), Source::EnvApiKey));
         }
         if let Some(t) = set("ANTHROPIC_AUTH_TOKEN") {
-            return Ok(Credentials::Bearer(t));
+            return Ok((Credentials::Bearer(t), Source::EnvAuthToken));
         }
-        ant().map(Credentials::Bearer).map_err(|why| {
-            AgentError::Credentials(format!(
-                "no Claude credentials ({why}): run `ant auth login`, or set ANTHROPIC_API_KEY"
-            ))
-        })
+        if let Some(k) = keychain(keychain::account(provider)) {
+            return Ok((Credentials::ApiKey(k), Source::Keychain));
+        }
+        ant()
+            .map(|t| (Credentials::Bearer(t), Source::Ant))
+            .map_err(|why| {
+                AgentError::Credentials(format!(
+                    "no Claude credentials ({why}): run `ant auth login`, set ANTHROPIC_API_KEY, or save a key in the app's AI settings"
+                ))
+            })
     }
 
-    /// Where these came from, for `monk doctor`.
+    /// What kind of credential this is, for `monk doctor`.
     pub fn describe(&self) -> &'static str {
         match self {
             Credentials::ApiKey(_) => "API key",
             Credentials::Bearer(_) => "access token",
+            Credentials::None => "none",
         }
     }
+}
+
+/// A key saved in the keychain. A keychain that cannot be reached counts
+/// as no key, so the next source is tried.
+fn saved(account: &str) -> Option<String> {
+    keychain::get(account).ok().flatten()
 }
 
 fn ant_token() -> Result<String, String> {
@@ -93,24 +159,58 @@ mod tests {
                     .map(|(_, v)| v.to_string())
             }
         };
+        let none = |_: &str| None;
+        let saved = |a: &str| Some(format!("saved-{a}"));
         let ant = || Ok("tok".to_owned());
-        let c = Credentials::from_sources(
+        let claude = "anthropic";
+        let (c, src) = Credentials::from_sources(
             env(&[("ANTHROPIC_API_KEY", "sk-1"), ("ANTHROPIC_AUTH_TOKEN", "t")]),
+            saved,
             ant,
+            claude,
         )
         .unwrap();
         assert!(matches!(c, Credentials::ApiKey(ref k) if k == "sk-1"));
+        assert_eq!(src, Source::EnvApiKey);
         assert_eq!(format!("{c:?}"), "ApiKey(…)");
-        let c = Credentials::from_sources(
+        let (c, _) = Credentials::from_sources(
             env(&[("ANTHROPIC_API_KEY", " "), ("ANTHROPIC_AUTH_TOKEN", "t")]),
+            saved,
             ant,
+            claude,
         )
         .unwrap();
         assert!(matches!(c, Credentials::Bearer(ref k) if k == "t"));
-        let c = Credentials::from_sources(env(&[]), ant).unwrap();
+        // The keychain comes after the environment and before `ant`.
+        let (c, src) = Credentials::from_sources(env(&[]), saved, ant, claude).unwrap();
+        assert!(matches!(c, Credentials::ApiKey(ref k) if k == "saved-anthropic-api-key"));
+        assert_eq!(src, Source::Keychain);
+        let (c, src) = Credentials::from_sources(env(&[]), none, ant, claude).unwrap();
         assert!(matches!(c, Credentials::Bearer(ref k) if k == "tok"));
-        let e = Credentials::from_sources(env(&[]), || Err("`ant` is not installed".into()))
-            .unwrap_err();
+        assert_eq!(src, Source::Ant);
+        let e = Credentials::from_sources(
+            env(&[]),
+            none,
+            || Err("`ant` is not installed".into()),
+            claude,
+        )
+        .unwrap_err();
         assert!(e.to_string().contains("ant auth login"));
+    }
+
+    #[test]
+    fn a_local_server_never_gets_the_claude_key() {
+        let env = |k: &str| (k == "ANTHROPIC_API_KEY").then(|| "sk-claude".to_owned());
+        let ant = || Ok("tok".to_owned());
+        let (c, src) = Credentials::from_sources(env, |_| None, ant, "local").unwrap();
+        assert!(matches!(c, Credentials::None));
+        assert_eq!(src, Source::Nothing);
+        let saved = |a: &str| (a == "local-api-key").then(|| "lm".to_owned());
+        let (c, src) = Credentials::from_sources(env, saved, ant, "local").unwrap();
+        assert!(matches!(c, Credentials::ApiKey(ref k) if k == "lm"));
+        assert_eq!(src, Source::Keychain);
+        let (c, src) = Credentials::from_sources(env, saved, ant, "sglang").unwrap();
+        assert!(matches!(c, Credentials::None));
+        assert_eq!(src, Source::Nothing);
     }
 }

@@ -100,7 +100,8 @@ pub enum Modal {
     NewNote,
     /// Other vaults: the recent list, open a folder, make a vault.
     Vaults,
-    Settings,
+    /// Settings, open at a section.
+    Settings(monk_app::settings::Section),
     /// The command palette.
     Palette,
     /// Save the layout under a name, or switch to a saved one.
