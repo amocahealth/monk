@@ -67,7 +67,8 @@ inbox = "Inbox"              # where captures go as new notes
 capture = "note"             # note: a new note per capture | daily: a line in today's daily note
 daily_folder = "Daily"       # daily notes (unless .obsidian/daily-notes.json says otherwise)
 templates = "Templates"      # offered by the / menu; Daily.md, Weekly.md, Monthly.md are the periodic-note templates
-capture_hotkey = "CmdOrCtrl+Alt+Space"  # not used yet (phase 4); bind `monk capture` to a system shortcut
+capture_hotkey = "CmdOrCtrl+Alt+Space"  # system-wide key: the app comes forward in quick capture; needs Mod or Alt; "" turns it off; read at start
+tray = true                  # an icon in the system tray: quick capture, today's note, show, quit; read at start
 vim = false                  # Vim keys in whole-note source mode (Ctrl+E)
 snippets = []                # CSS snippets turned on, by name: .monk/snippets/<name>.css
 

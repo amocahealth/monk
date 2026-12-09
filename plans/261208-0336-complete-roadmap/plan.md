@@ -1,7 +1,7 @@
 ---
 title: "Complete the Monk roadmap (PLAN.md phases 1–6)"
 description: "Build every unchecked PLAN.md item in phase order, ADR-first where a decision is open, each work package verified with fmt, clippy, tests and an end-to-end run."
-status: pending
+status: in-progress
 priority: P1
 effort: "104d"
 branch: phase-5-sync-publish
@@ -22,7 +22,8 @@ run.
 [PLAN.md](../../PLAN.md) stays the product roadmap. This plan is the execution
 order. Contract: [brainstorm report](../reports/brainstorm-2026-12-08-complete-roadmap.md).
 The audit of every item against the code (2026-12-08) is summarized in each
-phase's "Current state" table.
+phase's "Current state" section; phases 16–19 were audited again on
+2026-12-09.
 
 Deep mode: phases 1–8 are detailed. Phases 9–19 are scoped with files and
 steps, and each starts with a scout pass before code.
@@ -45,11 +46,23 @@ steps, and each starts with a scout pass before code.
 | 12 | [App shell and transport](./phase-12-app-shell-and-transport.md) | 4 | Completed |
 | 13 | [App editor](./phase-13-app-editor.md) | 4 | Completed |
 | 14 | [App navigation and views](./phase-14-app-navigation-and-views.md) | 4 | Completed |
-| 15 | [Tray, agent panel, snippets](./phase-15-app-capture-agent-theming.md) | 4 exit | Pending |
+| 15 | [Tray, agent panel, snippets](./phase-15-app-capture-agent-theming.md) | 4 exit | In progress (built; exit check needs a person) |
 | 16 | [Git in app, publish, large files](./phase-16-sync-publish-remainder.md) | 5 | Pending |
 | 17 | [P2P sync and shared vaults](./phase-17-p2p-sync-and-shared-vaults.md) | 5 | Pending |
 | 18 | [Plugins, local API, clipper](./phase-18-plugins-api-clipper.md) | 6 | Pending |
 | 19 | [Mobile and long tail](./phase-19-platforms-and-long-tail.md) | 6 exit | Pending |
+
+## Follow-on plans (2026-12-09)
+
+Work this plan does not cover, found in PLAN.md's open items and ideas,
+docs/app.md's "Not there yet" list and docs/parity.md:
+
+| Plan | Covers | ADRs |
+|---|---|---|
+| [Close the open roadmap items](../261209-0653-close-open-roadmap-items/plan.md) | Phase 1 tie-break, the promotion-default question, exit evidence for phases 3 and 4, stale parity rows | none |
+| [Packaging and releases](../261209-0653-packaging-and-releases/plan.md) | App bundles, `monk://` on macOS and Windows, a release workflow | 0017 |
+| [Desktop app gaps](../261209-0653-desktop-app-gaps/plan.md) | Capture key on Wayland, source-mode colours, several vaults in one window | 0020 |
+| [Review and digests](../261209-0653-review-and-digests/plan.md) | Spaced repetition, weekly digests, chat in shared vaults (after phase 17) | 0018, 0019 |
 
 ## ADRs written before their code
 
@@ -61,6 +74,7 @@ steps, and each starts with a scout pass before code.
 | 0014 | Relate transport (+ bundled renderers) | 12 |
 | 0015 | Peer-to-peer sync (Loro/Automerge over iroh) | 17 |
 | 0016 | Encryption at rest | 19 |
+| 0017–0020 | Reserved by the follow-on plans above | — |
 
 ## Done means, per phase
 

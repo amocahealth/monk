@@ -129,7 +129,7 @@ Status: **done**, or the phase it is planned for.
 | Date pages (everything on a day) | plugin | ✓ | `Date` nodes; `monk day <date>` | done |
 | Templates with variables | ✓ (+ Templater) | ✓ | `{{title}}`, `{{date:FMT}}`, `{{time}}`, `{{type}}`, prompts, weekday placeholders | done |
 | Unique-note / zettel creator | ✓ | none | `monk new --zettel` | done |
-| Quick capture, global hotkey | none | widget | Capture box in the app and `monk capture`; tray + global hotkey next | done / 4 |
+| Quick capture, global hotkey | none | widget | Capture box in the app and `monk capture`; tray icon and global capture key (`[app] capture_hotkey`) | done / 4 |
 | Web clipper | ✓ | ✓ | Browser extension → local API → `Bookmark` note | 6 |
 | Audio recorder | ✓ | none | App | 6 |
 | Tasks with due dates, queries | plugin (Tasks) | ✓ (Task type) | `- [ ]` → `Task` nodes, `📅`/`due::` dates; `monk tasks`; `monk done` patch | done |

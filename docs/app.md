@@ -267,8 +267,15 @@ and recent notes above the file list. Bookmarks live in
 - **Quick capture**: the box under the buttons. Ctrl/Cmd+Enter puts the text
   in the vault: a new note in `Inbox/`, or a line in today's daily note,
   as `[app] capture` says (see [configuration.md](configuration.md)).
-  Outside the app, `monk capture` does the same; bind it to a system
-  shortcut.
+  `[app] capture_hotkey` (default Ctrl/Cmd+Alt+Space) is a system-wide
+  key: from any program it brings the window forward with the cursor in
+  the box. The tray icon (`[app] tray`) has **Quick capture**, **Today's
+  note**, **Show Monk** and **Quit**. Both are read when the app starts.
+  Where the system will not have them, the app says why and goes on: a key
+  another program holds, a Wayland session (global keys reach only X11
+  windows there), or Linux without the AppIndicator library (the tray).
+  `monk capture` does the same as the box from a terminal; bind it to a
+  desktop shortcut where the global key does not work.
 - **`.base` files** open as their views, a tab per view, evaluated over
   the vault ([ADR 0007](adr/0007-base-files-for-database-views.md)). Each
   view type draws its own way: `table` (the first column opens the row's

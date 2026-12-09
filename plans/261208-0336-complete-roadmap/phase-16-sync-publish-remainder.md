@@ -1,6 +1,6 @@
 ---
 title: "Phase 16: Git in the app, publish additions, large files (PLAN.md phase 5 remainder)"
-status: todo
+status: pending
 priority: P2
 effort: "4d"
 dependencies: [2, 6, 12, 14]
@@ -21,14 +21,29 @@ Large files in pulls are caught.
 - Git LFS and large attachments: skip or warn over a size limit
 - (Pull preview line diff: ticked by phase 2)
 
-## Current state (audit 2026-12-08)
+## Current state (audit 2026-12-09)
 
-- `monk-app` and `monk-desktop` do not depend on `monk-git`. Auto-commit
-  lives in `monk-cli/src/share.rs:120-143`.
-- Publish renders only asset embeds (`monk-publish/src/html.rs:197-240`) and
-  shows tags as text.
-- `PublishConfig` (`config.rs:74-96`) has no include/exclude.
-- No size checks in `monk-git`.
+- Only `monk-cli` depends on `monk-git`; `monk-app` and `monk-desktop` do
+  not. The app's Settings already edits `git.auto_commit_minutes`
+  (`monk-app/src/settings.rs:123`) but nothing in the app acts on it.
+- The auto-commit scheduler is `AutoCommit` in `monk-cli/src/share.rs:122-170`,
+  driven by `monk watch`. It warns and gives up when the vault is not a
+  repository; it never pulls.
+- `monk-publish` renders through the editor's render tree
+  (`monk_editor::render`, `html.rs:1-6`). It renders only asset embeds
+  (`html.rs:197-240`); a note embed is a link. Tags are a `<span>`
+  (`html.rs:195`). Math is escaped TeX in `<code class="math">`
+  (`html.rs:183-185`); code blocks are not highlighted.
+- The renderers publish needs already exist in `monk-editor`, which
+  `monk-publish` depends on: `math::to_mathml` (`math.rs:91`),
+  `mermaid::to_svg` and `clean_svg` (`mermaid.rs:47-64`),
+  `highlight::highlight` (`highlight.rs:124`). Math and Mermaid in published
+  pages are wiring, not new code.
+- `PublishConfig` (`monk-core/src/config.rs:204-223`) has `title`, `home` and
+  `out`; no include/exclude.
+- `monk-git` has no size or LFS checks.
+- Print: nothing in `monk-desktop` prints. `bridge.rs` is the only
+  JavaScript, so `window.print()` goes there (CLAUDE.md rule).
 
 ## Files
 

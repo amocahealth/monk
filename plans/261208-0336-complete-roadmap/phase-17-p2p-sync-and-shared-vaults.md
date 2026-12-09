@@ -1,6 +1,6 @@
 ---
 title: "Phase 17: Peer-to-peer sync and shared vaults (PLAN.md phase 5, P2P)"
-status: todo
+status: pending
 priority: P3
 effort: "10d"
 dependencies: [16]
@@ -17,6 +17,16 @@ CRDT. Vaults can be shared with viewer/editor roles. Monk runs no server.
 
 - Peer-to-peer device sync with E2E encryption (CRDT)
 - Shared vaults: invites, viewer/editor roles
+
+## Current state (audit 2026-12-09)
+
+- Nothing built: there is no `monk-sync` crate and no ADR 0015.
+- What it builds on exists: `FileOp::Put` and `Vault::apply_op` (hash-checked,
+  history first), conflict copies and `monk conflicts resolve`, and `monk
+  watch`'s debounced change events.
+- Conflict copies already exist for file-sync tools and git pulls (PLAN.md
+  phase 5, first half), so the CRDT fallback reuses them rather than adding
+  a new path.
 
 ## Decisions first
 

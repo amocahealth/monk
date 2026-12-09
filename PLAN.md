@@ -4,19 +4,22 @@ The roadmap, from the foundation to the "ultimate second brain". Each phase
 ends with something usable. Tick items as they land. When a decision gets made
 along the way, record it in `docs/adr/`.
 
-**Where we are:** phase 1 is mostly done; `monk watch`, `monk map` and rename
-detection landed (2026-12-07). Phase 1.5, the knowledge model that brings
-Obsidian and AnyType features to the CLI, is under way: ADRs 0006–0008 are
-decided and "Writing to the vault" (`mv`, `rm`/trash, history) landed
-(2026-12-08). Phase 5's first half landed out of order (2026-12-08): ADR 0010,
-built-in git with reviewed pulls, conflict copies, `monk publish` and
-`monk export`. Next: typed properties and types. The feature-by-feature map
+**Where we are (2026-12-09):** phases 1.5, 2 and 3 are built. Phase 1 has
+one open item (the tie-break between notes that share a file name). Every
+phase 4 item has landed, the tray icon and global capture key last
+(2026-12-09); its exit check, a week of daily use, needs a person. Phase 3's
+citation check and live eval scores wait on an API key. Phase 5's first half
+landed (ADR 0010, built-in git with reviewed pulls, conflict copies,
+`monk publish` and `monk export`). Next: git in the app, the rest of
+`monk publish` and large attachments. The feature-by-feature map
 is [docs/parity.md](docs/parity.md).
 
 **Execution plan (2026-12-08):** every open item below is scheduled in
 [plans/261208-0336-complete-roadmap](plans/261208-0336-complete-roadmap/plan.md)
 (19 work packages, ADRs 0011–0016 first where a decision is open). Partly
-built items say what exists in *(partial: …)*.
+built items say what exists in *(partial: …)*. Work found since then has
+four follow-on plans (2026-12-09), listed in that plan's "Follow-on plans"
+section; they reserve ADRs 0017–0020.
 
 ---
 
@@ -214,7 +217,7 @@ Views:
 
 Capture and agent:
 - [x] Quick capture box in the app and `monk capture` (inbox note or daily note)
-- [ ] Tray icon and global capture hotkey (`[app] capture_hotkey`)
+- [x] Tray icon (`[app] tray`) and global capture hotkey (`[app] capture_hotkey`); on Wayland, or without a tray, the app says so and `monk capture` on a desktop shortcut stands in
 - [x] Agent side panel with a streaming answer, citations and a diff-approval queue
 - [x] Light/dark theme from the system
 - [x] CSS snippets in `.monk/snippets/`
@@ -262,8 +265,10 @@ intact; and the mobile app captures, reads and edits a note in a synced vault
 
 ## Later / ideas
 
-- Spaced repetition from `#flashcard` blocks
-- Scheduled digests ("what changed this week"), maybe on Managed Agents (needs its own ADR)
+Planned in [review and digests](plans/261209-0653-review-and-digests/plan.md):
+
+- Spaced repetition from `#flashcard` blocks (ADR 0018)
+- Scheduled digests ("what changed this week"), maybe on Managed Agents (ADR 0019)
 - Chat inside shared vaults (AnyType-style), if phase 5 shared vaults land
 
 ---
@@ -275,7 +280,7 @@ intact; and the mobile app captures, reads and edits a note in a synced vault
 | Embedding provider for semantic search | Resolved: a local Model2Vec model, fetched once on request ([ADR 0012](docs/adr/0012-embedding-provider.md)) | Done |
 | Relate transport for long-running processes | Decided: `relate serve` over the HTTP Query API, owned by the app and `monk watch`; read-only stays on the process ([ADR 0014](docs/adr/0014-relate-transport.md)) | Done |
 | Working-memory storage | Decided: same store under separate labels, replayed from `.monk/agent/` logs ([ADR 0013](docs/adr/0013-working-memory-storage.md)) | Done |
-| What gets promoted by default | Nothing (current) vs agent-suggested evergreen candidates | End of phase 2 |
+| What gets promoted by default | Nothing (current) vs agent-suggested evergreen candidates; proposed: nothing, plus `monk promote --suggest` ([plan](plans/261209-0653-close-open-roadmap-items/phase-02-promotion-candidates.md)) | End of phase 2 |
 | Sync (ADR 0010) | Git and file-sync tools first, then P2P CRDT (Loro or Automerge over iroh) vs CRDT from the start | Start of phase 5 |
 
 ## Risks

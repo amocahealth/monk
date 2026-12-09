@@ -1,6 +1,6 @@
 ---
 title: "Phase 15: Tray capture, agent panel, CSS snippets (PLAN.md phase 4, capture + agent)"
-status: todo
+status: in-progress
 priority: P2
 effort: "4d"
 dependencies: [10, 14]
@@ -61,8 +61,8 @@ Style the app with local CSS snippets. Then check phase 4's exit criteria.
 
 ## Todo
 
-- [ ] Tray + global hotkey (+ Wayland fallback docs)
-- [ ] Agent side panel
-- [ ] CSS snippets with validation
-- [ ] Phase 4 exit-criteria check recorded
-- [ ] Docs + PLAN.md ticks
+- [x] Tray + global hotkey (+ Wayland fallback docs): `ui/system.rs`, `monk_app::commands::global_hotkey`, `[app] tray`
+- [x] Agent side panel
+- [x] CSS snippets with validation
+- [ ] Phase 4 exit-criteria check recorded (a week of daily use: needs a person)
+- [x] Docs + PLAN.md ticks
