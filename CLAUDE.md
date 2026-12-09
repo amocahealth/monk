@@ -36,11 +36,11 @@ is missing, say that the graph tests were skipped; don't report them as passing.
 | `monk-view` | Render map subgraphs: `map.html` template (offline, CSP-locked), Mermaid mindmap, JSON, and node positions computed in Rust (`layout.rs`) for the app's graph view |
 | `monk-git` | Built-in git through the `git` program: commits, log, pulls planned with `merge-tree` and written as `FileOp`s, push ([ADR 0010](docs/adr/0010-sync-with-git-and-file-sync-tools.md)) |
 | `monk-publish` | Static site from `publish: true` notes, single-note HTML/PDF export |
-| `monk-agent` | The agent: Messages API client (SSE, retries, refusals), read tools, write proposals, approvals logged to `.monk/agent/approvals.jsonl`, sessions, `monk mcp` (writes queued in `.monk/agent/pending/`), evals ([docs/agent.md](docs/agent.md)) |
+| `monk-agent` | The agent: Messages API client (SSE, retries, refusals; the Claude API or a local server, `connect`), credentials and the OS keychain, read tools, write proposals, approvals logged to `.monk/agent/approvals.jsonl`, sessions, `monk mcp` (writes queued in `.monk/agent/pending/`), evals ([docs/agent.md](docs/agent.md)) |
 | `monk-embed` | Embeddings: note chunking, the local Model2Vec model (fetched only by `monk model fetch`, checked against pinned digests), a hashed fallback ([ADR 0012](docs/adr/0012-embedding-provider.md)) |
 | `monk-memory` | Long-term memory: promote notes into Neo4j (`relate push` from a staging store), recall read-only over the HTTP Query API ([docs/memory.md](docs/memory.md)) |
 | `monk-cli` | The `monk` binary. Argument parsing and printing only |
-| `monk-app` | The desktop app's core, no GUI: vault state, saves, `.base` views, capture, watching, graph sync (owns a `relate serve`), `init_vault`, recent vaults, `monk://` deep links (and `handoff` to an open window), settings, embeds and hover previews, typed property fields, the media asset server (`assets.rs`, behind the `monkfile:` protocol), base view edits, tabs and splits (`layout.rs`), the graph view's query, canvas edits |
+| `monk-app` | The desktop app's core, no GUI: vault state, saves, `.base` views, capture, watching, graph sync (owns a `relate serve`), `init_vault`, recent vaults, `monk://` deep links (and `handoff` to an open window), settings (paged by section; `ai.rs` for the AI page: connection test, keys, embedding download), the SGLang server it starts and stops (`sglang.rs`, ADR 0022), embeds and hover previews, typed property fields, the media asset server (`assets.rs`, behind the `monkfile:` protocol), base view edits, tabs and splits (`layout.rs`), the graph view's query, canvas edits |
 | `monk-editor` | The editor model, no GUI: blocks, moves, live-preview rendering, slash menu, fuzzy matching, the table grid, Vim keys, and the bundled renderers (`highlight.rs`, `math.rs`, `mermaid.rs`; ADR 0014) |
 | `monk-desktop` | The `monk-app` binary: Dioxus components that draw state and forward events ([docs/app.md](docs/app.md)) |
 
@@ -95,7 +95,10 @@ Rust has no official Anthropic SDK: use raw HTTPS (`reqwest`) to
 `budget_tokens`), explicit `output_config.effort`, streaming, `strict` tools
 with `tool_choice: auto` (forced tool choice returns a 400), and handling of
 `stop_reason: "refusal"`. API details drift, so load the `claude-api` skill
-before writing request code.
+before writing request code. `[agent] provider = "local"` sends the same
+Messages API to LM Studio or Ollama on this machine with only the common
+fields (ADR 0021). A Claude key is never sent there, and keys typed in the
+app live in the OS keychain (`monk_agent::keychain`), never the vault.
 
 ## Skills in this repo
 

@@ -93,12 +93,51 @@ a vault off the list and leaves the folder alone.
 ## Settings
 
 **Settings** (Ctrl/Cmd+, or the sidebar button) edits the commonly changed
-keys of `.monk/config.toml`: attachment and daily-note folders, capture,
-history, the graph, embeddings, the agent, git and tasks. Each value is
-checked against its type and allowed values. **Review changes** shows the
-change as a diff of the file. **Save** writes it, but only if the file has
-not changed since the diff was made. The file's comments and layout are
-kept. The other keys are in [configuration.md](configuration.md).
+keys of `.monk/config.toml`, a page per section: General (attachment and
+daily-note folders, capture), Editor (Vim keys, templates, tasks,
+history), Graph, AI, Embeddings, Git and Appearance (CSS snippets). Each
+value is checked against its type and allowed values. Edits on several
+pages are saved together: **Review changes** shows the change as a diff of
+the file, and **Save** writes it, but only if the file has not changed
+since the diff was made. The file's comments and layout are kept. The other
+keys are in [configuration.md](configuration.md).
+
+**AI** (also the command palette's *Open AI settings*, and **AI settings**
+in the agent panel) sets up the agent ([agent.md](agent.md#model-servers)):
+
+- **Model server**: *Claude API*, *Local server* for LM Studio or Ollama
+  on this machine (presets fill in their addresses), or *SGLang*, which the
+  app runs itself (Linux with an NVIDIA or AMD GPU; elsewhere the choice is
+  disabled and says why). Below it, the page says where requests go and
+  where the credentials come from.
+- **Model**: type an id, or **Test connection**, which asks the server for
+  its models without saving anything and lists them to pick from. If the
+  server does not answer, the page says what to do, such as start LM
+  Studio's server.
+- **API key**: **Save key** keeps it in the system keychain, never in the
+  vault, for every vault. **Remove key** forgets it. For the Claude API,
+  `ANTHROPIC_API_KEY` still comes first and `ant auth login` comes after.
+  Most local servers need no key.
+- **Limits**: effort (Claude only), answer length, steps per question,
+  memory-write confirmation, graph query rows and timeout, and whether a
+  local server may be on another machine.
+- **SGLang** (in place of the key, when SGLang is chosen): the Python that
+  has SGLang, tool-call and reasoning parsers, GPU memory share, context
+  length, GPUs and *Start with the app*. **Check install** shows SGLang's
+  version and the GPU. **Start** runs the model named under **Model** (a
+  Hugging Face model such as `Qwen/Qwen3-8B`, or a folder) with the page's
+  values, saved or not; the line below says *Loading* with the seconds
+  spent (the first start downloads the model), *Ready*, or why it stopped,
+  and **Log** shows its last lines. **Stop**, or closing the window, stops
+  it and all its processes. Save the settings so the agent uses it
+  ([agent.md](agent.md#sglang)).
+
+A saved AI change or key applies to the next question, in a new
+conversation; the vault need not be reopened.
+
+**Embeddings** shows whether the local embedding model is downloaded and
+can **Download** it (about 30 MB, checked against pinned digests, as
+`monk model fetch` does). Run `monk index` afterwards to embed the notes.
 
 ## Deep links
 
@@ -321,8 +360,10 @@ lets you change the text first, and **Reject** sends your reason back to
 the agent. Every decision is logged to `.monk/agent/approvals.jsonl`, as
 with `monk ask`. Writes that MCP clients queued (`monk mcp`) show up as a
 count; **Review** goes through them the same way. **New** starts a
-new session. The panel needs credentials: run `ant auth login`, or set
-`ANTHROPIC_API_KEY`; without them it says so and sends nothing.
+new session. The header shows the model and server in use, and **AI
+settings** opens their page. For the Claude API the panel needs
+credentials: save a key in AI settings, run `ant auth login`, or set
+`ANTHROPIC_API_KEY`. Without them it says so and sends nothing.
 
 The sidebar shows bookmarked notes, pinned bases (bookmarked `.base` files)
 and recent notes above the file list. Bookmarks live in

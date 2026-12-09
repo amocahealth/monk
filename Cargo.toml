@@ -53,6 +53,9 @@ similar = "2"
 # Model2Vec static embeddings, pure Rust (docs/adr/0012).
 model2vec-rs = { version = "0.6", default-features = false, features = ["fancy-regex"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+# API keys typed into the app: the OS keychain (Secret Service, macOS Keychain,
+# Windows Credential Manager), never the vault (docs/adr/0021).
+keyring = "4.2"
 # Builds the app icon into monk-app.exe (Windows builds only).
 winresource = "0.1"
 # The URL type of tao's open-URL events (the version tao uses), for tests.

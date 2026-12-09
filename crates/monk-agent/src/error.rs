@@ -1,12 +1,12 @@
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {
-    /// No usable Claude credentials.
+    /// No usable credentials, or an `[agent]` server that may not be used.
     #[error("{0}")]
     Credentials(String),
-    #[error("cannot reach the Claude API: {0}")]
+    #[error("cannot reach the model server: {0}")]
     Http(String),
     /// The API answered with an error (`type` is e.g. `rate_limit_error`).
-    #[error("Claude API {status} {kind}: {message}")]
+    #[error("the model server answered {status} {kind}: {message}")]
     Api {
         status: u16,
         kind: String,

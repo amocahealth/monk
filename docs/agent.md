@@ -50,10 +50,11 @@ free** and **writing needs your approval**.
 | Caching | Stable system prompt and tool list first, `cache_control` breakpoint after them | Vault context changes every turn; the tools and instructions don't |
 
 Credentials, in order: `ANTHROPIC_API_KEY` (sent as `x-api-key`), then
-`ANTHROPIC_AUTH_TOKEN` (sent as a bearer token), then
+`ANTHROPIC_AUTH_TOKEN` (sent as a bearer token), then a key saved from the
+app's AI settings in the system keychain (sent as `x-api-key`), then
 `ant auth print-credentials --access-token`, so that `ant auth login` is enough
 and no key needs to be created. They are never logged or written to a
-transcript.
+transcript or the vault.
 
 What else the request carries (`crates/monk-agent/src/agent.rs`):
 
@@ -81,6 +82,44 @@ What else the request carries (`crates/monk-agent/src/agent.rs`):
 
 Model IDs and API details change. Before changing this layer, check the
 current Anthropic documentation and don't rely on memory.
+
+## Model servers
+
+`[agent] provider` picks where the loop sends its requests
+([ADR 0021](adr/0021-agent-providers-and-keychain.md)):
+
+| Provider | Server | Request | Credentials |
+|---|---|---|---|
+| `anthropic` (default) | The Claude API, or `[agent] base_url` / `ANTHROPIC_BASE_URL` | Everything in the table above | As above |
+| `local` | LM Studio (0.4.1+, `http://localhost:1234`, the default) or Ollama (0.14+, `http://localhost:11434`), through their Anthropic-compatible `/v1/messages` | `model`, `max_tokens`, `stream`, `system` as text, `messages`, `tools` (no `strict`). No thinking, effort, fallbacks, caching, `tool_choice` or beta header | The key saved for the local server, else none. A Claude key is never sent |
+| `sglang` | SGLang on this machine (`http://127.0.0.1:30000`), started and stopped by the app ([ADR 0022](adr/0022-managed-sglang-server.md)) | As `local` | None |
+
+Same loop, tools, approvals and transcripts either way. A `local` address
+must be on this machine unless `[agent] allow_remote = true`. Local models
+lose refusal fallbacks and adaptive thinking, and their tool use is only as
+good as the model. Choose one that supports tools, and lower
+`[agent] max_tokens` to fit its context. `GET /v1/models` lists either
+server's models: the app's **Test connection** uses it, and `monk doctor`
+shows the server and where its credentials come from.
+
+### SGLang
+
+On Linux with an NVIDIA or AMD GPU, the app can run
+[SGLang](https://github.com/sgl-project/sglang) for the agent. Install it
+yourself (`uv pip install sglang`, in a virtual environment if you like), set
+`[agent] provider = "sglang"` and `[agent] model` to a Hugging Face model such
+as `Qwen/Qwen3-8B` (or a folder), and press **Start** on the AI settings page.
+The app runs `python -m sglang.launch_server` on 127.0.0.1 with the
+`[sglang]` options ([configuration](configuration.md#sglang)), shows it
+loading (the first start downloads the model) with its log, and the agent can
+ask once `/v1/models` answers. It stops the server with all its processes on
+**Stop** or when the window closes.
+
+Tool calls need SGLang's `--tool-call-parser`. Monk picks it from the model's
+name (`qwen`, `qwen3_coder`, `llama3`, `pythonic`, `deepseekv3`, `mistral`,
+`glm`, `gpt-oss`, `kimi_k2` and others) unless `[sglang] tool_call_parser`
+sets one, and warns when it knows none. The `monk` CLI does not start SGLang;
+`monk ask` uses one that runs. macOS and Windows: use LM Studio or Ollama.
 
 ## Tools
 
@@ -149,7 +188,8 @@ most cause a *proposal* that you then reject.
   `crates/monk-agent/evals/questions.json`; live scores need a key.
 - The desktop app's agent panel (Ctrl/Cmd+Shift+A) uses the same loop and
   tools, with an approval queue that shows each change as a diff
-  ([app.md](app.md)).
+  ([app.md](app.md)). Its server, model, key and limits are set on the
+  AI page of Settings.
 
 ## Why not a hosted agent?
 

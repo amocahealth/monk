@@ -5,14 +5,15 @@
 //! them, and the agent reads them.
 
 pub mod config;
+pub mod net;
 pub mod note;
 pub mod process;
 pub mod property;
 
 pub use config::{
     AgentConfig, AppConfig, CaptureMode, Config, ConfigError, EmbedConfig, GitConfig, MemoryConfig,
-    PeriodicConfig, PublishConfig, ScopeConfig, TasksConfig, VaultConfig, ZettelConfig,
-    find_vault_root,
+    PeriodicConfig, PublishConfig, ScopeConfig, SglangConfig, TasksConfig, VaultConfig,
+    ZettelConfig, find_vault_root,
 };
 pub use note::{Block, DayRef, Link, LinkKind, Note, NoteId, Task, TaskStatus};
 pub use property::{PropType, Property, TypeSource};

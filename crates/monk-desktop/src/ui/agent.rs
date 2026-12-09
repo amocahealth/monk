@@ -11,7 +11,7 @@ use monk_vault::diff::DiffLine;
 
 use crate::actions;
 use crate::session::Session;
-use crate::state::Ui;
+use crate::state::{Modal, Ui};
 use crate::ui::markdown::{Cx, nodes};
 
 #[component]
@@ -35,6 +35,23 @@ pub fn AgentPanel() -> Element {
         sent.with_mut(|n| *n += 1);
     };
     let mut ask_key = ask.clone();
+    // The server and model, read again whenever a dialog (settings) closes.
+    let root = s.app.root().to_path_buf();
+    let agent_cfg = use_memo(move || {
+        let _ = ui.modal.read();
+        monk_core::Config::load(&root)
+            .map(|c| c.agent)
+            .unwrap_or_default()
+    });
+    let agent_cfg = agent_cfg();
+    let server = if agent_cfg.is_sglang() {
+        "SGLang"
+    } else if agent_cfg.is_local() {
+        "local server"
+    } else {
+        "Claude API"
+    };
+    let mut modal = ui.modal;
     // An answer is not a note: its task boxes and embeds are read-only.
     let cx = Cx {
         depth: 1,
@@ -44,9 +61,16 @@ pub fn AgentPanel() -> Element {
     rsx! {
         div { class: "agent",
             div { class: "agent-head",
-                span { class: "muted", "Reads freely; writes only what you approve." }
+                span { class: "agent-model", title: "The model the agent uses, and where it runs", "{agent_cfg.model} \u{b7} {server}" }
+                button {
+                    class: "link-button",
+                    title: "Choose the model server, the model and the API key",
+                    onclick: move |_| modal.set(Modal::Settings(monk_app::settings::Section::Ai)),
+                    "AI settings"
+                }
                 button { class: "link-button", title: "Start a new conversation", onclick: move |_| actions::chat_new(ui), "New" }
             }
+            p { class: "muted agent-promise", "Reads freely; writes only what you approve." }
             if queued > 0 {
                 div { class: "agent-queue",
                     if queued == 1 { "1 write queued by MCP clients. " } else { "{queued} writes queued by MCP clients. " }

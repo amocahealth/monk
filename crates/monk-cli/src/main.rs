@@ -1926,8 +1926,8 @@ fn doctor(flag: Option<PathBuf>) -> Result<()> {
         );
     }
 
-    let (key, detail) = agent::doctor_line();
-    println!("[{}] claude: {detail}", if key { " ok " } else { "info" });
+    let (key, detail) = agent::doctor_line(&cfg);
+    println!("[{}] agent: {detail}", if key { " ok " } else { "info" });
 
     if problems > 0 {
         bail!("{problems} problem(s) found");

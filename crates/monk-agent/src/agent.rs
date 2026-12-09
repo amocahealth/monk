@@ -120,8 +120,33 @@ impl Agent {
         })
     }
 
-    /// The request body for `messages`.
+    /// The request body for `messages`. A local server (LM Studio, Ollama)
+    /// gets only the Messages API's common fields: no adaptive thinking,
+    /// effort, fallbacks, prompt caching, `tool_choice` or strict tools,
+    /// which they reject or ignore (docs/adr/0021).
     pub fn body(&self, messages: &[Value]) -> Value {
+        if self.config.is_local() {
+            let tools: Vec<Value> = self
+                .tools
+                .definitions()
+                .into_iter()
+                .map(|mut t| {
+                    if let Some(o) = t.as_object_mut() {
+                        o.remove("strict");
+                        o.remove("eager_input_streaming");
+                    }
+                    t
+                })
+                .collect();
+            return json!({
+                "model": self.config.model,
+                "max_tokens": self.config.max_tokens,
+                "stream": true,
+                "system": SYSTEM,
+                "tools": tools,
+                "messages": messages,
+            });
+        }
         json!({
             "model": self.config.model,
             "max_tokens": self.config.max_tokens,
@@ -177,7 +202,12 @@ impl Agent {
         let mut proposals = Vec::new();
         for _ in 0..self.config.max_steps.max(1) {
             let body = self.body(&session.messages);
-            let msg = self.client.stream(&body, BETAS, ui)?;
+            let betas = if self.config.is_local() {
+                &[][..]
+            } else {
+                BETAS
+            };
+            let msg = self.client.stream(&body, betas, ui)?;
             if msg.stop_reason.as_deref() == Some("refusal") {
                 // Never run a refused turn's tools; drop the question so the
                 // session stays valid for the next one.

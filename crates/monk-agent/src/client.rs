@@ -1,15 +1,39 @@
-//! `POST /v1/messages`, streamed, with retries.
+//! `POST /v1/messages`, streamed, with retries; `GET /v1/models` for the
+//! model picker. The same requests go to the Claude API or to a local
+//! server with an Anthropic-compatible API (docs/adr/0021).
 
 use std::io::BufReader;
 use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 
+use monk_core::AgentConfig;
+
+use crate::credentials::Source;
 use crate::sse::{self, Events, Message};
 use crate::{AgentError, Credentials};
 
 pub const API_VERSION: &str = "2026-10-21";
-pub const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
+pub const DEFAULT_BASE_URL: &str = monk_core::config::ANTHROPIC_API;
+
+/// A model the server offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelInfo {
+    pub id: String,
+    /// `Claude Opus 5.5`; local servers often have none.
+    pub display_name: Option<String>,
+}
+
+/// A client for `cfg`'s provider: its base URL (see
+/// [`AgentConfig::endpoint`]) and its credentials, with where they came from.
+pub fn connect(cfg: &AgentConfig) -> Result<(Client, Source), AgentError> {
+    let env = std::env::var("ANTHROPIC_BASE_URL").ok();
+    let url = cfg
+        .endpoint(env.as_deref())
+        .map_err(AgentError::Credentials)?;
+    let (creds, source) = Credentials::for_agent(cfg)?;
+    Ok((Client::new(creds, Some(url))?, source))
+}
 
 pub struct Client {
     http: reqwest::blocking::Client,
@@ -94,10 +118,7 @@ impl Client {
         if !betas.is_empty() {
             req = req.header("anthropic-beta", betas.join(","));
         }
-        req = match &self.creds {
-            Credentials::ApiKey(k) => req.header("x-api-key", k),
-            Credentials::Bearer(t) => req.bearer_auth(t),
-        };
+        req = self.auth(req);
         let resp = match req.json(body).send() {
             Ok(r) => r,
             Err(e) => return (Err(AgentError::Http(e.to_string())), None),
@@ -111,20 +132,82 @@ impl Client {
             .filter(|s| s.is_finite() && *s >= 0.0)
             .map(Duration::from_secs_f64);
         if !status.is_success() {
-            let text = resp.text().unwrap_or_default();
-            let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-            let e = &v["error"];
-            let err = AgentError::Api {
-                status: status.as_u16(),
-                kind: e["type"].as_str().unwrap_or("error").to_owned(),
-                message: e["message"]
-                    .as_str()
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| text.chars().take(200).collect()),
-            };
-            return (Err(err), retry_after);
+            return (Err(api_error(status.as_u16(), resp)), retry_after);
         }
         (sse::read(BufReader::new(resp), events, emitted), None)
+    }
+
+    /// The server's base URL.
+    pub fn base_url(&self) -> &str {
+        &self.base
+    }
+
+    fn auth(&self, req: reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder {
+        match &self.creds {
+            Credentials::ApiKey(k) => req.header("x-api-key", k),
+            Credentials::Bearer(t) => req.bearer_auth(t),
+            Credentials::None => req,
+        }
+    }
+
+    /// The models the server offers (`GET /v1/models`), every page. The
+    /// Claude API and local servers (LM Studio, Ollama) both list them as
+    /// `data[].id`. Gives up after 10 seconds a page.
+    pub fn models(&self) -> Result<Vec<ModelInfo>, AgentError> {
+        let mut out = Vec::new();
+        let mut after: Option<String> = None;
+        // A server that keeps saying `has_more` stops here.
+        for _ in 0..20 {
+            let mut req = self
+                .http
+                .get(format!("{}/v1/models", self.base))
+                .query(&[("limit", "1000")])
+                .header("anthropic-version", API_VERSION)
+                .timeout(Duration::from_secs(10));
+            if let Some(a) = &after {
+                req = req.query(&[("after_id", a.as_str())]);
+            }
+            let resp = self
+                .auth(req)
+                .send()
+                .map_err(|e| AgentError::Http(e.to_string()))?;
+            let status = resp.status();
+            if !status.is_success() {
+                return Err(api_error(status.as_u16(), resp));
+            }
+            let page: Value = resp.json().map_err(|e| AgentError::Stream(e.to_string()))?;
+            let data = page["data"]
+                .as_array()
+                .ok_or_else(|| AgentError::Stream("the model list has no `data` array".into()))?;
+            out.extend(data.iter().filter_map(|m| {
+                Some(ModelInfo {
+                    id: m["id"].as_str()?.to_owned(),
+                    display_name: m["display_name"]
+                        .as_str()
+                        .filter(|d| !d.is_empty())
+                        .map(str::to_owned),
+                })
+            }));
+            match (page["has_more"].as_bool(), page["last_id"].as_str()) {
+                (Some(true), Some(last)) => after = Some(last.to_owned()),
+                _ => break,
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn api_error(status: u16, resp: reqwest::blocking::Response) -> AgentError {
+    let text = resp.text().unwrap_or_default();
+    let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    let e = &v["error"];
+    AgentError::Api {
+        status,
+        kind: e["type"].as_str().unwrap_or("error").to_owned(),
+        message: e["message"]
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| text.chars().take(200).collect()),
     }
 }
 

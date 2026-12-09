@@ -32,7 +32,7 @@ pub fn Sidebar() -> Element {
             }
             div { class: "actions",
                 button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Vaults); }, title: "Ctrl+Shift+O", "Vaults" }
-                button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Settings); }, title: "Ctrl+,", "Settings" }
+                button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Settings(monk_app::settings::Section::General)); }, title: "Ctrl+,", "Settings" }
             }
             // Dioxus honours keys only in lists: a list of one.
             for k in [captured()] {

@@ -602,3 +602,34 @@ pre.diff { font-size: 0.8em; max-height: 40vh; overflow: auto; }
 /* A base table row whose first column is a property to edit */
 .row-open { margin-right: 4px; padding: 0 2px; }
 .row-open + .cell { display: inline-block; min-width: 4em; }
+
+/* Settings: a page per section, and the AI page. */
+.modal:has(.settings-layout) { width: min(860px, 94vw); }
+.settings-layout { display: grid; grid-template-columns: 150px 1fr; gap: 12px; min-height: 0; }
+.settings-nav { display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line); padding-right: 8px; }
+.settings-nav button { text-align: left; border: none; background: none; padding: 5px 8px; border-radius: var(--radius); cursor: pointer; color: inherit; font: inherit; }
+.settings-nav button:hover { background: var(--accent-soft); }
+.settings-nav button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.settings .snippets { margin-top: 0; border-top: none; padding-top: 0; }
+.setting-group { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.setting-group:last-child { border-bottom: none; }
+.setting-group-title { font-weight: 600; }
+.provider-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+.provider-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.provider-card:hover { border-color: var(--accent); }
+.provider-card.on { border-color: var(--accent); background: var(--accent-soft); }
+.provider-card:disabled { opacity: 0.5; cursor: not-allowed; }
+.provider-card:disabled:hover { border-color: var(--line); }
+.provider-card .muted { font-size: 12px; }
+.presets { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ai-status { font-size: 13px; }
+.ai-test { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ai-test select { flex: 1; min-width: 200px; }
+.ok-text { color: var(--accent); font-size: 13px; }
+.error-text { color: var(--danger); }
+.sglang-check { margin: 0; padding-left: 18px; font-size: 13px; }
+.sglang-state { font-size: 13px; }
+.sglang-log summary { cursor: pointer; font-size: 12px; }
+.sglang-log pre { max-height: 240px; overflow: auto; margin: 4px 0 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; font-family: var(--mono, monospace); white-space: pre-wrap; }
+.agent-model { flex: 1; min-width: 0; font-size: 12px; font-family: var(--mono, monospace); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-promise { margin: 0; font-size: 12px; }

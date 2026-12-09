@@ -50,9 +50,14 @@ fn Harness(
         let mut m = ui.modal;
         match modal.as_deref() {
             Some("vaults") => m.set(Modal::Vaults),
-            Some("settings") => m.set(Modal::Settings),
+            Some("settings") => m.set(Modal::Settings(monk_app::settings::Section::General)),
             Some("palette") => m.set(Modal::Palette),
             Some("workspaces") => m.set(Modal::Workspaces),
+            Some(other) if other.starts_with("settings:") => {
+                // `settings:<n>`: settings open at section n.
+                let n: usize = other["settings:".len()..].parse().unwrap();
+                m.set(Modal::Settings(monk_app::settings::Section::ALL[n]));
+            }
             Some(other) => {
                 // `panel:<n>`: show right-panel pane n.
                 if let Some(n) = other
@@ -285,17 +290,111 @@ fn the_vault_switcher_leaves_out_this_vault() {
     );
 }
 
+/// The settings, open at section `sec`.
+fn settings_at(vault: &Path, sec: monk_app::settings::Section, recent: &Recent) -> String {
+    let n = monk_app::settings::Section::ALL
+        .iter()
+        .position(|x| *x == sec)
+        .unwrap();
+    render_with(vault, None, false, Some(&format!("settings:{n}")), recent)
+}
+
 #[test]
-fn settings_show_every_key_with_its_value() {
+fn settings_show_every_key_with_its_value_page_by_page() {
+    use monk_app::settings::{SETTINGS, Section};
     let vault = example_vault();
+    // With SGLang chosen, the AI page shows its rows too.
+    fs::write(
+        vault.path().join(".monk/config.toml"),
+        "[agent]\nprovider = \"sglang\"\nmodel = \"Qwen/Qwen3-8B\"\n",
+    )
+    .unwrap();
     let recent = Recent::new(vault.path().join(".monk/test-config"));
     let html = render_with(vault.path(), None, false, Some("settings"), &recent);
-    for key in monk_app::settings::SETTINGS {
-        assert!(html.contains(key.label), "{} shown", key.key);
+    for sec in Section::ALL {
+        assert!(
+            html.contains(&format!(">{}</button>", sec.label())),
+            "{sec:?} in the nav"
+        );
     }
-    assert!(html.contains("type=\"checkbox\""));
-    assert!(html.contains("<select"));
+    assert!(html.contains("aria-current=\"page\""));
     assert!(html.contains("Review changes"));
+    for sec in Section::ALL {
+        let html = settings_at(vault.path(), *sec, &recent);
+        for key in SETTINGS {
+            // The AI page shows the provider as cards, under its label.
+            assert_eq!(
+                html.contains(key.label),
+                key.section == *sec,
+                "{} on the {sec:?} page",
+                key.key
+            );
+        }
+    }
+    let general = settings_at(vault.path(), Section::Editor, &recent);
+    assert!(general.contains("type=\"checkbox\""));
+    let general = settings_at(vault.path(), Section::General, &recent);
+    assert!(general.contains("<select"));
+}
+
+#[test]
+fn the_ai_page_offers_servers_a_test_and_a_key_field() {
+    use monk_app::settings::Section;
+    let vault = example_vault();
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let html = settings_at(vault.path(), Section::Ai, &recent);
+    assert!(html.contains("Claude API") && html.contains("Local server"));
+    assert!(html.contains("role=\"radiogroup\""));
+    assert!(
+        html.contains("aria-checked=\"true\""),
+        "the current server is chosen"
+    );
+    assert!(html.contains("Test connection"));
+    assert!(html.contains("type=\"password\""));
+    assert!(html.contains("Save key"));
+    assert!(
+        html.contains("claude-opus-5-5"),
+        "the model field holds the model"
+    );
+
+    // A local server: its presets.
+    fs::write(
+        vault.path().join(".monk/config.toml"),
+        "[agent]\nprovider = \"local\"\nmodel = \"qwen3-8b\"\n",
+    )
+    .unwrap();
+    let html = settings_at(vault.path(), Section::Ai, &recent);
+    assert!(html.contains("LM Studio") && html.contains("Ollama"));
+    assert!(html.contains("qwen3-8b"));
+
+    let html = settings_at(vault.path(), Section::Embeddings, &recent);
+    assert!(html.contains("Local model"));
+}
+
+#[test]
+fn the_ai_page_runs_sglang_without_a_key() {
+    use monk_app::settings::Section;
+    let vault = example_vault();
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let html = settings_at(vault.path(), Section::Ai, &recent);
+    assert!(html.contains("uv pip install sglang"), "the SGLang card");
+    assert!(
+        !html.contains("Check install"),
+        "its controls only once it is chosen"
+    );
+
+    fs::write(
+        vault.path().join(".monk/config.toml"),
+        "[agent]\nprovider = \"sglang\"\nmodel = \"Qwen/Qwen3-8B\"\n",
+    )
+    .unwrap();
+    let html = settings_at(vault.path(), Section::Ai, &recent);
+    assert!(html.contains("Qwen/Qwen3-8B"));
+    assert!(html.contains("Check install") && html.contains(">Start</button>"));
+    assert!(html.contains("Not running."));
+    assert!(html.contains("Tool-call parser") && html.contains("GPU memory share"));
+    assert!(!html.contains("Save key"), "SGLang here needs no key");
+    assert!(!html.contains("Stop</button>"));
 }
 
 #[test]
@@ -786,7 +885,11 @@ fn css_snippets_are_listed_and_the_ones_on_styled_in() {
     );
     assert!(!html.contains("x.example"), "a refused snippet is not used");
     let recent = Recent::new(vault.path().join(".monk/test-config"));
-    let html = render_with(vault.path(), None, false, Some("settings"), &recent);
+    let html = settings_at(
+        vault.path(),
+        monk_app::settings::Section::Appearance,
+        &recent,
+    );
     assert!(html.contains("CSS snippets"));
     assert!(html.contains(" red") && html.contains(" remote"));
     assert!(html.contains("refused: it loads a URL"));
@@ -805,6 +908,11 @@ fn the_agent_panel_asks_and_offers_the_mcp_queue() {
     assert!(html.contains("Ask about your notes"));
     assert!(html.contains("aria-label=\"Question for the agent\""));
     assert!(html.contains("writes only what you approve"));
+    assert!(
+        html.contains("claude-opus-5-5 \u{b7} Claude API"),
+        "the model and server"
+    );
+    assert!(html.contains("AI settings"));
     assert!(!html.contains("queued by MCP clients"));
 
     monk_agent::pending::save(

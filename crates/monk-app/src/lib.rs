@@ -6,6 +6,7 @@
 //! through `monk_vault`'s hash-checked paths, and keeps the Relate harness
 //! graph in sync as the single writer while the app runs.
 
+pub mod ai;
 pub mod assets;
 pub mod canvas;
 mod capture;
@@ -21,6 +22,7 @@ pub mod pdf;
 pub mod props;
 pub mod recent;
 pub mod settings;
+pub mod sglang;
 pub mod snippets;
 mod typed;
 pub mod views;
@@ -164,6 +166,8 @@ pub struct App {
     /// The store kept open while the app runs; `monk` commands started
     /// meanwhile write through it instead of waiting for the lock.
     _server: Option<monk_graph::serve::Server>,
+    /// The SGLang server this window started, if any (`sglang`).
+    sglang: std::sync::Mutex<Option<sglang::Server>>,
     notes: RwLock<Vec<Note>>,
     /// The vault's other files (attachments, canvases), from the last scan.
     files: RwLock<Vec<String>>,
@@ -201,10 +205,17 @@ impl App {
             config,
             relate,
             _server: server,
+            sglang: std::sync::Mutex::new(None),
             notes: RwLock::new(scan.notes),
             files: RwLock::new(scan.files),
         };
         app.sync_graph();
+        if app.config.agent.is_sglang() && app.config.sglang.autostart {
+            let cfg = app.config.clone();
+            if let Err(e) = app.sglang_start(&cfg) {
+                eprintln!("monk: SGLang did not start: {e}");
+            }
+        }
         Ok(app)
     }
 
