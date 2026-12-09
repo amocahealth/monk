@@ -12,10 +12,10 @@
 use std::rc::Rc;
 use std::str::FromStr;
 
+use dioxus::core::use_hook_with_cleanup;
 use dioxus::desktop::trayicon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use dioxus::desktop::trayicon::{TrayIcon, TrayIconBuilder};
 use dioxus::desktop::{HotKeyState, ShortcutHandle, use_tray_menu_event_handler, window};
-use dioxus::core::use_hook_with_cleanup;
 use dioxus::prelude::*;
 use global_hotkey::hotkey::HotKey;
 use monk_app::commands::global_hotkey;
