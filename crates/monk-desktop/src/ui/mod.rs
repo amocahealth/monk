@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 
 use dioxus::prelude::*;
 use monk_app::commands::Hotkeys;
+use monk_app::handoff::Handoff;
+use monk_app::recent::Recent;
 use monk_editor::blocks::{self, BlockKind, blocks_of, turn_into};
 use monk_editor::fuzzy::fuzzy_filter;
 use monk_editor::{Block, Change};
@@ -27,6 +29,7 @@ use monk_vault::FileKind;
 
 use crate::actions;
 use crate::bridge;
+use crate::links;
 use crate::session::Session;
 use crate::state::{Modal, Status, Ui, View};
 
@@ -36,6 +39,8 @@ pub struct StartNote(pub Option<String>);
 
 /// How often expired toasts are cleared.
 const TOAST_TICK: Duration = Duration::from_millis(500);
+/// How often the window looks for `monk://` links handed to it.
+pub const LINK_TICK: Duration = Duration::from_millis(400);
 
 #[component]
 pub fn App() -> Element {
@@ -62,6 +67,24 @@ pub fn App() -> Element {
                     actions::on_changes(&s, ui, &changes);
                 }
             });
+        }
+    });
+    // Links for this window: from the system (macOS open-URL events) and
+    // from a second `monk-app` started with a link for this vault.
+    let recent = try_use_context::<vaults::RecentStore>().map_or_else(Recent::user, |r| r.0);
+    let s_links = s.clone();
+    use_future(move || {
+        let (s, recent) = (s_links.clone(), recent.clone());
+        async move {
+            let handoff = Handoff::new(recent.dir());
+            loop {
+                tokio::time::sleep(LINK_TICK).await;
+                let mut urls = links::take();
+                urls.extend(handoff.take(s.app.root()));
+                for url in urls {
+                    actions::follow_link(&s, ui, &recent, &url);
+                }
+            }
         }
     });
     // Toasts disappear after a while.

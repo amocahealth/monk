@@ -12,6 +12,7 @@
 
 mod actions;
 mod bridge;
+mod links;
 mod open;
 mod session;
 mod state;
@@ -23,10 +24,11 @@ use std::process::ExitCode;
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use monk_app::deeplink;
+use monk_app::handoff::Handoff;
 use monk_app::recent::Recent;
 use monk_core::find_vault_root;
 
-use crate::session::Session;
+use crate::session::{OpenError, Session};
 use crate::ui::vaults::RecentStore;
 
 /// The app icon (window and tray), drawn by `packaging/icons/render.py`;
@@ -43,6 +45,8 @@ enum Start {
     Vault {
         root: PathBuf,
         note: Option<String>,
+        /// The `monk://` link that named it, if one did.
+        link: Option<String>,
     },
     /// No vault to open: the welcome screen, with the reason when there is one.
     Welcome(Option<String>),
@@ -58,15 +62,27 @@ fn main() -> ExitCode {
         }
     };
     let store = RecentStore(recent.clone());
-    let (root, note) = match start {
-        Start::Vault { root, note } => (root, note),
+    let (root, note, link) = match start {
+        Start::Vault { root, note, link } => (root, note, link),
         Start::Welcome(why) => return welcome(why, store),
     };
     let session = match Session::open(&root) {
         Ok(s) => s,
+        // The window that has the vault open shows the note instead.
+        Err(OpenError::InUse(why)) if link.is_some() => {
+            let link = link.unwrap_or_default();
+            return match Handoff::new(recent.dir()).send(&root, &link) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    let why = format!("{why}, and the link could not be handed to it: {e}");
+                    eprintln!("monk-app: {why}");
+                    welcome(Some(why), store)
+                }
+            };
+        }
         Err(e) => {
             eprintln!("monk-app: {e}");
-            return welcome(Some(e), store);
+            return welcome(Some(e.to_string()), store);
         }
     };
     if let Err(e) = recent.touch(&root) {
@@ -95,13 +111,18 @@ fn welcome(why: Option<String>, store: RecentStore) -> ExitCode {
 /// `$MONK_VAULT`, then the nearest folder with a `.monk/` above the current
 /// one. With none, or a link that cannot be followed, the welcome screen.
 fn start(args: Vec<String>, recent: &Recent) -> Result<Start, String> {
-    let vault = |root| Start::Vault { root, note: None };
+    let vault = |root| Start::Vault {
+        root,
+        note: None,
+        link: None,
+    };
     match args.as_slice() {
         [flag] if flag == "-h" || flag == "--help" => Err(USAGE.to_owned()),
         [link] if deeplink::is_link(link) => Ok(match deeplink::parse(link, recent) {
             Ok(l) => Start::Vault {
                 root: l.vault,
                 note: l.note,
+                link: Some(link.clone()),
             },
             Err(e) => Start::Welcome(Some(format!("Cannot open {link}: {e}"))),
         }),
@@ -176,7 +197,9 @@ fn desktop_config(title: &str) -> Config {
         // (the board's cards, canvas cards); the app takes no file drops.
         .with_disable_drag_drop_handler(cfg!(windows))
         .with_navigation_handler(|_| false)
-        .with_menu(None);
+        .with_menu(None)
+        // macOS sends `monk://` links as events, not arguments.
+        .with_custom_event_handler(|event, _| links::on_event(event));
     // Without an icon of its own, the window would show Dioxus's.
     match dioxus::desktop::icon_from_memory(APP_ICON) {
         Ok(icon) => config.with_icon(icon),
@@ -197,7 +220,8 @@ mod tests {
             start(&["/v"]),
             Ok(Start::Vault {
                 root: PathBuf::from("/v"),
-                note: None
+                note: None,
+                link: None,
             })
         );
         assert!(start(&["--help"]).is_err());
@@ -215,7 +239,8 @@ mod tests {
             start(&["monk://open?vault=Notes&note=A"]),
             Ok(Start::Vault {
                 root: vault.canonicalize().unwrap(),
-                note: Some("A.md".into())
+                note: Some("A.md".into()),
+                link: Some("monk://open?vault=Notes&note=A".into()),
             })
         );
     }
@@ -229,6 +254,16 @@ mod tests {
         // after the program, so the dock files it under this entry.
         assert!(entry.contains("Icon=monk\n"));
         assert!(entry.contains("StartupWMClass=monk-app\n"));
+    }
+
+    #[test]
+    fn the_macos_and_windows_packages_register_monk_links() {
+        let manifest: toml::Table = include_str!("../Cargo.toml").parse().unwrap();
+        let packager = &manifest["package"]["metadata"]["packager"];
+        let schemes = &packager["deep-link-protocols"][0]["schemes"];
+        assert_eq!(schemes.as_array().unwrap(), &[toml::Value::from("monk")]);
+        assert_eq!(packager["binaries"][0]["path"].as_str(), Some("monk-app"));
+        assert_eq!(packager["binaries"][0]["main"].as_bool(), Some(true));
     }
 
     #[test]

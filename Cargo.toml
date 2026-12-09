@@ -55,6 +55,8 @@ model2vec-rs = { version = "0.6", default-features = false, features = ["fancy-r
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 # Builds the app icon into monk-app.exe (Windows builds only).
 winresource = "0.1"
+# The URL type of tao's open-URL events (the version tao uses), for tests.
+url = "2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

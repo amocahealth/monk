@@ -1,7 +1,7 @@
 ---
 phase: 2
 title: "Deep-link registration on every platform"
-status: pending
+status: in-progress
 priority: P2
 effort: "1d"
 dependencies: [1]
@@ -53,7 +53,25 @@ note whether or not the app is already running.
 ## Todo
 
 - [x] Linux handler installed by the .deb (desktop entry with `MimeType=x-scheme-handler/monk;`, dpkg triggers update the desktop database)
-- [ ] macOS Info.plist + open-URL event
-- [ ] Windows registry entries
-- [ ] Forward a link to a running window
-- [ ] Docs
+- [x] macOS Info.plist (`deep-link-protocols` in `[package.metadata.packager]` writes `CFBundleURLTypes`) + open-URL event (`Config::with_custom_event_handler` → `links::on_event`; the vault window follows it, the welcome window hands it to a new `monk-app` and closes)
+- [x] Windows registry entries (cargo-packager's NSIS template writes `Software\Classes\monk` with `"monk-app.exe" "%1"` and removes it on uninstall)
+- [x] Forward a link to a running window: a `monk-app` whose vault is held (`OpenError::InUse`) leaves the link in `<config>/app-links/<vault key>/` (`monk_app::handoff`) and exits; the window polls every 400 ms and re-checks it with `deeplink::route`
+- [x] Docs (docs/app.md "Deep links"; "Not there yet" no longer lists registration)
+- [ ] Manual: a browser link on macOS and on Windows, app closed and open
+
+## What happened before (finding)
+
+A second launch for an open vault failed on `.monk/app.lock` and showed the
+welcome screen with "already open in another Monk window"; the link was lost.
+
+## Evidence (2026-12-09, Linux/Wayland)
+
+- Window 1 on a copy of `examples/vault` (isolated `MONK_CONFIG_DIR`);
+  `monk-app 'monk://open?vault=demo2&note=Projects/Monk'` exited 0 after
+  0.54 s, window 1 opened `Projects/Monk.md` (its `workspace.json`), and the
+  inbox was empty afterwards. No `monk-app` or `relate serve` was left.
+- `cargo packager --formats app` on Linux: Info.plist has
+  `CFBundleURLTypes` with scheme `monk`, role Viewer.
+- Unit: `links::tests` (an `Event::Opened` reaches the window unchanged),
+  `deeplink::tests::a_window_routes_links_for_its_own_vault_and_others`
+  (unknown vaults and bad notes refused by the receiver), `handoff::tests`.

@@ -10,7 +10,9 @@ use chrono::Local;
 use dioxus::prelude::*;
 use monk_app::Changes;
 use monk_app::commands::Chord;
+use monk_app::deeplink::{self, Route};
 use monk_app::layout::{Direction, GRAPH_TAB, Layout};
+use monk_app::recent::Recent;
 use monk_editor::blocks::{BlockType, blocks_of, frontmatter_end};
 use monk_editor::path::{base_name, ext_of, is_image};
 use monk_editor::slash::{self, complete_link, insert_snippet};
@@ -358,6 +360,27 @@ pub fn open_link(s: &Session, ui: Ui, target: &str) {
             ui.toast(format!("Created {}", doc.path), false);
         }
         Err(e) => ui.error(format!("cannot create {target}: {e}")),
+    }
+}
+
+/// A `monk://` link handed to this window, by another `monk-app` or by the
+/// system: the note when the link is for this vault (the window comes
+/// forward), else a window of its own for the link's vault. Checked again
+/// here against the recent list, whoever sent it.
+pub fn follow_link(s: &Session, ui: Ui, recent: &Recent, url: &str) {
+    match deeplink::route(url, recent, s.app.root()) {
+        Ok(Route::Here(note)) => {
+            if let Some(note) = note {
+                open(s, ui, &note);
+            }
+            crate::ui::system::raise();
+        }
+        Ok(Route::Elsewhere(_)) => {
+            if let Err(e) = open::link_window(url) {
+                ui.error(format!("Cannot open {url}: {e}"));
+            }
+        }
+        Err(e) => ui.error(format!("Cannot open {url}: {e}")),
     }
 }
 

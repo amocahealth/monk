@@ -21,15 +21,31 @@ pub struct VaultLock {
 /// How long a vault that seems open elsewhere is waited for.
 const LOCK_PATIENCE: Duration = Duration::from_millis(500);
 
+/// Why a vault did not open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenError {
+    /// Another window has it open (it holds `.monk/app.lock`).
+    InUse(String),
+    Failed(String),
+}
+
+impl std::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OpenError::InUse(m) | OpenError::Failed(m) => f.write_str(m),
+        }
+    }
+}
+
 impl VaultLock {
-    pub fn acquire(root: &Path) -> Result<VaultLock, String> {
+    pub fn acquire(root: &Path) -> Result<VaultLock, OpenError> {
         let path = root.join(MONK_DIR).join("app.lock");
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
             .open(&path)
-            .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+            .map_err(|e| OpenError::Failed(format!("cannot open {}: {e}", path.display())))?;
         // A lock just let go can stay held for a moment: a process another
         // thread is starting holds a copy of every open file until it runs
         // its program. So a refusal is only believed after a short wait.
@@ -41,13 +57,16 @@ impl VaultLock {
                     std::thread::sleep(Duration::from_millis(25));
                 }
                 Err(TryLockError::WouldBlock) => {
-                    return Err(format!(
+                    return Err(OpenError::InUse(format!(
                         "{} is already open in another Monk window",
                         root.display()
-                    ));
+                    )));
                 }
                 Err(TryLockError::Error(e)) => {
-                    return Err(format!("cannot lock {}: {e}", path.display()));
+                    return Err(OpenError::Failed(format!(
+                        "cannot lock {}: {e}",
+                        path.display()
+                    )));
                 }
             }
         }
@@ -69,16 +88,16 @@ impl PartialEq for Session {
 }
 
 impl Session {
-    pub fn open(root: &Path) -> Result<Session, String> {
+    pub fn open(root: &Path) -> Result<Session, OpenError> {
         if !root.join(MONK_DIR).is_dir() {
-            return Err(format!(
+            return Err(OpenError::Failed(format!(
                 "{} is not a Monk vault (run `monk init {}` first)",
                 root.display(),
                 root.display()
-            ));
+            )));
         }
         let lock = VaultLock::acquire(root)?;
-        let app = App::open(root).map_err(|e| e.to_string())?;
+        let app = App::open(root).map_err(|e| OpenError::Failed(e.to_string()))?;
         let name = root
             .file_name()
             .map_or_default(|n| n.to_string_lossy().into_owned());

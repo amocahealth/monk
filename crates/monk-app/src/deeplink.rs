@@ -75,6 +75,28 @@ pub fn parse(url: &str, recent: &Recent) -> Result<DeepLink, LinkError> {
     })
 }
 
+/// What a window on the vault at `root` does with a link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Route {
+    /// The link is for this window's vault: show the note, if it names one.
+    Here(Option<String>),
+    /// Another vault: it opens in a window of its own.
+    Elsewhere(DeepLink),
+}
+
+/// Read `url`, handed to the window on the vault at `root`, against the
+/// recent vaults. The window checks it again whoever checked it before:
+/// a link from another `monk-app` (see [`crate::handoff`]) or the system.
+pub fn route(url: &str, recent: &Recent, root: &Path) -> Result<Route, LinkError> {
+    let link = parse(url, recent)?;
+    let here = fs::canonicalize(root).is_ok_and(|r| r == link.vault);
+    Ok(if here {
+        Route::Here(link.note)
+    } else {
+        Route::Elsewhere(link)
+    })
+}
+
 /// `name` as a file of the vault at `root`: plain relative components only
 /// (no `..`, no absolute path, no hidden folder such as `.monk`), and the
 /// file must exist inside the vault once links are resolved.
@@ -165,6 +187,34 @@ mod tests {
             let u = format!("monk://open?vault=My%20Notes&note={note}");
             assert!(matches!(p(&u), Err(LinkError::BadNote(_))), "{note}");
         }
+    }
+
+    #[test]
+    fn a_window_routes_links_for_its_own_vault_and_others() {
+        let (dir, recent, vault) = setup();
+        let other = dir.path().join("Other");
+        fs::create_dir_all(other.join(MONK_DIR)).unwrap();
+        recent.touch(&other).unwrap();
+        let r = |u: &str| route(u, &recent, &vault);
+        assert_eq!(
+            r("monk://open?vault=My%20Notes&note=Books/Dune"),
+            Ok(Route::Here(Some("Books/Dune.md".into())))
+        );
+        assert_eq!(r("monk://open?vault=My%20Notes"), Ok(Route::Here(None)));
+        assert!(matches!(
+            r("monk://open?vault=Other"),
+            Ok(Route::Elsewhere(DeepLink { note: None, .. }))
+        ));
+        // The receiving window refuses what a link may not open, whoever
+        // handed it over.
+        assert!(matches!(
+            r("monk://open?vault=Stranger"),
+            Err(LinkError::UnknownVault(_))
+        ));
+        assert!(matches!(
+            r("monk://open?vault=My%20Notes&note=../secret"),
+            Err(LinkError::BadNote(_))
+        ));
     }
 
     #[cfg(unix)]

@@ -107,8 +107,11 @@ paths, hidden folders such as `.monk`, missing files, and symlinks that lead
 out of the vault. A link it cannot follow opens the welcome screen with the
 reason.
 
-The Ubuntu package registers the handler. For a build from source on Linux,
-register it once:
+Every package registers the handler: the `.deb` through its desktop entry,
+`Monk.app` in its `Info.plist` (macOS sends the link to the app as an
+event), and the Windows installer under
+`HKEY_CURRENT_USER\Software\Classes\monk` (its uninstaller removes it).
+For a build from source on Linux, register it once:
 
 ```bash
 install -Dm644 crates/monk-desktop/packaging/linux/monk.desktop ~/.local/share/applications/monk.desktop
@@ -116,9 +119,16 @@ xdg-mime default monk.desktop x-scheme-handler/monk
 xdg-open 'monk://open?vault=Notes&note=Welcome'
 ```
 
-`monk-app` must be on `PATH`. macOS and Windows register URL schemes
-through an app bundle or an installer, which Monk does not build yet. There,
-pass the link as the argument: `monk-app 'monk://open?...'`.
+`monk-app` must be on `PATH`. Anywhere, `monk-app 'monk://open?...'` follows
+a link given as the argument.
+
+A link for a vault that a window already has open goes to that window,
+which shows the note and comes forward: the new `monk-app` leaves the link
+in `app-links/` in your config folder (beside the recent list, not in the
+vault, so a sync tool cannot carry it to another machine) and exits. The
+window checks it again against the recent list. A link nobody picks up
+within 30 seconds is dropped. A link for another vault opens a window of
+its own.
 
 On Linux the build needs the WebKitGTK and GTK development packages, e.g.
 on Debian/Ubuntu:
@@ -387,7 +397,6 @@ outside references) and shown as `data:` images.
 These are tracked in [PLAN.md](../PLAN.md), phase 4.5:
 
 - several vaults in one window (each vault opens a window of its own);
-- `monk://` registration on macOS and Windows (the packages exist; the scheme is not registered yet);
 - a global capture key on Wayland (bind `monk capture` to a desktop shortcut instead);
 - syntax colours inside source mode (code blocks are coloured in live preview).
 
@@ -395,6 +404,6 @@ These are tracked in [PLAN.md](../PLAN.md), phase 4.5:
 
 | Crate | Job |
 |---|---|
-| `monk-app` | Vault state behind the window: scan, saves, views (cell edits, board moves), capture, watching, graph sync, the recent-vault list, deep links, settings, embeds, typed property fields, the media asset server, tabs and splits, the graph view's query and layout, canvas edits |
+| `monk-app` | Vault state behind the window: scan, saves, views (cell edits, board moves), capture, watching, graph sync, the recent-vault list, deep links and their hand-off to an open window, settings, embeds, typed property fields, the media asset server, tabs and splits, the graph view's query and layout, canvas edits |
 | `monk-editor` | The editor model: blocks, moves, turn into, live-preview rendering, slash menu, triggers, fuzzy matching, tables, Vim keys, and the bundled renderers (syntect highlighting, math-core MathML, mermaid-rs-renderer SVG). No GUI |
 | `monk-desktop` | The `monk-app` binary: Dioxus components (`ui/`), signals (`state.rs`), actions on them (`actions.rs`), and `bridge.rs`, which holds the app's only two lines of JavaScript |

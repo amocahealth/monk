@@ -28,6 +28,8 @@ tokio.workspace = true
 dioxus-ssr.workspace = true
 monk-agent.workspace = true
 tempfile.workspace = true
+toml.workspace = true
+url.workspace = true
 
 # The app icon in monk-app.exe (build.rs).
 [target.'cfg(windows)'.build-dependencies]
@@ -94,6 +96,10 @@ resources = [
     { src = "../../target/release/bundled/relate-NOTICE", target = "relate-NOTICE" },
     { src = "packaging/licenses/Apache-2.0.txt", target = "relate-LICENSE.txt" },
 ]
+# monk:// links: CFBundleURLTypes in Monk.app's Info.plist; on Windows the
+# installer writes HKCU\Software\Classes\monk (monk-app.exe "%1"), and
+# its uninstaller removes it.
+deep-link-protocols = [{ schemes = ["monk"], name = "io.github.amocahealth.monk.link", role = "viewer" }]
 icons = [
     "packaging/icons/hicolor/32x32/apps/monk.png",
     "packaging/icons/hicolor/128x128/apps/monk.png",
