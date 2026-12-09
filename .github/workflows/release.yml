@@ -1,0 +1,214 @@
+name: release
+
+# A version tag (v0.2.0) builds every package and puts them, with SHA256SUMS,
+# in a draft GitHub release for a person to check and publish
+# (docs/development.md, "Cutting a release"). Run by hand (workflow_dispatch)
+# it builds the packages as workflow artifacts only, with no release.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # The Relate every package bundles (ADR 0017), checked against the
+  # release's SHA256SUMS. Recheck its licence when changing it.
+  RELATE_VERSION: "1.6.0"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Ubuntu the .deb supports: it depends on the glibc and
+          # libraries of the release it is built on.
+          - os: ubuntu-22.04
+            relate: relate-linux-amd64
+          - os: macos-latest
+            relate: relate-darwin-arm64
+          - os: windows-latest
+            relate: relate-windows-amd64.exe
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+    steps:
+      # This repository uses SHA-256 object ids, which actions/checkout cannot
+      # fetch (it initializes a SHA-1 repository). Check out by hand instead.
+      - name: Checkout (SHA-256 repository)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Windows runners convert line endings on checkout, which breaks
+          # the shell scripts (and the version check below).
+          git config --global core.autocrlf false
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic $auth" \
+            fetch --depth=1 origin "${{ github.sha }}"
+          git checkout --detach FETCH_HEAD
+      - name: Check the tag names the workspace version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          [ "v$version" = "$GITHUB_REF_NAME" ] ||
+            { echo "tag $GITHUB_REF_NAME, but [workspace.package] version is $version"; exit 1; }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+      - name: Install the app's system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev dpkg-dev
+      - name: Install the packager
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            cargo install cargo-deb --version 3.8.0 --locked
+          else
+            cargo install cargo-packager --version 0.11.8 --locked
+          fi
+      - name: Download Relate ${{ env.RELATE_VERSION }}
+        run: |
+          base="https://github.com/relatedb/relate/releases/download/v$RELATE_VERSION"
+          dir=target/relate-download
+          mkdir -p "$dir"
+          curl -sSfL -o "$dir/SHA256SUMS" "$base/SHA256SUMS"
+          curl -sSfL -o "$dir/${{ matrix.relate }}" "$base/${{ matrix.relate }}"
+          sum=$( (sha256sum "$dir/${{ matrix.relate }}" 2>/dev/null || shasum -a 256 "$dir/${{ matrix.relate }}") | cut -d' ' -f1)
+          grep -q "^$sum  ${{ matrix.relate }}$" "$dir/SHA256SUMS" ||
+            { echo "${{ matrix.relate }} does not match Relate's SHA256SUMS"; exit 1; }
+          name=relate
+          [ "$RUNNER_OS" = Windows ] && name=relate.exe
+          mv "$dir/${{ matrix.relate }}" "$dir/$name"
+          chmod +x "$dir/$name"
+          echo "RELATE_BIN=$PWD/$dir/$name" >> "$GITHUB_ENV"
+      - name: Sign the macOS app (when the secrets exist)
+        if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
+        run: |
+          # cargo-packager reads the identity from the config only; this
+          # edits the CI checkout, never the repository.
+          python3 - <<'EOF'
+          import os, pathlib
+          p = pathlib.Path("crates/monk-desktop/Cargo.toml")
+          head = "[package.metadata.packager.macos]\n"
+          ident = os.environ["APPLE_SIGNING_IDENTITY"].replace('"', '\\"')
+          p.write_text(p.read_text().replace(head, f'{head}signing-identity = "{ident}"\n'))
+          EOF
+      - name: Sign the Windows installer (when the secrets exist)
+        if: runner.os == 'Windows' && env.WINDOWS_CERTIFICATE != ''
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "monk.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item $pfx
+          # cargo-packager reads the thumbprint from the config only; this
+          # edits the CI checkout, never the repository.
+          Add-Content crates/monk-desktop/Cargo.toml @"
+
+          [package.metadata.packager.windows]
+          certificate-thumbprint = "$($cert.Thumbprint)"
+          digest-algorithm = "sha256"
+          timestamp-url = "http://timestamp.digicert.com"
+          tsp = true
+          "@
+      - name: Build the package
+        env:
+          # macOS signing and notarization, read by cargo-packager when set.
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # An unset secret is an empty variable, which cargo-packager takes
+          # as set: drop the empty ones, so a partial setup signs without
+          # notarizing (or builds unsigned) instead of failing.
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            [ -n "${!v}" ] || unset "$v"
+          done
+          [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] ||
+            unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+          scripts/package.sh
+      - name: Check the Linux package
+        if: runner.os == 'Linux'
+        run: |
+          deb=$(ls target/debian/monk_*_amd64.deb)
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb"
+          root=$(mktemp -d)
+          dpkg-deb -x "$deb" "$root"
+          cp -r examples/vault "$root/vault"
+          # The bundled relate runs where no relate is on PATH.
+          PATH=/usr/bin:/bin "$root/usr/bin/monk" --vault "$root/vault" doctor | grep "relate.*usr/lib/monk/relate"
+          PATH=/usr/bin:/bin "$root/usr/bin/monk" --vault "$root/vault" index
+      # One flat folder: given several paths, upload-artifact keeps them
+      # under their common parent, and the release job wants bare files.
+      - name: Collect the package
+        run: |
+          shopt -s nullglob
+          files=(target/debian/monk_*_amd64.deb target/packages/*.dmg target/packages/*-setup.exe)
+          [ ${#files[@]} -gt 0 ] || { echo "no package was built"; exit 1; }
+          mkdir -p dist
+          cp "${files[@]}" dist/
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      MACOS_SIGNED: ${{ secrets.APPLE_SIGNING_IDENTITY != '' }}
+      WINDOWS_SIGNED: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: package-*
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          signed() { [ "$1" = true ] && echo "signed" || echo "not signed: confirm the first open"; }
+          cat > notes.md <<EOF
+          Monk ${GITHUB_REF_NAME#v}. Install: [docs/app.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/app.md).
+
+          | Package | Platform |
+          |---|---|
+          | \`monk_*_amd64.deb\` | Ubuntu 22.04+ and Debian 12+, amd64 |
+          | \`Monk_*_aarch64.dmg\` | macOS 11+ on Apple silicon ($(signed "$MACOS_SIGNED")) |
+          | \`monk-app_*_x64-setup.exe\` | Windows 10+, x64 ($(signed "$WINDOWS_SIGNED")) |
+
+          Every package bundles Relate ${RELATE_VERSION} (Apache 2.0), used when no \`relate\` is on PATH.
+          Check a download with \`sha256sum -c SHA256SUMS --ignore-missing\`.
+          EOF
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "Monk ${GITHUB_REF_NAME#v}" --notes-file notes.md

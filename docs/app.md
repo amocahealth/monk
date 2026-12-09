@@ -7,6 +7,60 @@ in the system webview. The page loads nothing from the network.
 
 ![How the app is layered: the webview window draws state and forwards events through monk-desktop; the logic lives in monk-app and monk-editor, which have no GUI; monk-app writes files through monk-vault, owns the graph's relate serve, and reaches Claude through monk-agent.](diagrams/app.svg)
 
+## Install on Ubuntu
+
+A release's `monk_<version>-1_amd64.deb` installs on Ubuntu 22.04+ (and
+Debian 12+) on amd64: `sudo apt install ./monk_*_amd64.deb`. To build it
+yourself:
+
+```bash
+cargo install cargo-deb --locked            # once
+scripts/package-deb.sh                      # builds target/debian/monk_<version>-1_amd64.deb
+sudo apt install ./target/debian/monk_*_amd64.deb
+```
+
+It puts `monk-app` and `monk` in `/usr/bin`, Monk in the app grid with its
+icon, and registers `monk://` links (no `xdg-mime` step needed). It also
+carries a copy of Relate in `/usr/lib/monk/relate`, which Monk uses only when
+no `relate` is on `PATH`; `monk doctor` says which one runs ([ADR
+0017](adr/0017-distribution-and-the-relate-dependency.md)). The package
+recommends `libayatana-appindicator3-1` for the tray icon. Remove it with
+`sudo apt remove monk`; vaults are never touched.
+
+Building the package needs `cargo-deb`, `dpkg-dev` (for `dpkg-shlibdeps`),
+the build libraries below, and a `relate` to bundle: the one on `PATH`, or
+set `RELATE_BIN`. A package depends on the libraries of the Ubuntu release
+it was built on, so build on the oldest release you will install it on.
+
+## Install on macOS and Windows
+
+A release carries `Monk_<version>_aarch64.dmg` (Apple silicon) and
+`monk-app_<version>_x64-setup.exe`; on an Intel Mac, build it yourself.
+`scripts/package.sh` builds the package for the machine it runs on, with
+`cargo-packager` (`cargo install cargo-packager --version 0.11.8 --locked`)
+and a `relate` for that platform to bundle (on `PATH`, or `RELATE_BIN`):
+
+| Platform | Package | Installs |
+|---|---|---|
+| macOS 11+ | `target/packages/Monk_<version>_<arch>.dmg` | `Monk.app`: drag it to Applications |
+| Windows 10+ (from Git Bash) | `target/packages/monk-app_<version>_x64-setup.exe` | `%LOCALAPPDATA%\Monk`, for your user only, with Start menu and desktop shortcuts and an uninstaller |
+
+Each holds `monk-app`, `monk` and a copy of Relate in one folder
+(`Monk.app/Contents/MacOS/`, or the install folder), used only when no
+`relate` is on `PATH`. To use the `monk` command in a terminal, put it on
+`PATH`:
+
+```bash
+sudo ln -s /Applications/Monk.app/Contents/MacOS/monk /usr/local/bin/monk   # macOS
+```
+
+On Windows, add `%LOCALAPPDATA%\Monk` to your user `Path`. The packages are
+not signed yet: macOS asks you to confirm the first open (Control-click,
+**Open**), and Windows SmartScreen shows **More info**, **Run anyway**.
+
+There is no AppImage: see [ADR 0017](adr/0017-distribution-and-the-relate-dependency.md).
+On other Linux distributions, build from source.
+
 ## Build and run
 
 ```bash
@@ -57,7 +111,11 @@ paths, hidden folders such as `.monk`, missing files, and symlinks that lead
 out of the vault. A link it cannot follow opens the welcome screen with the
 reason.
 
-On Linux, register the handler once:
+Every package registers the handler: the `.deb` through its desktop entry,
+`Monk.app` in its `Info.plist` (macOS sends the link to the app as an
+event), and the Windows installer under
+`HKEY_CURRENT_USER\Software\Classes\monk` (its uninstaller removes it).
+For a build from source on Linux, register it once:
 
 ```bash
 install -Dm644 crates/monk-desktop/packaging/linux/monk.desktop ~/.local/share/applications/monk.desktop
@@ -65,9 +123,16 @@ xdg-mime default monk.desktop x-scheme-handler/monk
 xdg-open 'monk://open?vault=Notes&note=Welcome'
 ```
 
-`monk-app` must be on `PATH`. macOS and Windows register URL schemes
-through an app bundle or an installer, which Monk does not build yet. There,
-pass the link as the argument: `monk-app 'monk://open?...'`.
+`monk-app` must be on `PATH`. Anywhere, `monk-app 'monk://open?...'` follows
+a link given as the argument.
+
+A link for a vault that a window already has open goes to that window,
+which shows the note and comes forward: the new `monk-app` leaves the link
+in `app-links/` in your config folder (beside the recent list, not in the
+vault, so a sync tool cannot carry it to another machine) and exits. The
+window checks it again against the recent list. A link nobody picks up
+within 30 seconds is dropped. A link for another vault opens a window of
+its own.
 
 On Linux the build needs the WebKitGTK and GTK development packages, e.g.
 on Debian/Ubuntu:
@@ -267,8 +332,15 @@ and recent notes above the file list. Bookmarks live in
 - **Quick capture**: the box under the buttons. Ctrl/Cmd+Enter puts the text
   in the vault: a new note in `Inbox/`, or a line in today's daily note,
   as `[app] capture` says (see [configuration.md](configuration.md)).
-  Outside the app, `monk capture` does the same; bind it to a system
-  shortcut.
+  `[app] capture_hotkey` (default Ctrl/Cmd+Alt+Space) is a system-wide
+  key: from any program it brings the window forward with the cursor in
+  the box. The tray icon (`[app] tray`) has **Quick capture**, **Today's
+  note**, **Show Monk** and **Quit**. Both are read when the app starts.
+  Where the system will not have them, the app says why and goes on: a key
+  another program holds, a Wayland session (global keys reach only X11
+  windows there), or Linux without the AppIndicator library (the tray).
+  `monk capture` does the same as the box from a terminal; bind it to a
+  desktop shortcut where the global key does not work.
 - **`.base` files** open as their views, a tab per view, evaluated over
   the vault ([ADR 0007](adr/0007-base-files-for-database-views.md)). Each
   view type draws its own way: `table` (the first column opens the row's
@@ -326,17 +398,16 @@ outside references) and shown as `data:` images.
 
 ## Not there yet
 
-These are tracked in [PLAN.md](../PLAN.md), phase 4:
+These are tracked in [PLAN.md](../PLAN.md), phase 4.5:
 
 - several vaults in one window (each vault opens a window of its own);
-- `monk://` registration on macOS and Windows (no app bundle or installer yet);
-- a tray icon and a global capture hotkey;
+- a global capture key on Wayland (bind `monk capture` to a desktop shortcut instead);
 - syntax colours inside source mode (code blocks are coloured in live preview).
 
 ## Code
 
 | Crate | Job |
 |---|---|
-| `monk-app` | Vault state behind the window: scan, saves, views (cell edits, board moves), capture, watching, graph sync, the recent-vault list, deep links, settings, embeds, typed property fields, the media asset server, tabs and splits, the graph view's query and layout, canvas edits |
+| `monk-app` | Vault state behind the window: scan, saves, views (cell edits, board moves), capture, watching, graph sync, the recent-vault list, deep links and their hand-off to an open window, settings, embeds, typed property fields, the media asset server, tabs and splits, the graph view's query and layout, canvas edits |
 | `monk-editor` | The editor model: blocks, moves, turn into, live-preview rendering, slash menu, triggers, fuzzy matching, tables, Vim keys, and the bundled renderers (syntect highlighting, math-core MathML, mermaid-rs-renderer SVG). No GUI |
 | `monk-desktop` | The `monk-app` binary: Dioxus components (`ui/`), signals (`state.rs`), actions on them (`actions.rs`), and `bridge.rs`, which holds the app's only two lines of JavaScript |

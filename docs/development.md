@@ -127,6 +127,91 @@ not change pick up the new reading too.
   `MONK_RELATE_SERVE=1 cargo test -p monk-graph` serves every writable handle
   in the test process. Both runs must pass.
 
+## Packaging
+
+`scripts/package.sh` builds the package for the machine it runs on
+([ADR 0017](adr/0017-distribution-and-the-relate-dependency.md)). On Linux
+it runs `scripts/package-deb.sh`, which builds the Ubuntu/Debian package on
+amd64:
+
+1. checks the tools (`cargo-deb`, `dpkg-shlibdeps`) and the `relate` it will
+   bundle (`$RELATE_BIN` or the one on `PATH`): a Linux x86_64 build that
+   reports an Apache licence (`scripts/lib/bundled-relate.sh`);
+2. stages `relate` and a licence notice in `target/release/bundled/`;
+3. builds `monk` and `monk-app` with `--release --locked`;
+4. runs `cargo deb -p monk-desktop --no-build`, which reads
+   `[package.metadata.deb]` in `crates/monk-desktop/Cargo.toml` and writes
+   `target/debian/monk_<version>-1_amd64.deb`.
+
+On macOS and Windows (Git Bash) it checks `relate` the same way against the
+host's platform and architecture, stages it as
+`target/release/bundled/relate-<target triple>[.exe]` (the name
+cargo-packager expects of an external binary), builds, and runs
+`cargo packager --release -p monk-desktop`, which reads
+`[package.metadata.packager]` and writes `target/packages/`: `Monk.app` and
+a `.dmg` on macOS, an NSIS `-setup.exe` on Windows. `monk-desktop/build.rs`
+builds `packaging/icons/monk.ico` into `monk-app.exe`, and a release build
+on Windows opens no console window.
+
+cargo-packager also builds the `.app` layout on Linux, which is a quick way
+to check the bundle's contents after changing the config (the binaries in
+it are Linux ones):
+
+```bash
+cargo packager --release -p monk-desktop --formats app --out-dir /tmp/pk
+find /tmp/pk/Monk.app
+```
+
+Check a package without installing it:
+
+```bash
+dpkg-deb --info target/debian/monk_*_amd64.deb      # control fields, Depends
+dpkg-deb --contents target/debian/monk_*_amd64.deb  # files and modes
+```
+
+The icons come from `crates/monk-desktop/packaging/icons/`: `monk.svg` is the
+source, and `render.py` (Pillow) draws the PNG sizes and `monk.ico` from the
+same shapes.
+The app embeds the 64 px PNG as its window and tray icon.
+
+## Cutting a release
+
+`.github/workflows/release.yml` turns a version tag into a draft GitHub
+release. For each platform (Ubuntu 22.04, macOS on Apple silicon, Windows)
+it checks out by hand (the repository uses SHA-256 object ids), checks the
+tag against `[workspace.package] version`, downloads the pinned Relate
+(`RELATE_VERSION`) and checks it against Relate's `SHA256SUMS`, runs
+`scripts/package.sh`, and on Linux unpacks the `.deb` and runs `monk doctor`
+and `monk index` on a copy of `examples/vault` with the bundled Relate. A
+last job writes `SHA256SUMS` and creates the **draft** release; nothing is
+published by CI.
+
+1. Bump `version` in `[workspace.package]` (root `Cargo.toml`), run
+   `cargo check` so `Cargo.lock` follows, and commit.
+2. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+3. When the workflow is done, open the draft release, download each
+   package, check it against `SHA256SUMS`, install it, and open a vault and
+   a `monk://` link.
+4. Publish the draft.
+
+**Signing.** Without secrets the packages are unsigned, and the release
+notes say so. With these repository secrets the workflow signs:
+
+| Secret | For |
+|---|---|
+| `APPLE_SIGNING_IDENTITY` | The Developer ID identity (`Developer ID Application: …`); turns signing on |
+| `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD` | The identity's `.p12`, base64-encoded, and its password |
+| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | Notarization (an app-specific password) |
+| `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` | A code-signing `.pfx`, base64-encoded, and its password; turns signing on |
+
+cargo-packager reads the macOS identity and the Windows certificate
+thumbprint from its config only, so the workflow adds them to the CI
+checkout's `crates/monk-desktop/Cargo.toml` (never to the repository).
+
+To try the workflow without a release, run it by hand (**Actions**,
+**release**, **Run workflow**): it builds the packages as workflow
+artifacts and skips the release job.
+
 ## Diagrams
 
 The pictures in the docs are hand-written SVG files in

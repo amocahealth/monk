@@ -30,9 +30,11 @@ pub struct Relate {
 }
 
 impl Relate {
+    /// `bin` is `[graph] relate_bin`; a bare name not on `PATH` runs the
+    /// copy a Monk package bundles ([`crate::program`]).
     pub fn new(bin: impl Into<PathBuf>, db: impl Into<PathBuf>) -> Self {
         Relate {
-            bin: bin.into(),
+            bin: crate::program(&bin.into()),
             db: db.into(),
             timeout: None,
             read_only: false,
@@ -58,9 +60,14 @@ impl Relate {
         &self.db
     }
 
+    /// The `relate` program this handle runs.
+    pub fn bin(&self) -> &Path {
+        &self.bin
+    }
+
     /// `relate --version`, e.g. `Relate v1.5.0`.
     pub fn version(&self) -> Result<String, GraphError> {
-        let out = Command::new(&self.bin)
+        let out = monk_core::process::no_console(&mut Command::new(&self.bin))
             .arg("--version")
             .output()
             .map_err(|e| self.spawn_error(e))?;
@@ -129,6 +136,7 @@ impl Relate {
     ) -> Result<Vec<Row>, GraphError> {
         let param_dir = tempfile::tempdir()?;
         let mut cmd = Command::new(&self.bin);
+        monk_core::process::no_console(&mut cmd);
         cmd.arg("query");
         if let Some(c) = cypher {
             cmd.arg(c);

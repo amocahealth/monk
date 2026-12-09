@@ -14,6 +14,7 @@ pub mod commands;
 pub mod deeplink;
 pub mod embed;
 pub mod graph;
+pub mod handoff;
 pub mod layout;
 pub mod panes;
 pub mod pdf;

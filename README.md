@@ -51,7 +51,28 @@ Read [docs/architecture.md](docs/architecture.md) for the full design, and
 
 ## Quick start
 
-Requirements: Rust 1.88+ and the [`relate`](https://relatedb.ai) CLI on your `PATH`.
+**From a release:** each tagged version on the
+[releases page](https://github.com/amocahealth/monk-note/releases) carries an
+Ubuntu/Debian `.deb` (amd64), a macOS `.dmg` (Apple silicon) and a Windows
+installer, with `SHA256SUMS`. Each holds the desktop app (`monk-app`), the
+`monk` CLI and a bundled copy of Relate ([docs/app.md](docs/app.md#install-on-ubuntu)):
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+sudo apt install ./monk_*_amd64.deb         # Ubuntu; on macOS open the .dmg, on Windows run the installer
+```
+
+**Build the package yourself:** `scripts/package.sh` builds the one for
+your machine (needs `cargo-deb` on Linux or `cargo-packager` elsewhere, and
+`relate` on `PATH`), e.g. on Ubuntu:
+
+```bash
+scripts/package.sh
+sudo apt install ./target/debian/monk_*_amd64.deb
+```
+
+**From source, anywhere:** Rust 1.88+ and the [`relate`](https://relatedb.ai)
+CLI on your `PATH`.
 
 ```bash
 # 1. Install Relate (single binary)

@@ -113,36 +113,39 @@ pub fn PdfView(path: String) -> Element {
                         }
                     }
                 }
-                div { key: "{round}", class: "highlight-form",
-                    h3 { "Add a highlight" }
-                    label { class: "muted",
-                        "Page "
-                        // Redrawn whenever the shown page changes, so it
-                        // never shows one page while another is saved.
-                        for k in [shown] {
-                            input {
-                                key: "{k}",
-                                r#type: "number",
-                                min: "1",
-                                "aria-label": "Highlight page",
-                                initial_value: "{k}",
-                                oninput: move |e| typed_page.set(e.value().parse().unwrap_or(0)),
+                // A key counts only on a root, which a loop body is.
+                for r in [round] {
+                    div { key: "{r}", class: "highlight-form",
+                        h3 { "Add a highlight" }
+                        label { class: "muted",
+                            "Page "
+                            // Redrawn whenever the shown page changes, so it
+                            // never shows one page while another is saved.
+                            for k in [shown] {
+                                input {
+                                    key: "{k}",
+                                    r#type: "number",
+                                    min: "1",
+                                    "aria-label": "Highlight page",
+                                    initial_value: "{k}",
+                                    oninput: move |e| typed_page.set(e.value().parse().unwrap_or(0)),
+                                }
                             }
                         }
+                        textarea {
+                            placeholder: "The passage (copy it from the page)",
+                            "aria-label": "Passage",
+                            initial_value: "",
+                            oninput: move |e| quote.set(e.value()),
+                        }
+                        textarea {
+                            placeholder: "Your note on it",
+                            "aria-label": "Note",
+                            initial_value: "",
+                            oninput: move |e| note.set(e.value()),
+                        }
+                        button { onclick: add.clone(), "Add highlight" }
                     }
-                    textarea {
-                        placeholder: "The passage (copy it from the page)",
-                        "aria-label": "Passage",
-                        initial_value: "",
-                        oninput: move |e| quote.set(e.value()),
-                    }
-                    textarea {
-                        placeholder: "Your note on it",
-                        "aria-label": "Note",
-                        initial_value: "",
-                        oninput: move |e| note.set(e.value()),
-                    }
-                    button { onclick: add, "Add highlight" }
                 }
                 if !highlights.is_empty() {
                     button {

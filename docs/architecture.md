@@ -194,4 +194,5 @@ as Claude asks for them; write tools (`propose_edit`, `create_note`,
 | A local Model2Vec model for embeddings, fetched only on request | Semantic search without a network call per note; pinned digests | [0012](adr/0012-embedding-provider.md) |
 | Working memory in the harness graph, logged to `.monk/agent/` | One store to query across notes and memory; the logs rebuild it | [0013](adr/0013-working-memory-storage.md) |
 | `relate serve` for long-running writers | Saves sync in half the time; commands run beside the app without `conflict` | [0014](adr/0014-relate-transport.md) |
+| Packages (`.deb`, `.dmg`, Windows installer) that bundle `relate` | One install gives a working app, graph included; a `relate` on `PATH` still wins | [0017](adr/0017-distribution-and-the-relate-dependency.md) |
 | Rust | One fast binary, low memory, safe concurrency for a long-running app | — |

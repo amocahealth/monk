@@ -20,6 +20,18 @@ pub fn vault_window(root: &Path) -> io::Result<()> {
         .map(drop)
 }
 
+/// Follow a `monk://` link in a new `monk-app`: it opens the link's vault in
+/// a window of its own, or hands the link to the window that has it open.
+pub fn link_window(url: &str) -> io::Result<()> {
+    if !monk_app::deeplink::is_link(url) {
+        return Err(io::Error::other(format!("not a monk:// link: {url}")));
+    }
+    Command::new(std::env::current_exe()?)
+        .arg(url)
+        .spawn()
+        .map(drop)
+}
+
 /// Open `url` with the platform's opener. Only `http`, `https` and
 /// `mailto` links are allowed out.
 pub fn external(url: &str) -> io::Result<()> {

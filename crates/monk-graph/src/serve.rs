@@ -350,7 +350,7 @@ pub fn serve_unless_served(bin: &Path, db: &Path) -> Option<Server> {
     if discover(db).is_some_and(|d| d.query("RETURN 1 AS ok", &Params::new()).is_ok()) {
         return None;
     }
-    match Server::start(bin, db) {
+    match Server::start(&crate::program(bin), db) {
         Ok(s) => Some(s),
         Err(e) => {
             eprintln!("monk: graph writes go through one-shot `relate` processes ({e})");
@@ -434,7 +434,8 @@ wait "$p""#,
         c.args(&args);
         c
     };
-    cmd.stdin(Stdio::piped())
+    monk_core::process::no_console(&mut cmd)
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         // Not `--auth`: arguments are visible to every user, the

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Monk</title>
+  <rect x="16" y="16" width="224" height="224" rx="52" fill="#5b5bd6"/>
+  <path d="M 149.89 67.86 A 64 64 0 1 0 188.14 106.11" fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round"/>
+</svg>

@@ -616,7 +616,7 @@ impl Git {
     }
 
     fn output(&self, args: &[&str]) -> Result<Output, GitError> {
-        Command::new(&self.bin)
+        monk_core::process::no_console(&mut Command::new(&self.bin))
             .arg("-C")
             .arg(&self.root)
             .args(args.iter().map(OsStr::new))

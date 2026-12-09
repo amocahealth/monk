@@ -26,6 +26,24 @@ pub struct RecentStore(pub Recent);
 pub fn Welcome() -> Element {
     let note = use_context::<WelcomeNote>();
     let mut notice = use_signal(|| note.0.clone());
+    // A link the system sends this window (macOS, when a link started the
+    // app) opens in a window of its own, as a picked vault does.
+    use_future(move || async move {
+        loop {
+            tokio::time::sleep(crate::ui::LINK_TICK).await;
+            let urls = crate::links::take();
+            let mut opened = !urls.is_empty();
+            for url in &urls {
+                if let Err(e) = open::link_window(url) {
+                    notice.set(Some(format!("Cannot open {url}: {e}")));
+                    opened = false;
+                }
+            }
+            if opened {
+                dioxus::desktop::window().close();
+            }
+        }
+    });
     rsx! {
         main { class: "welcome",
             h1 { "Monk" }

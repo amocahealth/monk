@@ -1,6 +1,6 @@
 ---
 title: "Phase 19: Mobile, canvas drawing, slides, audio, imports, encryption, accessibility (PLAN.md phase 6, part 2)"
-status: todo
+status: pending
 priority: P3
 effort: "12d"
 dependencies: [14, 18]
@@ -10,8 +10,20 @@ dependencies: [14, 18]
 
 ## Goal
 
-Finish phase 6's long tail and check the phase 6 exit criteria written in
-PLAN.md during this planning pass.
+Finish phase 6's long tail and check phase 6's exit criteria (now written
+in PLAN.md).
+
+## Current state (audit 2026-12-09)
+
+- Nothing built for these items: no ADR 0016, no `monk-mobile`, no Roam or
+  Evernote importer (`monk-vault/src/import/` has `anytype.rs`, `logseq.rs`,
+  `notion.rs`), no slides, no recorder, no translations.
+- Ready to build on: the canvas editor (`monk-app/src/canvas.rs`), the import
+  framework and its dry-run report (`import/mod.rs`), the offline
+  `monk export` page (a template for slides), and the media asset server
+  (`monk-app/src/assets.rs`) for recorded audio.
+- Accessibility: the app's components carry about 40 `aria-` attributes
+  today; there is no audit or contrast check.
 
 ## PLAN.md items covered
 

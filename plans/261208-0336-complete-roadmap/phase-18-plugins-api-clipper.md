@@ -1,6 +1,6 @@
 ---
 title: "Phase 18: WASM plugins, local HTTP API, web clipper (PLAN.md phase 6, part 1)"
-status: todo
+status: pending
 priority: P3
 effort: "8d"
 dependencies: [10, 14]
@@ -20,6 +20,19 @@ Third parties extend Monk safely:
 - WASM plugin API (wasmtime), capability-scoped
 - Local HTTP API on loopback with a token
 - Web clipper browser extension → local API → `Bookmark` notes
+
+## Current state (audit 2026-12-09)
+
+- Nothing built: no `monk-plugin` or `monk-api` crate, no `clipper/`, no ADR 0011.
+- The app's command registry exists: `monk_app::commands` (palette commands,
+  `Hotkeys`, chord parsing), so plugin commands register there rather than
+  in a new registry.
+- Approved writes already have one path for every caller: `monk mcp` queues
+  proposals in `.monk/agent/pending/` (`monk-agent/src/pending.rs`) and
+  `monk proposals review` or the app's approval queue applies them. Plugin and
+  API proposals should join that queue, not build a second one.
+- `Bookmark` is not yet a shipped type in `examples/vault/.monk/types/`;
+  the clipper step adds it.
 
 ## Decisions first
 

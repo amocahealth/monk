@@ -28,6 +28,88 @@ tokio.workspace = true
 dioxus-ssr.workspace = true
 monk-agent.workspace = true
 tempfile.workspace = true
+toml.workspace = true
+url.workspace = true
+
+# The app icon in monk-app.exe (build.rs).
+[target.'cfg(windows)'.build-dependencies]
+winresource.workspace = true
 
 [lints]
 workspace = true
+
+# The Ubuntu/Debian package: `scripts/package-deb.sh` builds the binaries,
+# stages the bundled `relate` (ADR 0017) and runs `cargo deb --no-build`.
+[package.metadata.deb]
+name = "monk"
+maintainer = "Monk contributors"
+copyright = "Monk contributors, released into the public domain (Unlicense)"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+Monk keeps notes as a folder of Markdown files, compatible with Obsidian, \
+and indexes them into a local graph database you can query. It includes a \
+desktop app (monk-app), the monk command-line tool, and a bundled copy of \
+the Relate graph engine, used when no relate is on PATH."""
+section = "editors"
+priority = "optional"
+depends = "$auto"
+# The tray icon loads AppIndicator at run time; without it the app runs
+# with no tray icon.
+recommends = "libayatana-appindicator3-1"
+assets = [
+    ["target/release/monk-app", "usr/bin/", "755"],
+    ["target/release/monk", "usr/bin/", "755"],
+    ["target/release/bundled/relate", "usr/lib/monk/", "755"],
+    ["target/release/bundled/relate-NOTICE", "usr/share/doc/monk/", "644"],
+    ["packaging/linux/monk.desktop", "usr/share/applications/", "644"],
+    ["packaging/icons/monk.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["packaging/icons/hicolor/16x16/apps/monk.png", "usr/share/icons/hicolor/16x16/apps/", "644"],
+    ["packaging/icons/hicolor/24x24/apps/monk.png", "usr/share/icons/hicolor/24x24/apps/", "644"],
+    ["packaging/icons/hicolor/32x32/apps/monk.png", "usr/share/icons/hicolor/32x32/apps/", "644"],
+    ["packaging/icons/hicolor/48x48/apps/monk.png", "usr/share/icons/hicolor/48x48/apps/", "644"],
+    ["packaging/icons/hicolor/64x64/apps/monk.png", "usr/share/icons/hicolor/64x64/apps/", "644"],
+    ["packaging/icons/hicolor/128x128/apps/monk.png", "usr/share/icons/hicolor/128x128/apps/", "644"],
+    ["packaging/icons/hicolor/256x256/apps/monk.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+    ["packaging/icons/hicolor/512x512/apps/monk.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
+    ["../../README.md", "usr/share/doc/monk/", "644"],
+]
+
+# The macOS app (.app in a .dmg) and the Windows installer (NSIS), built by
+# cargo-packager from `scripts/package.sh`. Paths are relative to this
+# folder; binaries come from target/release. The bundled relate is staged by
+# the script as target/release/bundled/relate-<target triple>[.exe] and
+# installed beside monk-app (ADR 0017).
+[package.metadata.packager]
+product-name = "Monk"
+identifier = "io.github.amocahealth.monk"
+publisher = "Monk contributors"
+copyright = "Monk contributors, released into the public domain (Unlicense)"
+category = "Productivity"
+description = "A local-first second brain over a folder of Markdown notes"
+license-file = "../../LICENSE"
+out-dir = "../../target/packages"
+binaries = [{ path = "monk-app", main = true }, { path = "monk" }]
+external-binaries = ["../../target/release/bundled/relate"]
+# Relate's notice and licence: in Contents/Resources on macOS, beside
+# monk-app.exe on Windows.
+resources = [
+    { src = "../../target/release/bundled/relate-NOTICE", target = "relate-NOTICE" },
+    { src = "packaging/licenses/Apache-2.0.txt", target = "relate-LICENSE.txt" },
+]
+# monk:// links: CFBundleURLTypes in Monk.app's Info.plist; on Windows the
+# installer writes HKCU\Software\Classes\monk (monk-app.exe "%1"), and
+# its uninstaller removes it.
+deep-link-protocols = [{ schemes = ["monk"], name = "io.github.amocahealth.monk.link", role = "viewer" }]
+icons = [
+    "packaging/icons/hicolor/32x32/apps/monk.png",
+    "packaging/icons/hicolor/128x128/apps/monk.png",
+    "packaging/icons/hicolor/256x256/apps/monk.png",
+    "packaging/icons/hicolor/512x512/apps/monk.png",
+]
+
+[package.metadata.packager.macos]
+minimum-system-version = "11.0"
+
+[package.metadata.packager.nsis]
+installer-icon = "packaging/icons/monk.ico"
+installer-mode = "currentUser"

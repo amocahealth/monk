@@ -76,6 +76,11 @@ impl Recent {
         Recent::new(config_dir())
     }
 
+    /// The config folder the list lives in.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     fn file(&self) -> PathBuf {
         self.dir.join("recent.json")
     }

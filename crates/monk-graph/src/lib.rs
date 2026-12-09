@@ -12,6 +12,7 @@
 
 mod index;
 pub mod map;
+mod program;
 pub mod queries;
 mod relate;
 pub mod schema;
@@ -21,6 +22,7 @@ mod sync;
 pub mod working;
 
 pub use index::{IndexError, IndexOutcome, index_vault, index_vault_full};
+pub use program::{BUNDLED_DIR, program};
 pub use relate::{Params, Relate, Row};
 pub use sync::{
     INDEX_VERSION, PROP_PREFIX, RENAME_SIMILARITY, SyncReport, sync_vault, sync_vault_full,
