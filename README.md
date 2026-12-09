@@ -60,6 +60,9 @@ scripts/package-deb.sh                      # needs cargo-deb and relate on PATH
 sudo apt install ./target/debian/monk_*_amd64.deb
 ```
 
+**macOS and Windows:** `scripts/package.sh` builds a `.dmg` or an
+installer the same way ([docs/app.md](docs/app.md#install-on-macos-and-windows)).
+
 **From source, anywhere:** Rust 1.88+ and the [`relate`](https://relatedb.ai)
 CLI on your `PATH`.
 

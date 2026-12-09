@@ -20,4 +20,4 @@ with a new one.
 | [0012](0012-embedding-provider.md) | Embeddings come from a local static model (Model2Vec), fetched once on request | Accepted |
 | [0013](0013-working-memory-storage.md) | Agent working memory lives in the harness graph, backed by an append-only log | Accepted |
 | [0014](0014-relate-transport.md) | Long-running processes write to the harness graph through `relate serve`; math, Mermaid and highlighting are bundled Rust renderers | Accepted |
-| [0017](0017-distribution-and-the-relate-dependency.md) | Monk ships as an Ubuntu package that bundles `relate` | Accepted |
+| [0017](0017-distribution-and-the-relate-dependency.md) | Monk ships as packages (Ubuntu `.deb`, macOS `.dmg`, Windows installer) that bundle `relate` | Accepted |

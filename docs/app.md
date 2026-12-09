@@ -27,7 +27,35 @@ recommends `libayatana-appindicator3-1` for the tray icon. Remove it with
 
 Building the package needs `cargo-deb`, `dpkg-dev` (for `dpkg-shlibdeps`),
 the build libraries below, and a `relate` to bundle: the one on `PATH`, or
-set `RELATE_BIN`.
+set `RELATE_BIN`. A package depends on the libraries of the Ubuntu release
+it was built on, so build on the oldest release you will install it on.
+
+## Install on macOS and Windows
+
+`scripts/package.sh` builds the package for the machine it runs on, with
+`cargo-packager` (`cargo install cargo-packager --version 0.11.8 --locked`)
+and a `relate` for that platform to bundle (on `PATH`, or `RELATE_BIN`):
+
+| Platform | Package | Installs |
+|---|---|---|
+| macOS 11+ | `target/packages/Monk_<version>_<arch>.dmg` | `Monk.app`: drag it to Applications |
+| Windows 10+ (from Git Bash) | `target/packages/Monk_<version>_x64-setup.exe` | `%LOCALAPPDATA%\Monk`, for your user only, with Start menu and desktop shortcuts and an uninstaller |
+
+Each holds `monk-app`, `monk` and a copy of Relate in one folder
+(`Monk.app/Contents/MacOS/`, or the install folder), used only when no
+`relate` is on `PATH`. To use the `monk` command in a terminal, put it on
+`PATH`:
+
+```bash
+sudo ln -s /Applications/Monk.app/Contents/MacOS/monk /usr/local/bin/monk   # macOS
+```
+
+On Windows, add `%LOCALAPPDATA%\Monk` to your user `Path`. The packages are
+not signed yet: macOS asks you to confirm the first open (Control-click,
+**Open**), and Windows SmartScreen shows **More info**, **Run anyway**.
+
+There is no AppImage: see [ADR 0017](adr/0017-distribution-and-the-relate-dependency.md).
+On other Linux distributions, build from source.
 
 ## Build and run
 
@@ -359,7 +387,7 @@ outside references) and shown as `data:` images.
 These are tracked in [PLAN.md](../PLAN.md), phase 4.5:
 
 - several vaults in one window (each vault opens a window of its own);
-- packages and `monk://` registration on macOS and Windows (only the Ubuntu `.deb` exists);
+- `monk://` registration on macOS and Windows (the packages exist; the scheme is not registered yet);
 - a global capture key on Wayland (bind `monk capture` to a desktop shortcut instead);
 - syntax colours inside source mode (code blocks are coloured in live preview).
 

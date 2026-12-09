@@ -1,4 +1,4 @@
-# 0017. Monk ships as an Ubuntu package that bundles `relate`
+# 0017. Monk ships as packages that bundle `relate`
 
 - Status: Accepted
 - Date: 2026-12-09
@@ -39,10 +39,20 @@ text and a notice. Its source and releases are public
   text in `/usr/share/common-licenses/`. The build bundles the `relate` on
   the builder's `PATH` (or `RELATE_BIN`), and refuses a binary that is not a
   Linux x86_64 build or does not report an Apache licence.
+- macOS and Windows get a `Monk.app` in a `.dmg` and an NSIS installer,
+  built with `cargo-packager` (0.11) from `[package.metadata.packager]` in
+  the same `Cargo.toml` by `scripts/package.sh`. `cargo-deb` stays for the
+  `.deb`, which needs `dpkg-shlibdeps` and the dpkg triggers that
+  cargo-packager's `.deb` lacks. Both bundles carry `monk-app`, `monk` and
+  `relate` in one folder (`Contents/MacOS/`, the install folder), with
+  Relate's notice and the Apache 2.0 text as `relate-NOTICE` and
+  `relate-LICENSE.txt`. The Windows installer installs for the current user
+  (no administrator prompt).
 - `monk_graph::program` decides which `relate` runs. A `relate` on `PATH`
   always wins. A bare `[graph] relate_bin` (the default, `relate`) that is not
-  on `PATH` falls back to `<bin dir>/../lib/monk/relate`, next to Monk's own
-  binaries. A path the user sets is used as written. `monk doctor` names the
+  on `PATH` falls back to `<bin dir>/../lib/monk/relate` (the `.deb`), then
+  to `<bin dir>/relate` (the app bundle and the installer), with `.exe` on
+  Windows. A path the user sets is used as written. `monk doctor` names the
   program when it is the bundled copy.
 - The package declares its library dependencies with `dpkg-shlibdeps`
   (`depends = "$auto"`) and recommends `libayatana-appindicator3-1` for the
@@ -59,3 +69,11 @@ text and a notice. Its source and releases are public
 - Every release must recheck Relate's licence; the build script stops if it
   changes.
 - The package is about 40 MB larger because of the bundled `relate`.
+- No AppImage. A WebKitGTK app in an AppImage needs WebKit's helper
+  programs moved into the image and the library patched to find them;
+  cargo-packager does neither, so its AppImage would run only where the host
+  has the same WebKitGTK, which is no better than the `.deb`. Other Linux
+  distributions build from source until a format that works is chosen.
+- `relate` is only as portable as Monk around it: the `.deb` depends on the
+  glibc and libraries of the Ubuntu release it was built on, so releases
+  build on the oldest Ubuntu they support.

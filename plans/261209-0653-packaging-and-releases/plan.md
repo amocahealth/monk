@@ -33,7 +33,7 @@ of `cargo install` from a checkout.
 
 | # | Phase | Status |
 |---|-------|--------|
-| 1 | [App bundles](./phase-01-app-bundles.md) | Pending |
+| 1 | [App bundles](./phase-01-app-bundles.md) | In progress (built on Linux; macOS/Windows builds wait for the CI runners) |
 | 2 | [Deep-link registration on every platform](./phase-02-deep-link-registration.md) | Pending |
 | 3 | [Release workflow](./phase-03-release-workflow.md) | Pending |
 
@@ -68,6 +68,6 @@ terms before choosing.
 ## Success criteria
 
 - [x] ADR 0017 accepted
-- [ ] Bundles for Linux (AppImage and .deb), macOS (.app in a .dmg) and Windows (installer)
+- [ ] Bundles for Linux (.deb; no AppImage, ADR 0017), macOS (.app in a .dmg) and Windows (installer) *(configured; .deb built)*
 - [ ] `monk://` links open the app from a browser on all three
 - [ ] A tag builds every bundle with SHA-256 checksums attached to a draft release

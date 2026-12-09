@@ -50,7 +50,24 @@ with the app icon, the version from `[workspace.package]` (`0.1.0`), and
 ## Todo
 
 - [x] ADR 0017 (bundle `relate`; `monk_graph::program` falls back to `../lib/monk/relate`)
-- [x] Bundler chosen for Linux: `cargo-deb` (metadata in `crates/monk-desktop/Cargo.toml`); macOS/Windows still open
-- [x] Icon set (`packaging/icons/`: SVG source, PNGs from `render.py`; window and tray use the 64 px PNG)
-- [ ] Bundle config for three platforms *(Ubuntu/Debian amd64 `.deb` done)*
-- [x] Host-platform bundle script: `scripts/package-deb.sh` (Ubuntu/Debian amd64)
+- [x] Bundlers: `cargo-deb` for the `.deb`; `cargo-packager` 0.11 for `.app`/`.dmg` and NSIS (it also registers URL schemes, writes the uninstaller and takes external binaries). `dx bundle` was not used: one config for two binaries plus `relate` was simpler in cargo-packager
+- [x] Icon set (`packaging/icons/`: SVG source, PNGs and `monk.ico` from `render.py`; window and tray use the 64 px PNG; `build.rs` puts the `.ico` in `monk-app.exe`)
+- [x] Bundle config for three platforms (`[package.metadata.deb]`, `[package.metadata.packager]`)
+- [x] Host-platform bundle script: `scripts/package.sh` (runs `package-deb.sh` on Linux); Relate checks shared in `scripts/lib/bundled-relate.sh`
+- [x] `monk_graph::program` also finds `relate` beside the executable (`.app`, Windows install folder), with `.exe` on Windows
+- [x] AppImage: not built (ADR 0017: cargo-packager does not relocate WebKitGTK's helpers)
+
+## Evidence (2026-12-09, Linux host)
+
+- `scripts/package-deb.sh` built `monk_0.1.0-1_amd64.deb`; unpacked, with
+  `PATH=/usr/bin:/bin`, `monk init`/`index` ran on a copy of
+  `examples/vault` and `monk doctor` reported the bundled
+  `usr/lib/monk/relate`; `desktop-file-validate` passed.
+- `cargo packager --formats app` built the `Monk.app` layout on Linux:
+  `Contents/MacOS/{monk-app,monk,relate}`, `Resources/{Monk.icns,
+  relate-NOTICE,relate-LICENSE.txt}`, Info.plist with the identifier,
+  version and `LSMinimumSystemVersion` 11.0.
+- Not run here: a `.dmg` (needs macOS `hdiutil`) and the NSIS installer
+  (needs `makensis`); the release workflow (phase 3) builds both on
+  GitHub's macOS and Windows runners. A manual open on each platform is
+  still to be recorded.

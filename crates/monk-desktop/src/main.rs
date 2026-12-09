@@ -7,6 +7,9 @@
 //! `ui` components only draw. The page loads nothing from the network
 //! (see [`desktop_config`]).
 
+// A release build on Windows is a windowed program: no console opens with it.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod actions;
 mod bridge;
 mod open;

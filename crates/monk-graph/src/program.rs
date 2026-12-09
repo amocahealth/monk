@@ -2,10 +2,12 @@
 //!
 //! `[graph] relate_bin` is a name looked up on `PATH` (the default,
 //! `relate`) or a path. A bare name that is not on `PATH` falls back to the
-//! copy a Monk package installs beside its own programs:
+//! copy a Monk package installs beside its own programs (docs/adr/0017):
 //! `<bin dir>/../lib/monk/<name>`, so `/usr/bin/monk` finds
-//! `/usr/lib/monk/relate` (docs/adr/0017). A `relate` on `PATH` always
-//! wins, and a path the user set is used as written.
+//! `/usr/lib/monk/relate` (the `.deb`), else `<bin dir>/<name>`, where the
+//! macOS app bundle (`Contents/MacOS/`) and the Windows installer put it.
+//! A `relate` on `PATH` always wins, and a path the user set is used as
+//! written. On Windows the name gets `.exe` when it has no extension.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -21,19 +23,42 @@ pub fn program(bin: &Path) -> PathBuf {
 }
 
 fn resolve(bin: &Path, path_var: Option<&OsStr>, exe: Option<&Path>) -> PathBuf {
+    resolve_with(bin, path_var, exe, std::env::consts::EXE_SUFFIX)
+}
+
+fn resolve_with(bin: &Path, path_var: Option<&OsStr>, exe: Option<&Path>, suffix: &str) -> PathBuf {
     let bare = bin.components().count() == 1 && !bin.is_absolute();
-    if !bare || on_path(bin, path_var) {
+    if !bare {
         return bin.to_path_buf();
     }
-    exe.and_then(Path::parent)
-        .map(|dir| dir.join(BUNDLED_DIR).join(bin))
-        .filter(|p| p.is_file())
+    let file = file_name(bin, suffix);
+    if on_path(&file, path_var) {
+        return bin.to_path_buf();
+    }
+    let Some(dir) = exe.and_then(Path::parent) else {
+        return bin.to_path_buf();
+    };
+    [dir.join(BUNDLED_DIR).join(&file), dir.join(&file)]
+        .into_iter()
+        .find(|p| p.is_file())
         .map(|p| normalize(&p))
         .unwrap_or_else(|| bin.to_path_buf())
 }
 
-fn on_path(name: &Path, path_var: Option<&OsStr>) -> bool {
-    path_var.is_some_and(|p| std::env::split_paths(p).any(|dir| dir.join(name).is_file()))
+/// `name` as a file: with the platform's executable suffix (`.exe`) when
+/// it has no extension of its own.
+fn file_name(name: &Path, suffix: &str) -> PathBuf {
+    if suffix.is_empty() || name.extension().is_some() {
+        name.to_path_buf()
+    } else {
+        let mut file = name.as_os_str().to_owned();
+        file.push(suffix);
+        PathBuf::from(file)
+    }
+}
+
+fn on_path(file: &Path, path_var: Option<&OsStr>) -> bool {
+    path_var.is_some_and(|p| std::env::split_paths(p).any(|dir| dir.join(file).is_file()))
 }
 
 /// `a/b/../c` as `a/c`, for readable messages (`monk doctor`).
@@ -103,6 +128,45 @@ mod tests {
         assert_eq!(resolve(set, None, Some(&exe)), set);
         let relative = Path::new("tools/relate");
         assert_eq!(resolve(relative, None, Some(&exe)), relative);
+    }
+
+    #[test]
+    fn falls_back_to_a_copy_beside_the_program() {
+        // Monk.app/Contents/MacOS/{monk-app,relate}; the Windows installer
+        // puts monk-app.exe and relate.exe in one folder the same way.
+        let root = tempfile::tempdir().unwrap();
+        let macos = root.path().join("Monk.app/Contents/MacOS");
+        fs::create_dir_all(&macos).unwrap();
+        fs::write(macos.join("relate"), "").unwrap();
+        let exe = macos.join("monk-app");
+        let got = resolve_with(Path::new("relate"), None, Some(&exe), "");
+        assert_eq!(got, macos.join("relate"));
+
+        let win = root.path().join("Monk");
+        fs::create_dir_all(&win).unwrap();
+        fs::write(win.join("relate.exe"), "").unwrap();
+        let exe = win.join("monk-app.exe");
+        let got = resolve_with(Path::new("relate"), None, Some(&exe), ".exe");
+        assert_eq!(got, win.join("relate.exe"));
+        // A name with an extension is taken as it is.
+        let got = resolve_with(Path::new("relate.exe"), None, Some(&exe), ".exe");
+        assert_eq!(got, win.join("relate.exe"));
+    }
+
+    #[test]
+    fn a_relate_exe_on_path_wins_on_windows() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("relate.exe"), "").unwrap();
+        let exe = root.path().join("monk-app.exe");
+        let path_dir = tempfile::tempdir().unwrap();
+        fs::write(path_dir.path().join("relate.exe"), "").unwrap();
+        let got = resolve_with(
+            Path::new("relate"),
+            Some(path_dir.path().as_os_str()),
+            Some(&exe),
+            ".exe",
+        );
+        assert_eq!(got, PathBuf::from("relate"));
     }
 
     #[test]

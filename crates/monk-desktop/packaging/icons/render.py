@@ -1,4 +1,5 @@
-"""Draw the PNG app icons from the same shapes as monk.svg.
+"""Draw the PNG app icons, and monk.ico for Windows, from the same shapes as
+monk.svg.
 
 Run from anywhere with `python3 -I render.py` (needs Pillow). The PNGs are
 committed; rerun this only when the design changes, and keep monk.svg in step.
@@ -40,3 +41,9 @@ for n in SIZES:
     out.parent.mkdir(parents=True, exist_ok=True)
     draw(n).save(out, optimize=True)
     print(out.relative_to(HERE))
+
+# Windows: the installer's icon and the one built into monk-app.exe.
+ICO = [16, 24, 32, 48, 64, 128, 256]
+ico = HERE / "monk.ico"
+draw(256).save(ico, sizes=[(n, n) for n in ICO], bitmap_format="png")
+print(ico.relative_to(HERE))

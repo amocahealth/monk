@@ -129,17 +129,38 @@ not change pick up the new reading too.
 
 ## Packaging
 
-`scripts/package-deb.sh` builds the Ubuntu/Debian package on amd64
-([ADR 0017](adr/0017-distribution-and-the-relate-dependency.md)):
+`scripts/package.sh` builds the package for the machine it runs on
+([ADR 0017](adr/0017-distribution-and-the-relate-dependency.md)). On Linux
+it runs `scripts/package-deb.sh`, which builds the Ubuntu/Debian package on
+amd64:
 
 1. checks the tools (`cargo-deb`, `dpkg-shlibdeps`) and the `relate` it will
    bundle (`$RELATE_BIN` or the one on `PATH`): a Linux x86_64 build that
-   reports an Apache licence;
-2. builds `monk` and `monk-app` with `--release --locked`;
-3. stages `relate` and a licence notice in `target/release/bundled/`;
+   reports an Apache licence (`scripts/lib/bundled-relate.sh`);
+2. stages `relate` and a licence notice in `target/release/bundled/`;
+3. builds `monk` and `monk-app` with `--release --locked`;
 4. runs `cargo deb -p monk-desktop --no-build`, which reads
    `[package.metadata.deb]` in `crates/monk-desktop/Cargo.toml` and writes
    `target/debian/monk_<version>-1_amd64.deb`.
+
+On macOS and Windows (Git Bash) it checks `relate` the same way against the
+host's platform and architecture, stages it as
+`target/release/bundled/relate-<target triple>[.exe]` (the name
+cargo-packager expects of an external binary), builds, and runs
+`cargo packager --release -p monk-desktop`, which reads
+`[package.metadata.packager]` and writes `target/packages/`: `Monk.app` and
+a `.dmg` on macOS, an NSIS `-setup.exe` on Windows. `monk-desktop/build.rs`
+builds `packaging/icons/monk.ico` into `monk-app.exe`, and a release build
+on Windows opens no console window.
+
+cargo-packager also builds the `.app` layout on Linux, which is a quick way
+to check the bundle's contents after changing the config (the binaries in
+it are Linux ones):
+
+```bash
+cargo packager --release -p monk-desktop --formats app --out-dir /tmp/pk
+find /tmp/pk/Monk.app
+```
 
 Check a package without installing it:
 
@@ -149,7 +170,8 @@ dpkg-deb --contents target/debian/monk_*_amd64.deb  # files and modes
 ```
 
 The icons come from `crates/monk-desktop/packaging/icons/`: `monk.svg` is the
-source, and `render.py` (Pillow) draws the PNG sizes from the same shapes.
+source, and `render.py` (Pillow) draws the PNG sizes and `monk.ico` from the
+same shapes.
 The app embeds the 64 px PNG as its window and tray icon.
 
 ## Diagrams

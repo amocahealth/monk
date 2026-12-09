@@ -236,7 +236,7 @@ Goal: install Monk without a Rust toolchain, and close the app's
 [packaging and releases](plans/261209-0653-packaging-and-releases/plan.md),
 [desktop app gaps](plans/261209-0653-desktop-app-gaps/plan.md).
 
-- [ ] App bundles for Linux, macOS and Windows (ADR 0017: packages bundle `relate`) *(partial: the Ubuntu/Debian amd64 `.deb`, `scripts/package-deb.sh`)*
+- [ ] App bundles for Linux, macOS and Windows (ADR 0017: packages bundle `relate`; no AppImage) *(partial: `scripts/package.sh` builds the Ubuntu/Debian `.deb` (checked), and `Monk.app`/`.dmg` and a Windows installer from one cargo-packager config, not yet built on a Mac or Windows machine)*
 - [ ] `monk://` registered by the bundle on every platform, and a link handed to a window that is already open *(partial: the `.deb` registers it on Linux)*
 - [ ] Release workflow: a tag builds every bundle with checksums into a draft release; macOS and Windows build on CI
 - [ ] Global capture key on Wayland through the XDG GlobalShortcuts portal
