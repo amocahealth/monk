@@ -47,6 +47,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Windows runners convert line endings on checkout, which breaks
+          # the shell scripts (and the version check below).
+          git config --global core.autocrlf false
           git init --object-format=sha256 .
           git remote add origin "https://github.com/${{ github.repository }}"
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
@@ -131,7 +134,16 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: scripts/package.sh
+        run: |
+          # An unset secret is an empty variable, which cargo-packager takes
+          # as set: drop the empty ones, so a partial setup signs without
+          # notarizing (or builds unsigned) instead of failing.
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            [ -n "${!v}" ] || unset "$v"
+          done
+          [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] ||
+            unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+          scripts/package.sh
       - name: Check the Linux package
         if: runner.os == 'Linux'
         run: |
@@ -144,13 +156,20 @@ jobs:
           # The bundled relate runs where no relate is on PATH.
           PATH=/usr/bin:/bin "$root/usr/bin/monk" --vault "$root/vault" doctor | grep "relate.*usr/lib/monk/relate"
           PATH=/usr/bin:/bin "$root/usr/bin/monk" --vault "$root/vault" index
+      # One flat folder: given several paths, upload-artifact keeps them
+      # under their common parent, and the release job wants bare files.
+      - name: Collect the package
+        run: |
+          shopt -s nullglob
+          files=(target/debian/monk_*_amd64.deb target/packages/*.dmg target/packages/*-setup.exe)
+          [ ${#files[@]} -gt 0 ] || { echo "no package was built"; exit 1; }
+          mkdir -p dist
+          cp "${files[@]}" dist/
+          ls -l dist
       - uses: actions/upload-artifact@v4
         with:
           name: package-${{ matrix.os }}
-          path: |
-            target/debian/monk_*_amd64.deb
-            target/packages/*.dmg
-            target/packages/*-setup.exe
+          path: dist/*
           if-no-files-found: error
 
   release:
@@ -185,7 +204,7 @@ jobs:
           |---|---|
           | \`monk_*_amd64.deb\` | Ubuntu 22.04+ and Debian 12+, amd64 |
           | \`Monk_*_aarch64.dmg\` | macOS 11+ on Apple silicon ($(signed "$MACOS_SIGNED")) |
-          | \`Monk_*_x64-setup.exe\` | Windows 10+, x64 ($(signed "$WINDOWS_SIGNED")) |
+          | \`monk-app_*_x64-setup.exe\` | Windows 10+, x64 ($(signed "$WINDOWS_SIGNED")) |
 
           Every package bundles Relate ${RELATE_VERSION} (Apache 2.0), used when no \`relate\` is on PATH.
           Check a download with \`sha256sum -c SHA256SUMS --ignore-missing\`.

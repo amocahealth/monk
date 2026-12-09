@@ -1901,8 +1901,8 @@ fn doctor(flag: Option<PathBuf>) -> Result<()> {
             .unwrap_or_default(),
     );
     match relate.version() {
-        // Say which program when it is not the one named in the config
-        // (the copy a package bundles).
+        // Say which program runs: the one found on PATH, or the copy a
+        // package bundles.
         Ok(v) if relate.bin() != cfg.graph.relate_bin => {
             check(true, "relate", format!("{v} ({})", relate.bin().display()))
         }

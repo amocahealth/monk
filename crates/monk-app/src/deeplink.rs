@@ -89,7 +89,13 @@ pub enum Route {
 /// a link from another `monk-app` (see [`crate::handoff`]) or the system.
 pub fn route(url: &str, recent: &Recent, root: &Path) -> Result<Route, LinkError> {
     let link = parse(url, recent)?;
-    let here = fs::canonicalize(root).is_ok_and(|r| r == link.vault);
+    // Both resolved: the recent list keeps the path as it was when the
+    // vault was opened, and a vault moved since may be reached through a
+    // symlink left in its place.
+    let here = match (fs::canonicalize(root), fs::canonicalize(&link.vault)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    };
     Ok(if here {
         Route::Here(link.note)
     } else {
@@ -215,6 +221,19 @@ mod tests {
             r("monk://open?vault=My%20Notes&note=../secret"),
             Err(LinkError::BadNote(_))
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_moved_vault_reached_through_a_symlink_is_here() {
+        let (dir, recent, vault) = setup();
+        let moved = dir.path().join("Moved");
+        fs::rename(&vault, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &vault).unwrap();
+        assert_eq!(
+            route("monk://open?vault=My%20Notes", &recent, &moved),
+            Ok(Route::Here(None))
+        );
     }
 
     #[cfg(unix)]

@@ -35,7 +35,7 @@ it was built on, so build on the oldest release you will install it on.
 ## Install on macOS and Windows
 
 A release carries `Monk_<version>_aarch64.dmg` (Apple silicon) and
-`Monk_<version>_x64-setup.exe`; on an Intel Mac, build it yourself.
+`monk-app_<version>_x64-setup.exe`; on an Intel Mac, build it yourself.
 `scripts/package.sh` builds the package for the machine it runs on, with
 `cargo-packager` (`cargo install cargo-packager --version 0.11.8 --locked`)
 and a `relate` for that platform to bundle (on `PATH`, or `RELATE_BIN`):
@@ -43,7 +43,7 @@ and a `relate` for that platform to bundle (on `PATH`, or `RELATE_BIN`):
 | Platform | Package | Installs |
 |---|---|---|
 | macOS 11+ | `target/packages/Monk_<version>_<arch>.dmg` | `Monk.app`: drag it to Applications |
-| Windows 10+ (from Git Bash) | `target/packages/Monk_<version>_x64-setup.exe` | `%LOCALAPPDATA%\Monk`, for your user only, with Start menu and desktop shortcuts and an uninstaller |
+| Windows 10+ (from Git Bash) | `target/packages/monk-app_<version>_x64-setup.exe` | `%LOCALAPPDATA%\Monk`, for your user only, with Start menu and desktop shortcuts and an uninstaller |
 
 Each holds `monk-app`, `monk` and a copy of Relate in one folder
 (`Monk.app/Contents/MacOS/`, or the install folder), used only when no

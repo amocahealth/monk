@@ -3420,6 +3420,7 @@ name = "monk-git"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "monk-core",
  "monk-vault",
  "tempfile",
  "thiserror 2.0.21",

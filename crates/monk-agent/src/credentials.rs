@@ -61,7 +61,7 @@ impl Credentials {
 }
 
 fn ant_token() -> Result<String, String> {
-    let out = Command::new("ant")
+    let out = monk_core::process::no_console(&mut Command::new("ant"))
         .args(["auth", "print-credentials", "--access-token"])
         .output()
         .map_err(|e| {

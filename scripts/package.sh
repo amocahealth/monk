@@ -3,7 +3,7 @@
 #
 #   Linux (Ubuntu/Debian amd64)  target/debian/monk_<version>-1_amd64.deb   (scripts/package-deb.sh)
 #   macOS (Apple silicon/Intel)  target/packages/Monk_<version>_<arch>.dmg  (Monk.app inside)
-#   Windows (Git Bash)           target/packages/Monk_<version>_x64-setup.exe
+#   Windows (Git Bash)           target/packages/monk-app_<version>_x64-setup.exe
 #
 # Every package bundles relate (ADR 0017): $RELATE_BIN, else the relate on
 # PATH. macOS and Windows packages are built by cargo-packager

@@ -6,7 +6,9 @@
 //! `<bin dir>/../lib/monk/<name>`, so `/usr/bin/monk` finds
 //! `/usr/lib/monk/relate` (the `.deb`), else `<bin dir>/<name>`, where the
 //! macOS app bundle (`Contents/MacOS/`) and the Windows installer put it.
-//! A `relate` on `PATH` always wins, and a path the user set is used as
+//! A `relate` on `PATH` always wins, and is returned as its full path:
+//! Windows looks in the program's own folder before `PATH`, so the bare
+//! name would start the bundled copy there. A path the user set is used as
 //! written. On Windows the name gets `.exe` when it has no extension.
 
 use std::ffi::OsStr;
@@ -19,6 +21,12 @@ pub const BUNDLED_DIR: &str = "../lib/monk";
 /// The program to start for `bin`.
 pub fn program(bin: &Path) -> PathBuf {
     let exe = std::env::current_exe().ok();
+    // macOS reports the path the program was started by, which may be a
+    // symlink (`/usr/local/bin/monk` to the one in `Monk.app`); the
+    // bundled copy is beside the real file. (Not on Windows, where it would
+    // turn the path into a `\\?\` one.)
+    #[cfg(not(windows))]
+    let exe = exe.map(|e| std::fs::canonicalize(&e).unwrap_or(e));
     resolve(bin, std::env::var_os("PATH").as_deref(), exe.as_deref())
 }
 
@@ -32,8 +40,8 @@ fn resolve_with(bin: &Path, path_var: Option<&OsStr>, exe: Option<&Path>, suffix
         return bin.to_path_buf();
     }
     let file = file_name(bin, suffix);
-    if on_path(&file, path_var) {
-        return bin.to_path_buf();
+    if let Some(found) = on_path(&file, path_var) {
+        return found;
     }
     let Some(dir) = exe.and_then(Path::parent) else {
         return bin.to_path_buf();
@@ -57,8 +65,11 @@ fn file_name(name: &Path, suffix: &str) -> PathBuf {
     }
 }
 
-fn on_path(file: &Path, path_var: Option<&OsStr>) -> bool {
-    path_var.is_some_and(|p| std::env::split_paths(p).any(|dir| dir.join(file).is_file()))
+/// The first `PATH` entry holding `file`.
+fn on_path(file: &Path, path_var: Option<&OsStr>) -> Option<PathBuf> {
+    std::env::split_paths(path_var?)
+        .map(|dir| dir.join(file))
+        .find(|p| p.is_file())
 }
 
 /// `a/b/../c` as `a/c`, for readable messages (`monk doctor`).
@@ -118,7 +129,7 @@ mod tests {
             Some(path_dir.path().as_os_str()),
             Some(&exe),
         );
-        assert_eq!(got, PathBuf::from("relate"));
+        assert_eq!(got, path_dir.path().join("relate"));
     }
 
     #[test]
@@ -166,7 +177,9 @@ mod tests {
             Some(&exe),
             ".exe",
         );
-        assert_eq!(got, PathBuf::from("relate"));
+        // The full path: `Command` on Windows would find the bundled
+        // relate.exe beside the program before searching PATH.
+        assert_eq!(got, path_dir.path().join("relate.exe"));
     }
 
     #[test]

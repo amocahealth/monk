@@ -71,3 +71,25 @@ terms before choosing.
 - [ ] Bundles for Linux (.deb; no AppImage, ADR 0017), macOS (.app in a .dmg) and Windows (installer) *(configured; .deb built)*
 - [ ] `monk://` links open the app from a browser on all three
 - [ ] A tag builds every bundle with SHA-256 checksums attached to a draft release
+
+## Review (2026-12-09)
+
+An independent review of the packaging commits found, and the follow-up
+commit fixed: release artifacts nested in folders (the checksum step would
+fail); CRLF conversion on Windows runners (breaking `package.sh` and the tag
+check; `core.autocrlf false`, `.gitattributes`); console windows for every
+child process of the windowed `monk-app.exe` (`monk_core::process::no_console`);
+Windows running the bundled `relate.exe` over one on `PATH` (the PATH hit is
+now returned as a full path); the macOS `monk` symlink not finding the
+bundled relate (`current_exe` resolved); the installer's real name
+(`monk-app_<version>_x64-setup.exe`); empty Apple secrets failing the build;
+and a hand-off loop for a vault reached through a symlink (`route` resolves
+both paths; inbox links never go back out).
+
+Open, low:
+- A link handed to a window that is still opening a large vault (the first
+  sync runs before the window polls) can pass `MAX_AGE` (30 s) and be
+  dropped. Vaults reached by two bind-mounted paths get two inbox keys.
+- An upgrade on Windows stops only `monk-app.exe`; a `relate serve` left
+  running would keep `relate.exe` locked. Check on the first Windows
+  upgrade.

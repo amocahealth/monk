@@ -79,10 +79,11 @@ pub fn App() -> Element {
             let handoff = Handoff::new(recent.dir());
             loop {
                 tokio::time::sleep(LINK_TICK).await;
-                let mut urls = links::take();
-                urls.extend(handoff.take(s.app.root()));
-                for url in urls {
-                    actions::follow_link(&s, ui, &recent, &url);
+                for url in links::take() {
+                    actions::follow_link(&s, ui, &recent, &url, true);
+                }
+                for url in handoff.take(s.app.root()) {
+                    actions::follow_link(&s, ui, &recent, &url, false);
                 }
             }
         }

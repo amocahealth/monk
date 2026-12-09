@@ -6,6 +6,7 @@
 
 pub mod config;
 pub mod note;
+pub mod process;
 pub mod property;
 
 pub use config::{

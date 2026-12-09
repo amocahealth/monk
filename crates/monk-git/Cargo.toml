@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+monk-core.workspace = true
 monk-vault.workspace = true
 chrono.workspace = true
 thiserror.workspace = true

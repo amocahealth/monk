@@ -52,8 +52,10 @@ text and a notice. Its source and releases are public
   always wins. A bare `[graph] relate_bin` (the default, `relate`) that is not
   on `PATH` falls back to `<bin dir>/../lib/monk/relate` (the `.deb`), then
   to `<bin dir>/relate` (the app bundle and the installer), with `.exe` on
-  Windows. A path the user sets is used as written. `monk doctor` names the
-  program when it is the bundled copy.
+  Windows. A `relate` found on `PATH` is run by its full path, since Windows
+  searches the program's own folder (where the bundled copy is) first. A
+  path the user sets is used as written. `monk doctor` names the program it
+  runs.
 - The package declares its library dependencies with `dpkg-shlibdeps`
   (`depends = "$auto"`) and recommends `libayatana-appindicator3-1` for the
   tray icon, which the app loads at run time and can do without.

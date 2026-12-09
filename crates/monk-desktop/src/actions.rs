@@ -365,15 +365,21 @@ pub fn open_link(s: &Session, ui: Ui, target: &str) {
 
 /// A `monk://` link handed to this window, by another `monk-app` or by the
 /// system: the note when the link is for this vault (the window comes
-/// forward), else a window of its own for the link's vault. Checked again
-/// here against the recent list, whoever sent it.
-pub fn follow_link(s: &Session, ui: Ui, recent: &Recent, url: &str) {
+/// forward), else, if `elsewhere` allows, a window of its own for the
+/// link's vault. Checked again here against the recent list, whoever sent
+/// it. Links from this vault's hand-off folder pass `elsewhere: false`:
+/// they were sent here because this window holds the vault, and sending
+/// one back out would start a `monk-app` that hands it straight back.
+pub fn follow_link(s: &Session, ui: Ui, recent: &Recent, url: &str, elsewhere: bool) {
     match deeplink::route(url, recent, s.app.root()) {
         Ok(Route::Here(note)) => {
             if let Some(note) = note {
                 open(s, ui, &note);
             }
             crate::ui::system::raise();
+        }
+        Ok(Route::Elsewhere(_)) if !elsewhere => {
+            ui.error(format!("Cannot open {url}: it names another vault"));
         }
         Ok(Route::Elsewhere(_)) => {
             if let Err(e) = open::link_window(url) {

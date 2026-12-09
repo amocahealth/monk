@@ -59,6 +59,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Windows runners convert line endings on checkout, which breaks
+          # the shell scripts (and the version check below).
+          git config --global core.autocrlf false
           git init --object-format=sha256 .
           git remote add origin "https://github.com/${{ github.repository }}"
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')

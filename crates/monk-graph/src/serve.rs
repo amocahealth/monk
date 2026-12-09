@@ -434,7 +434,8 @@ wait "$p""#,
         c.args(&args);
         c
     };
-    cmd.stdin(Stdio::piped())
+    monk_core::process::no_console(&mut cmd)
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         // Not `--auth`: arguments are visible to every user, the
