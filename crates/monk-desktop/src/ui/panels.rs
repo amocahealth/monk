@@ -4,11 +4,11 @@
 use dioxus::prelude::*;
 use monk_editor::path::base_name;
 use monk_vault::FileKind;
-use serde_json::Value;
 
 use crate::actions;
 use crate::session::Session;
 use crate::state::{Modal, Panel, Ui, View};
+use crate::ui::{panes, views};
 
 #[component]
 pub fn Sidebar() -> Element {
@@ -19,7 +19,7 @@ pub fn Sidebar() -> Element {
     let open_path = ui.view.read().path().map(str::to_owned);
     let files = ui.files.read().clone();
 
-    let s_today = s.clone();
+    let (s_today, s_graph) = (s.clone(), s.clone());
     rsx! {
         aside { class: "sidebar",
             div { class: "vault-name", title: "{s.app.root().display()}", "{s.name}" }
@@ -27,11 +27,18 @@ pub fn Sidebar() -> Element {
                 button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::NewNote); }, title: "Ctrl+N", "New note" }
                 button { onclick: move |_| actions::daily(&s_today, ui), title: "Ctrl+D", "Today" }
                 button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Switcher); }, title: "Ctrl+O", "Open…" }
+                button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Palette); }, title: "Ctrl+P", "Commands" }
+                button { onclick: move |_| actions::run_command(&s_graph, ui, "graph.open"), title: "Ctrl+G", "Graph" }
+            }
+            div { class: "actions",
+                button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Vaults); }, title: "Ctrl+Shift+O", "Vaults" }
+                button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Settings); }, title: "Ctrl+,", "Settings" }
             }
             // Dioxus honours keys only in lists: a list of one.
             for k in [captured()] {
                 Capture { key: "{k}", focus: k > 0, on_done: move |()| captured += 1 }
             }
+            panes::Widgets {}
             nav { class: "files",
                 for f in files {
                     {
@@ -53,7 +60,14 @@ pub fn Sidebar() -> Element {
                                 class,
                                 style: "{pad}",
                                 title: "{f.path}",
-                                onclick: move |_| if !folder { actions::open(&s, ui, &path) },
+                                onclick: move |e| if !folder {
+                                    let m = e.modifiers();
+                                    if m.ctrl() || m.meta() {
+                                        actions::open_in_tab(&s, ui, &path);
+                                    } else {
+                                        actions::open(&s, ui, &path);
+                                    }
+                                },
                                 "{name}"
                             }
                         }
@@ -72,21 +86,26 @@ pub fn RightPanel() -> Element {
     let mut tab = ui.panel;
     rsx! {
         aside { class: "panel",
-            div { class: "tabs",
-                button {
-                    class: if panel == Panel::Backlinks { "tab active" } else { "tab" },
-                    onclick: move |_| tab.set(Panel::Backlinks),
-                    "Backlinks"
-                }
-                button {
-                    class: if panel == Panel::Search { "tab active" } else { "tab" },
-                    onclick: move |_| tab.set(Panel::Search),
-                    "Search"
+            div { class: "tabs panel-tabs",
+                for (p, label) in Panel::ALL {
+                    button {
+                        key: "{label}",
+                        class: if panel == p { "tab active" } else { "tab" },
+                        onclick: move |_| tab.set(p),
+                        "{label}"
+                    }
                 }
             }
             match panel {
                 Panel::Backlinks => rsx! { Backlinks { s: s.clone() } },
+                Panel::Outgoing => rsx! { panes::Outgoing {} },
+                Panel::Mentions => rsx! { panes::Mentions {} },
+                Panel::Outline => rsx! { panes::Outline {} },
+                Panel::Tags => rsx! { panes::Tags {} },
+                Panel::Bookmarks => rsx! { panes::Bookmarks {} },
+                Panel::History => rsx! { panes::History {} },
                 Panel::Search => rsx! { Search { s: s.clone() } },
+                Panel::Agent => rsx! { crate::ui::agent::AgentPanel {} },
             }
         }
     }
@@ -127,6 +146,17 @@ fn Capture(focus: bool, on_done: EventHandler<()>) -> Element {
     let s = use_context::<Session>();
     let ui = use_context::<Ui>();
     let mut text = use_signal(String::new);
+    let mut field = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    // The global capture key or the tray asked for the box.
+    use_effect(move || {
+        if (ui.capture_focus)() > 0
+            && let Some(f) = field.peek().clone()
+        {
+            spawn(async move {
+                _ = f.set_focus(true).await;
+            });
+        }
+    });
     rsx! {
         textarea {
             class: "capture",
@@ -134,6 +164,7 @@ fn Capture(focus: bool, on_done: EventHandler<()>) -> Element {
             rows: "2",
             // After a capture the box is new and empty, ready for the next.
             onmounted: move |e| async move {
+                field.set(Some(e.data()));
                 if focus {
                     _ = e.set_focus(true).await;
                 }
@@ -216,40 +247,51 @@ pub fn BaseView() -> Element {
             for w in r.warnings.iter() {
                 div { class: "warning", "{w}" }
             }
-            table {
-                thead { tr { for c in r.columns.iter() { th { "{c.label}" } } } }
-                tbody {
-                    for row in r.rows.iter() {
+            {views::base_body(&r, &s, ui)}
+        }
+    }
+}
+
+/// A ` ```base ` block in a note: its views as tabs over a table, `this`
+/// being the note.
+#[component]
+pub fn BaseBlock(path: String, yaml: String) -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let _ = ui.rev.read();
+    let mut view = use_signal(|| None::<String>);
+    let result = s.app.base_in(&path, &yaml, view().as_deref());
+    let r = match result {
+        Ok(r) => r,
+        Err(e) => return rsx! { div { class: "error-box", "base: {e}" } },
+    };
+    rsx! {
+        div { class: "base base-block",
+            if r.views.len() > 1 {
+                div { class: "tabs",
+                    for (i, v) in r.views.iter().enumerate() {
                         {
-                            let s = s.clone();
-                            let p = row.path.clone();
+                            let name = v.name.clone();
                             rsx! {
-                                tr { key: "{row.path}", class: "row", onclick: move |_| actions::open(&s, ui, &p),
-                                    for c in r.columns.iter() {
-                                        td { "{cell(row.values.get(&c.key))}" }
-                                    }
+                                button {
+                                    key: "{i}",
+                                    class: if i == r.view { "tab active" } else { "tab" },
+                                    onclick: move |e| {
+                                        e.stop_propagation();
+                                        view.set(Some(name.clone()));
+                                    },
+                                    "{v.name}"
                                 }
                             }
                         }
                     }
                 }
             }
-            div { class: "muted", "{r.rows.len()} of {r.total} rows" }
+            for w in r.warnings.iter() {
+                div { class: "warning", "{w}" }
+            }
+            {views::base_body(&r, &s, ui)}
         }
-    }
-}
-
-fn cell(v: Option<&Value>) -> String {
-    match v {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Bool(b)) => if *b { "✓" } else { "" }.to_owned(),
-        Some(Value::Array(a)) => a
-            .iter()
-            .map(|x| cell(Some(x)))
-            .collect::<Vec<_>>()
-            .join(", "),
-        Some(other) => other.to_string(),
     }
 }
 

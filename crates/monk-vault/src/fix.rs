@@ -5,11 +5,16 @@
 use std::collections::HashMap;
 use std::fs;
 use std::ops::Range;
+use std::sync::LazyLock;
 
 use monk_core::{Note, NoteId};
+use regex::Regex;
 
 use crate::edit::{EditError, Patch};
-use crate::parse::{INLINE_CODE, MD_LINK, WIKILINK};
+use crate::parse::{
+    INLINE_CODE, MD_LINK, WIKILINK, is_external, md_link, percent_decode, percent_encode_path,
+    unescape_pipe,
+};
 use crate::resolve::{is_attachment, link_key};
 use crate::{Resolver, Target, Vault};
 
@@ -81,9 +86,8 @@ impl Vault {
                 let id = fix(target)?;
                 match form {
                     Form::Wiki => Some(short(id)),
-                    // A Markdown link is a path and cannot hold a space.
-                    Form::Markdown if id.as_str().contains(char::is_whitespace) => None,
                     Form::Markdown => Some(format!("{}.md", id.as_str())),
+                    Form::Asset => None,
                 }
             });
             if new_text != text {
@@ -131,9 +135,20 @@ impl<'a> OldNames<'a> {
 pub(crate) enum Form {
     /// `[[target]]`: replaced by the bare note name.
     Wiki,
-    /// `[text](target.md)`: replaced by a path ending in `.md`.
+    /// `[text](target.md)`: replaced by a path ending in `.md`, written as
+    /// is; [`rewrite_links`] encodes it the way the old link was written
+    /// (`%20` for spaces, or as it is inside `<...>`).
     Markdown,
+    /// `[text](folder/file.png)` or `![](file.pdf#page=2)`, a Markdown link
+    /// to an attachment: the full path with its extension, replaced by a
+    /// path encoded like the old one.
+    Asset,
 }
+
+/// A Markdown link whose path is not a note: `<path>` (group 1) or a bare,
+/// percent-encoded path (group 2), either with an optional `#fragment`.
+static ASSET_LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[[^\]\n]*\]\((?:<([^<>\n]+)>|([^)\s<>]+))\)").unwrap());
 
 /// Rewrite link targets in a note's full text, leaving every other byte
 /// alone. `new_target(target, form)` returns the replacement, or `None` to
@@ -142,6 +157,19 @@ pub(crate) enum Form {
 pub(crate) fn rewrite_links(
     text: &str,
     mut new_target: impl FnMut(&str, Form) -> Option<String>,
+) -> String {
+    rewrite_headed_links(text, |name, _, form| {
+        new_target(name, form).map(|t| (t, None))
+    })
+}
+
+/// [`rewrite_links`], where the callback also sees a note link's heading
+/// (`Plot` in `[[Dune#Plot]]`, `None` for an attachment) and may replace
+/// it: `Some((target, Some(heading)))` writes `target#heading` (an empty
+/// heading drops the `#`), `Some((target, None))` keeps the heading.
+pub(crate) fn rewrite_headed_links(
+    text: &str,
+    mut new_target: impl FnMut(&str, Option<&str>, Form) -> Option<(String, Option<String>)>,
 ) -> String {
     let mut out = String::with_capacity(text.len());
     let mut fence: Option<&str> = None;
@@ -181,7 +209,7 @@ pub(crate) fn rewrite_links(
 fn rewrite_line(
     line: &str,
     markdown_links: bool,
-    new_target: &mut impl FnMut(&str, Form) -> Option<String>,
+    new_target: &mut impl FnMut(&str, Option<&str>, Form) -> Option<(String, Option<String>)>,
 ) -> String {
     let code: Vec<Range<usize>> = INLINE_CODE.find_iter(line).map(|m| m.range()).collect();
     let in_code = |r: &Range<usize>| code.iter().any(|c| r.start < c.end && c.start < r.end);
@@ -189,26 +217,108 @@ fn rewrite_line(
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     for cap in WIKILINK.captures_iter(line) {
         let (whole, target) = (cap.get(0).unwrap(), cap.get(2).unwrap());
-        if !in_code(&whole.range())
-            && let Some(new) = new_target(target.as_str().trim(), Form::Wiki)
-        {
-            edits.push((target.range(), new));
+        // `[[Note\|alias]]` in a table: keep the backslash, change the name.
+        let (name, heading) = unescape_pipe(
+            target.as_str(),
+            cap.get(3).map(|m| m.as_str()),
+            cap.get(4).is_some(),
+        );
+        let name_range = target.start()..target.start() + name.len();
+        if in_code(&whole.range()) {
+            continue;
+        }
+        match new_target(name.trim(), heading.map(str::trim), Form::Wiki) {
+            Some((new, None)) => edits.push((name_range, new)),
+            Some((new, Some(h))) => {
+                let end = match (cap.get(3), heading) {
+                    (Some(m), Some(written)) => m.start() + written.len(),
+                    _ => name_range.end,
+                };
+                let new = if h.is_empty() {
+                    new
+                } else {
+                    format!("{new}#{h}")
+                };
+                edits.push((name_range.start..end, new));
+            }
+            None => {}
         }
     }
     if markdown_links {
         for cap in MD_LINK.captures_iter(line) {
-            let (whole, target) = (cap.get(0).unwrap(), cap.get(1).unwrap());
-            let raw = target.as_str();
-            if in_code(&whole.range()) || raw.contains("://") {
+            let whole = cap.get(0).unwrap();
+            let link = md_link(&cap);
+            let raw = if link.angle {
+                link.target.as_str().to_owned()
+            } else {
+                percent_decode(link.target.as_str())
+            };
+            if in_code(&whole.range()) || is_external(&raw) {
                 continue;
             }
             let (prefix, rest) = match raw.strip_prefix("./") {
                 Some(rest) => ("./", rest),
-                None => ("", raw),
+                None => ("", raw.as_str()),
             };
             let bare = rest.strip_suffix(".md").unwrap_or(rest);
-            if let Some(new) = new_target(bare, Form::Markdown) {
-                edits.push((target.range(), format!("{prefix}{new}")));
+            let heading = link.heading.map(|h| {
+                if link.angle {
+                    h.as_str().to_owned()
+                } else {
+                    percent_decode(h.as_str())
+                }
+            });
+            let encode = |s: &str| {
+                if link.angle {
+                    s.to_owned()
+                } else {
+                    percent_encode_path(s)
+                }
+            };
+            match new_target(bare, heading.as_deref(), Form::Markdown) {
+                Some((new, None)) => {
+                    edits.push((link.target.range(), format!("{prefix}{}", encode(&new))));
+                }
+                Some((new, Some(h))) => {
+                    let end = link.heading.map_or(link.target.end(), |m| m.end());
+                    let mut text = format!("{prefix}{}", encode(&new));
+                    if !h.is_empty() {
+                        text = format!("{text}#{}", encode(&h));
+                    }
+                    edits.push((link.target.start()..end, text));
+                }
+                None => {}
+            }
+        }
+    }
+    if markdown_links {
+        for cap in ASSET_LINK.captures_iter(line) {
+            let (written, angle) = match cap.get(1) {
+                Some(m) => (m, true),
+                None => (cap.get(2).unwrap(), false),
+            };
+            let path_len = written.as_str().find('#').unwrap_or(written.len());
+            let range = written.start()..written.start() + path_len;
+            let raw = &line[range.clone()];
+            let raw = if angle {
+                raw.to_owned()
+            } else {
+                percent_decode(raw)
+            };
+            if in_code(&cap.get(0).unwrap().range()) || is_external(&raw) || !is_attachment(&raw) {
+                continue;
+            }
+            let (prefix, rest) = match raw.strip_prefix("./") {
+                Some(rest) => ("./", rest),
+                None => ("", raw.as_str()),
+            };
+            if let Some((new, _)) = new_target(rest, None, Form::Asset) {
+                let new = if angle {
+                    new
+                } else {
+                    percent_encode_path(&new)
+                };
+                edits.push((range, format!("{prefix}{new}")));
             }
         }
     }
@@ -243,7 +353,7 @@ mod tests {
         rewrite_links(text, |t, form| {
             t.eq_ignore_ascii_case("old").then(|| match form {
                 Form::Wiki => "New Name".to_owned(),
-                Form::Markdown => "Dir/New.md".to_owned(),
+                Form::Markdown | Form::Asset => "Dir/New.md".to_owned(),
             })
         })
     }
@@ -255,9 +365,47 @@ mod tests {
             "a [[New Name]] b ![[New Name#Part|shown]] [[Other]] [x](Dir/New.md#h) [y](./Dir/New.md)\n"
         );
         assert_eq!(rename("[[ Old ]]"), "[[New Name]]");
+        assert_eq!(rename("| [[Old\\|o]] |"), "| [[New Name\\|o]] |");
+        assert_eq!(rename("[m](mailto:Old.md)"), "[m](mailto:Old.md)");
         assert_eq!(
             rename("[u](https://x.org/Old.md)"),
             "[u](https://x.org/Old.md)"
+        );
+    }
+
+    #[test]
+    fn markdown_links_with_spaces_keep_their_style() {
+        let to_spaced = |text: &str| {
+            rewrite_links(text, |t, form| {
+                (t == "Old Note" || t == "Old").then(|| match form {
+                    Form::Wiki => "New Note".to_owned(),
+                    Form::Markdown | Form::Asset => "Dir/New Note.md".to_owned(),
+                })
+            })
+        };
+        assert_eq!(
+            to_spaced("[a](Old%20Note.md#My%20Part) [b](<Old Note.md#My Part>) [c](Old.md)"),
+            "[a](Dir/New%20Note.md#My%20Part) [b](<Dir/New Note.md#My Part>) [c](Dir/New%20Note.md)"
+        );
+    }
+
+    #[test]
+    fn markdown_links_to_attachments() {
+        let moved = |text: &str| {
+            rewrite_links(text, |t, form| {
+                (form == Form::Asset && t.eq_ignore_ascii_case("img/a b.png"))
+                    .then(|| "Assets/a b.png".to_owned())
+            })
+        };
+        assert_eq!(
+            moved(
+                "![](img/a%20b.png) [p](<./img/a b.png>) ![x](img/a%20b.png#c) [n](img/a%20b.md)"
+            ),
+            "![](Assets/a%20b.png) [p](<./Assets/a b.png>) ![x](Assets/a%20b.png#c) [n](img/a%20b.md)"
+        );
+        assert_eq!(
+            moved("`![](img/a%20b.png)` [w](https://x.org/img/a%20b.png)"),
+            "`![](img/a%20b.png)` [w](https://x.org/img/a%20b.png)"
         );
     }
 
@@ -325,7 +473,7 @@ mod tests {
             "[[Monk]] [[Monk]] [[Monk#Plan|plan]] [m](Archive/Monk.md)\n\
              [[Ideas]] [[Gone]] [[Twice]]\n`[[Projects/Monk]]`\n"
         );
-        assert_eq!(p.changes.len(), 2);
+        assert_eq!(p.hunks.len(), 1);
 
         // Once written, the fixed links resolve and nothing is left to plan.
         vault.apply_patch(p).unwrap();

@@ -437,26 +437,7 @@ fn strip_fragment(url: &str) -> &str {
     url.split(['#', '?']).next().unwrap_or(url)
 }
 
-/// Percent-decoding for link paths (`My%20Note.md`); invalid sequences
-/// stay as they are.
-pub(crate) fn decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && let Some(hex) = s.get(i + 1..i + 3)
-            && let Ok(b) = u8::from_str_radix(hex, 16)
-        {
-            out.push(b);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8(out).unwrap_or_else(|_| s.to_owned())
-}
+pub(crate) use monk_vault::percent_decode as decode;
 
 #[cfg(test)]
 mod tests {

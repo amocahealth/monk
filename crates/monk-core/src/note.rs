@@ -76,6 +76,25 @@ pub struct Link {
     pub heading: Option<String>,
     pub alias: Option<String>,
     pub kind: LinkKind,
+    /// The frontmatter property the link is the value of (`author` for
+    /// `author: "[[Jane]]"`); `None` for a link in the body.
+    #[serde(default)]
+    pub via: Option<String>,
+    /// The link's position in that property's list, from 0 (a collection's
+    /// `items`); `None` in the body and for a single value.
+    #[serde(default)]
+    pub order: Option<usize>,
+    /// `id` in `[[Note#^id]]`: a link to a block of the note.
+    #[serde(default)]
+    pub block: Option<String>,
+    /// For a link to an attachment (`![[image.png]]`, `![](img/a.png)`):
+    /// the vault path of the file it reaches, when the scan found one.
+    #[serde(default)]
+    pub file: Option<String>,
+}
+
+fn first_line() -> usize {
+    1
 }
 
 /// A parsed Markdown note. The file on disk is the source of truth; this is
@@ -95,10 +114,134 @@ pub struct Note {
     pub frontmatter: serde_json::Value,
     /// Body without the frontmatter block.
     pub body: String,
+    /// The file line (from 1) of the body's first line.
+    #[serde(default = "first_line")]
+    pub body_line: usize,
     /// BLAKE3 hex digest of the whole file, used to skip unchanged notes.
     pub hash: String,
     pub word_count: usize,
     /// Last modification time, milliseconds since the Unix epoch, when known.
     #[serde(default)]
     pub mtime: Option<i64>,
+    /// The `type:` frontmatter value (`Book`), docs/adr/0006.
+    #[serde(default)]
+    pub note_type: Option<String>,
+    /// Frontmatter properties read as their types, in frontmatter order;
+    /// `tags`, `aliases` and `type` are left to their own fields. Types come
+    /// from the value until a scan applies the vault's (`types.json`) and the
+    /// note type's.
+    #[serde(default)]
+    pub props: Vec<crate::Property>,
+    /// The YAML of each ` ```base ` block in the body, in order: views
+    /// embedded in the note.
+    #[serde(default)]
+    pub base_blocks: Vec<String>,
+    /// The note's tasks (`- [ ] …` list items outside code), in order.
+    #[serde(default)]
+    pub tasks: Vec<Task>,
+    /// Blocks with an id (`^id` at the end of a paragraph or list item), in
+    /// order.
+    #[serde(default)]
+    pub blocks: Vec<Block>,
+    /// Callout kinds (`> [!note]` → `note`), lower-cased, in order.
+    #[serde(default)]
+    pub callouts: Vec<String>,
+    /// Footnote labels defined (`[^1]: …` → `1`), in order.
+    #[serde(default)]
+    pub footnotes: Vec<String>,
+    /// Highlighted text (`==text==`), in order.
+    #[serde(default)]
+    pub highlights: Vec<String>,
+    /// The days the note is on: as a daily note, through a date property,
+    /// or a link to a daily note. Filled in by a scan, which knows the
+    /// vault's daily-note settings.
+    #[serde(default)]
+    pub days: Vec<DayRef>,
+}
+
+/// A block a link can reach: `Some text ^abc`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Block {
+    /// `abc`, without the `^`.
+    pub id: String,
+    /// Line in the file, from 1.
+    pub line: usize,
+    /// The block's text: its line without the id, or the line before a
+    /// lone `^id` line (after a table, quote or list).
+    pub text: String,
+}
+
+/// A day a note is on, and how.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct DayRef {
+    /// `YYYY-MM-DD`.
+    pub day: String,
+    /// `daily` (the note is that day's daily note), `link` (a link in the
+    /// body to that day's note), or the property naming the day.
+    pub via: String,
+}
+
+/// A task list item: `- [ ] Call Sam 📅 2026-12-10`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Task {
+    /// Line in the file, from 1.
+    pub line: usize,
+    /// The character between the brackets, as written (` `, `x`, `/`, …).
+    pub mark: String,
+    pub status: TaskStatus,
+    /// The text after the checkbox, as written.
+    pub text: String,
+    /// `📅 YYYY-MM-DD` or `[due:: YYYY-MM-DD]`.
+    pub due: Option<String>,
+    /// `⏳` or `scheduled::`.
+    pub scheduled: Option<String>,
+    /// `🛫` or `start::`.
+    pub start: Option<String>,
+    /// `✅` or `completion::`.
+    pub done: Option<String>,
+    /// The block id (`^id`) at the end, if any.
+    pub block: Option<String>,
+}
+
+/// What a task's mark means (the Tasks plugin's defaults).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskStatus {
+    /// ` `
+    Todo,
+    /// `x` or `X`
+    Done,
+    /// `/`
+    InProgress,
+    /// `-`
+    Cancelled,
+    /// Any other mark.
+    Other,
+}
+
+impl TaskStatus {
+    pub fn of(mark: char) -> TaskStatus {
+        match mark {
+            ' ' => TaskStatus::Todo,
+            'x' | 'X' => TaskStatus::Done,
+            '/' => TaskStatus::InProgress,
+            '-' => TaskStatus::Cancelled,
+            _ => TaskStatus::Other,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TaskStatus::Todo => "todo",
+            TaskStatus::Done => "done",
+            TaskStatus::InProgress => "in_progress",
+            TaskStatus::Cancelled => "cancelled",
+            TaskStatus::Other => "other",
+        }
+    }
+
+    /// Done or cancelled: nothing left to do.
+    pub fn is_closed(self) -> bool {
+        matches!(self, TaskStatus::Done | TaskStatus::Cancelled)
+    }
 }

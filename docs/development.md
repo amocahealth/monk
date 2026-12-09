@@ -9,8 +9,8 @@ relate --version                         # tests were written against v1.5.0
 relate telemetry off                     # optional
 ```
 
-Neo4j is needed only for phase 2 work: `docker compose up -d` (see the
-[README](../README.md)).
+Neo4j is needed only for long-term memory work: `docker compose up -d` (see
+[memory.md](memory.md); it must be 2026.x).
 
 ## The loop
 
@@ -26,6 +26,17 @@ Tests in `crates/monk-graph/tests/` drive a real `relate` binary in a temp
 directory. Without `relate` on `PATH` they print `skipping:` and pass. CI must
 install `relate` so they actually run.
 
+`crates/monk-memory/tests/memory.rs` also promotes into a real Neo4j when
+`MONK_TEST_NEO4J_ENV` names a dotenv file (`NEO4J_URI`, `NEO4J_PASSWORD`,
+optionally `NEO4J_HTTP_URI`) for a **scratch** server; otherwise it prints
+`skipping:`. It deletes the nodes it writes, but never point it at a
+database you care about.
+
+`crates/monk-embed/tests/model.rs` loads the real embedding model when
+`MONK_TEST_MODEL_DIR` names a folder holding it (`monk model fetch` puts it
+in `~/.cache/monk/models/potion-base-8M`); otherwise it prints `skipping:`.
+Every other semantic test uses the built-in hashed embedder, offline.
+
 The desktop app (`cargo build -p monk-desktop`, see [app.md](app.md)) needs
 the WebKitGTK and GTK development packages on Linux
 (`libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev` on Debian/Ubuntu). Its
@@ -40,6 +51,37 @@ cp -r examples/vault /tmp/monk-demo && cargo run -q -p monk-cli -- init /tmp/mon
 cargo run -q -p monk-cli -- --vault /tmp/monk-demo index
 ```
 
+## Benchmark
+
+`crates/monk-graph/tests/bench_10k.rs` indexes a synthetic 10,000-note vault
+(about 38k links, 2k to missing notes, 30k tag uses). It is ignored by
+default:
+
+```bash
+cargo test --release -p monk-graph --test bench_10k -- --ignored --nocapture
+```
+
+`MONK_BENCH_NOTES` changes the size and `MONK_BENCH_DIR` keeps the vault and
+store for profiling. Targets: a full index under 5 s, a no-op re-index under
+1 s. Measured 2026-12-08 (Linux, 12 cores, Relate 1.5.0, release build),
+with typed properties and the index-version check:
+
+| Step | Time |
+|---|---|
+| Scan only | 0.28 s |
+| Full index into an empty store | 4.33 s |
+| No-op re-index | 0.57 s |
+| One note edited | 1.01 s |
+
+Each `relate` process costs about 0.15 s to open a 10k-note store, so a sync
+makes at most two: one read and one transaction.
+
+`INDEX_VERSION` in `crates/monk-graph/src/sync.rs` marks what a sync writes.
+**Bump it** whenever parsing, link resolution or the graph projection
+changes: every graph indexed before is then rewritten in full on its next
+sync (`monk index`, `monk watch` and the app alike), so notes whose files did
+not change pick up the new reading too.
+
 ## Conventions
 
 - **Errors**: library crates use `thiserror` enums; only `monk-cli` uses
@@ -51,14 +93,17 @@ cargo run -q -p monk-cli -- --vault /tmp/monk-demo index
 - **Schema changes**: edit `monk-graph/src/schema.rs` **and**
   `docs/data-model.md` together. Every label that may be promoted needs a
   uniqueness constraint.
-- **The vault is read-only** to everything except `Vault::apply_patch`, which
-  writes a patch the user has reviewed (ADR 0005). New write paths go through
-  it.
-- **No `unsafe`** (`forbid` at the workspace level). The future FFI binding to
-  Relate will live in its own crate with a narrow, documented `unsafe` surface.
+- **The vault is read-only** to everything except `Vault::apply_patch` (a
+  `Patch`) and `Vault::apply_op` (a `FileOp`: move, trash, restore, put),
+  which write a change the user has reviewed (ADR 0005). New write paths go
+  through them ([architecture.md](architecture.md#writing-notes-monk_vaultedit)).
+- **No `unsafe`** (`forbid` at the workspace level). This is why Monk talks to
+  Relate as a process or over `relate serve`'s HTTP API rather than through
+  its C library ([ADR 0014](adr/0014-relate-transport.md)).
 - **Dependencies**: add them to `[workspace.dependencies]` and reference them
   with `.workspace = true`.
-- **Docs**: user-visible behaviour changes update `docs/` in the same commit.
+- **Docs**: user-visible behaviour changes update `docs/` in the same commit,
+  including any [diagram](#diagrams) that shows the changed behaviour.
   Architecture decisions get an ADR in `docs/adr/`.
 
 ## Adding a CLI command
@@ -75,4 +120,50 @@ cargo run -q -p monk-cli -- --vault /tmp/monk-demo index
   look inside a vault's graph by hand. Stop `monk` first, or add `--read-only`.
 - `EXPLAIN <statement>` prints plan notifications with remedies.
 - Exit codes: `5` means another process holds the store (one writer only), and
-  `6` means the statement was rejected.
+  `6` means the statement was rejected. While the app or `monk watch` runs,
+  the store is served (`.monk/graph.serve.json`): `monk` commands write
+  through the server, and a raw `relate query` needs `--read-only`.
+- Run the graph suite on the HTTP transport too:
+  `MONK_RELATE_SERVE=1 cargo test -p monk-graph` serves every writable handle
+  in the test process. Both runs must pass.
+
+## Diagrams
+
+The pictures in the docs are hand-written SVG files in
+[docs/diagrams/](diagrams/), listed in [docs/README.md](README.md#diagrams).
+Edit them as text, like code. Each one:
+
+- **Stands alone.** Styles are inline in a `<style>` element; there are no
+  external fonts, images, scripts or links. Fonts are the system's
+  (`-apple-system, "Segoe UI", Helvetica, Arial` and a monospace stack).
+- **Says in words what it shows.** `<title>` names it and `<desc>` describes
+  it in full sentences, for screen readers and for reviewers reading a diff.
+  The Markdown that embeds it gives alt text too.
+- **Draws on a white card** (an opaque rounded `rect` first), so it reads the
+  same in GitHub's light and dark themes.
+- **Uses the shared colours**, one per part of the system:
+
+  | Part | Fill | Stroke |
+  |---|---|---|
+  | Vault, `monk-vault`, foundation | `#e8f5e9` | `#2e7d32` |
+  | Harness graph, Relate, `monk-graph` | `#e3f2fd` | `#1565c0` |
+  | Long-term memory, Neo4j | `#f3e5f5` | `#6a1b9a` |
+  | Agent, Claude | `#fff3e0` | `#e65100` |
+  | Desktop app | `#e0f2f1` | `#00695c` |
+  | Git, publishing, checks | `#fffde7` | `#b28704` |
+  | You, binaries | `#eceff1` | `#455a64` |
+  | Refusals, stops | `#ffebee` | `#c62828` |
+
+- **Is checked by eye.** After an edit, check it parses and look at it:
+
+  ```bash
+  python3 -c 'import sys, xml.dom.minidom as x; [x.parse(f) for f in sys.argv[1:]]' docs/diagrams/*.svg
+  xdg-open docs/diagrams/indexing.svg      # macOS: open
+  ```
+
+  Text must not run past its box or across a line. A label that sits on a
+  line gets a white halo (`paint-order: stroke; stroke: #ffffff`).
+
+A diagram that disagrees with the code is a bug, like a wrong sentence. When
+a change alters what a diagram shows (a crate dependency, a step of
+indexing, the write path, the `.monk/` layout), update it in the same change.

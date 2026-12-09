@@ -5,6 +5,8 @@ left, the open note in the middle, backlinks and search on the right. It is
 all Rust ([ADR 0009](adr/0009-dioxus-desktop-app.md)) and draws with Dioxus
 in the system webview. The page loads nothing from the network.
 
+![How the app is layered: the webview window draws state and forwards events through monk-desktop; the logic lives in monk-app and monk-editor, which have no GUI; monk-app writes files through monk-vault, owns the graph's relate serve, and reaches Claude through monk-agent.](diagrams/app.svg)
+
 ## Build and run
 
 ```bash
@@ -15,9 +17,57 @@ monk-app ~/Notes                     # or name the vault
 
 `monk app` starts the `monk-app` binary that sits next to `monk`, or the one
 on `PATH`. Without an argument, `monk-app` opens `$MONK_VAULT`, else the
-nearest folder above the current one that has a `.monk/`. The folder must be
-a Monk vault (`monk init` first). Only one window can have a vault open at a
-time; `.monk/app.lock` enforces it.
+nearest folder above the current one that has a `.monk/`. Only one window can
+have a vault open at a time; `.monk/app.lock` enforces it.
+
+With no vault to open (the first run, say), or one that will not open, the
+window shows the **welcome screen** instead, with the reason. It lists the
+vaults opened before, and has a folder field: **Open folder** opens a vault,
+and **Make it a vault** turns any folder into one (as `monk init` does; the
+notes in it are not changed).
+
+## Vaults
+
+Every vault you open is remembered, newest first (20 at most), in
+`recent.json` in your config folder: `$XDG_CONFIG_HOME/monk/` (else
+`~/.config/monk/`) on Linux, `~/Library/Application Support/monk/` on macOS,
+`%APPDATA%\monk\` on Windows, or `$MONK_CONFIG_DIR`. **Vaults**
+(Ctrl/Cmd+Shift+O, or the sidebar button) lists the others. Each opens in a
+window of its own, because a window owns its vault's graph. **Forget** takes
+a vault off the list and leaves the folder alone.
+
+## Settings
+
+**Settings** (Ctrl/Cmd+, or the sidebar button) edits the commonly changed
+keys of `.monk/config.toml`: attachment and daily-note folders, capture,
+history, the graph, embeddings, the agent, git and tasks. Each value is
+checked against its type and allowed values. **Review changes** shows the
+change as a diff of the file. **Save** writes it, but only if the file has
+not changed since the diff was made. The file's comments and layout are
+kept. The other keys are in [configuration.md](configuration.md).
+
+## Deep links
+
+`monk://open?vault=NAME&note=PATH` opens a note from another program (a
+browser bookmark, a task manager). `vault` is a vault's folder name, or its
+full path, and must be on your recent list: a link can never open a folder
+you have not opened in Monk. `note` (or `file`, as in Obsidian) is a path
+inside the vault; `.md` may be left out. The app refuses `..`, absolute
+paths, hidden folders such as `.monk`, missing files, and symlinks that lead
+out of the vault. A link it cannot follow opens the welcome screen with the
+reason.
+
+On Linux, register the handler once:
+
+```bash
+install -Dm644 crates/monk-desktop/packaging/linux/monk.desktop ~/.local/share/applications/monk.desktop
+xdg-mime default monk.desktop x-scheme-handler/monk
+xdg-open 'monk://open?vault=Notes&note=Welcome'
+```
+
+`monk-app` must be on `PATH`. macOS and Windows register URL schemes
+through an app bundle or an installer, which Monk does not build yet. There,
+pass the link as the argument: `monk-app 'monk://open?...'`.
 
 On Linux the build needs the WebKitGTK and GTK development packages, e.g.
 on Debian/Ubuntu:
@@ -48,8 +98,42 @@ click it for **turn into**, **duplicate**, **move up/down** and **delete**.
 A click on a task's box ticks it. Clicking under the last block starts a new
 one.
 
-The frontmatter is shown as a table of properties above the note. To change
-it, edit the `---` block, which works like any other block.
+**Properties** show above the note, each with a field for its type
+(`.obsidian/types.json`, the note's type definition, else the value): text,
+number, checkbox, date, date and time, a list (`a, b`), or a link
+(`[[Note]]`). Text, list and link fields suggest the values other notes use
+(and note titles for links). A change is written into the note's
+frontmatter on Enter or when the field loses focus, and saved like any
+edit; a value that does not fit the type is refused with a message. *Add a
+property* adds one; **Edit YAML** opens the `---` block as source.
+
+**Tables** are a grid. Click a cell to edit it (Tab moves on, Enter keeps,
+Esc drops the change). The toolbar under the table adds and removes rows
+and columns and steps a column's alignment; **Source** edits the Markdown.
+A table nobody changed is written back byte for byte; a changed one is
+padded so its columns line up.
+
+**Embeds** show what they point to: `![[Note]]` the note's body,
+`![[Note#Heading]]` that section, `![[Note#^id]]` that block (three embeds
+deep at most; embedded tasks cannot be ticked from there). `![[x.png]]`
+shows the image, `![[x.mp3]]` and `![[x.mp4]]` play, and `![[x.pdf]]` (or
+`![[x.pdf#page=3]]`) shows the PDF where the webview can. A ` ```base `
+block shows its views as tables, with the note as `this`. A missing target
+stays a link, marked unresolved.
+
+**Code, math and diagrams** are drawn in Rust: code blocks get syntax
+colours (75 languages), `$...$` and `$$...$$` become MathML, and
+` ```mermaid ` blocks become pictures. TeX with an error shows as its
+source. Block ids (`^id`) are hidden, as in Obsidian.
+
+**Hover** a link for a moment to preview its note; click the preview's title
+to open it.
+
+**Source mode** (Ctrl/Cmd+E, or *Source* beside the title) shows the whole
+note as one text box, saved like any edit. With `[app] vim = true` (or Vim
+keys in Settings), it has Vim's Normal, Insert and Visual modes: counts;
+`h j k l w b e 0 ^ $ gg G`; `d c y` with a motion or doubled; `x X r p P J`;
+`i a I A o O`; `v V`; `u` and `.`. Ctrl/Cmd chords stay the app's.
 
 ## Saving
 
@@ -59,7 +143,10 @@ The status line shows *Edited*, *Saving…* or *Saved*.
 - A save writes only if the file is still the version the app read
   (hash-checked, atomic), and the version it replaces goes to
   `.monk/history/` first, so `monk history` and `monk restore` can undo it
-  ([ADR 0008](adr/0008-history-snapshots.md)).
+  ([ADR 0008](adr/0008-history-snapshots.md)). While you type, the app keeps
+  one version per note per 5 minutes (`[history] save_interval_secs`), like
+  Obsidian's file recovery; a version written by another program is always
+  kept.
 - When another program changes the open note and you have no unsaved
   edits, the app loads the new version. If you have unsaved edits, the status
   line shows **Changed on disk since you opened it** with two choices:
@@ -68,54 +155,188 @@ The status line shows *Edited*, *Saving…* or *Saved*.
     saved in the history first.
 - The file list, backlinks and search follow changes made outside the app.
   While it runs, the app also brings the harness graph up to date after
-  every change, so `monk watch` is not needed alongside it.
+  every change, so `monk watch` is not needed alongside it. It keeps the
+  graph open in `relate serve` meanwhile, so `monk` commands run beside the
+  app write through it instead of waiting for the lock
+  ([ADR 0014](adr/0014-relate-transport.md)).
 
 ## Everything else
 
 | Key | Does |
 |---|---|
-| Ctrl/Cmd+O or P | Quick switcher: notes (by title, path or alias) and other files |
+| Ctrl/Cmd+P | Command palette: every command, with its key |
+| Ctrl/Cmd+O | Quick switcher: notes (by title, path or alias) and other files |
 | Ctrl/Cmd+N | New note. `Folder/Title` creates it in `Folder/` |
 | Ctrl/Cmd+D | Today's daily note (from `Templates/Daily.md` if there is one) |
+| Ctrl/Cmd+S | Save now |
+| Ctrl/Cmd+E | Source mode on or off |
 | Ctrl/Cmd+Shift+F | Search panel |
+| Ctrl/Cmd+Shift+L | Outline |
+| Ctrl/Cmd+Shift+B | Bookmark the open note, or remove its bookmark |
+| Ctrl/Cmd+Shift+O | Other vaults |
+| Ctrl/Cmd+, | Settings |
+| Ctrl/Cmd+W | Close the tab |
+| Ctrl/Cmd+Tab, Ctrl/Cmd+Shift+Tab | Next, previous tab |
+| Ctrl/Cmd+\\ | Split right |
+| Ctrl/Cmd+G | Graph view, in a new tab |
+| Ctrl/Cmd+Shift+A | Agent panel |
 | Esc | Close a dialog |
+
+These are defaults. `[app.hotkeys]` in `.monk/config.toml` changes them, by
+command id (the ids are in `crates/monk-app/src/commands.rs`):
+
+```toml
+[app.hotkeys]
+"pane.outline" = "Mod+Alt+O"   # Mod is Ctrl, or Cmd on macOS
+"note.save" = ""               # no key
+```
+
+When two commands want one key, the one you set keeps it.
+
+**Tabs and panes.** Opening a file shows it in the current tab;
+Ctrl/Cmd+click in the file list opens it in a new tab. A middle click or
+the x closes a tab. **Split** puts a new pane beside the current one
+(the palette also splits down, moves to the next pane and closes one);
+the pane you clicked last is the one files open in, and the others show
+read-only previews until you click them. **Stack** shows all of a pane's
+tabs at once, as columns that scroll sideways. The layout is kept in
+`.monk/workspace.json` and comes back when the vault opens again (tabs of
+files gone since are dropped, and so is a saved layout the app cannot
+read, without touching the others; a file that is not JSON at all is kept
+as `workspace.broken.json` before it is replaced). A note that could not
+be saved (it changed on disk, or the write failed) stays on screen: tabs
+and panes do not switch away from it until it is saved or reloaded. **Save or load a workspace** (palette)
+keeps the current layout under a name and switches between saved ones.
+
+**CSS snippets** restyle the app: put `.css` files in `.monk/snippets/`
+and turn them on in Settings (the switch writes `[app] snippets` and takes
+effect at once; **Reload** reads edited files again, as does the palette's
+**Reload CSS snippets**). A snippet may not load anything: one with
+`@import`, `image-set()` or a `url()` other than a `data:` image is refused
+with the reason, after its comments and escapes are taken out, and the
+page's CSP would block such a load anyway. The app's class names are not
+Obsidian's, so Obsidian themes do not apply.
+
+**The graph view** (Ctrl/Cmd+G, or **Graph** in the sidebar) opens in a
+tab of its own. It draws notes and their links from the harness graph:
+the best-connected notes of the vault (up to 300), or the notes within
+**Depth** links of the note named in **Around a note**. The query box
+narrows it with Cypher: a statement that returns note ids as `id`
+(`MATCH (n:Note) WHERE 'book' IN n.tags RETURN n.id AS id`), or the name
+of a query saved in `[queries]`. Queries run read-only, with a 20 second
+limit. **Tags** adds the tags as nodes. The wheel or the buttons zoom,
+dragging the background pans, hovering a note lights its links, and a
+click opens the note (Ctrl/Cmd+click: in a new tab). The positions are
+computed in Rust (`monk_view::layout`), so the page runs no script for it.
+The query and the layout run off the window's thread, so a slow query
+does not freeze the app.
+Without `relate` on PATH the view says so.
+
+**The right panel** has nine panes for the open note:
+- **Backlinks.**
+- **Links**: outgoing, including links in properties, and ones to notes not
+  created yet.
+- **Mentions**: places that name the note without linking to it.
+- **Outline**: click a heading to go there.
+- **Tags**: click one to search for it.
+- **Bookmarks.**
+- **History**: saved versions. Pick one to see what restoring it would
+  change, then **Restore this version**. That writes a hash-checked patch,
+  and the current text is saved to the history first.
+- **Search.**
+- **Agent**: ask Claude about the vault (see below).
+
+**The agent panel** (Ctrl/Cmd+Shift+A) is the same agent as `monk ask`,
+with the same tools and limits ([agent.md](agent.md)). Type a question and
+press Enter (Shift+Enter for a new line). The answer streams in as it is
+written, with the tools it called and, folded away, its thinking. When the
+agent wants to change a note it stops and shows the change as a diff:
+**Approve** writes it (a hash-checked patch, history included), **Edit**
+lets you change the text first, and **Reject** sends your reason back to
+the agent. Every decision is logged to `.monk/agent/approvals.jsonl`, as
+with `monk ask`. Writes that MCP clients queued (`monk mcp`) show up as a
+count; **Review** goes through them the same way. **New** starts a
+new session. The panel needs credentials: run `ant auth login`, or set
+`ANTHROPIC_API_KEY`; without them it says so and sends nothing.
+
+The sidebar shows bookmarked notes, pinned bases (bookmarked `.base` files)
+and recent notes above the file list. Bookmarks live in
+`.monk/bookmarks.toml`; recent notes and the layout live in
+`.monk/workspace.json`, which git ignores.
 
 - **Quick capture**: the box under the buttons. Ctrl/Cmd+Enter puts the text
   in the vault: a new note in `Inbox/`, or a line in today's daily note,
   as `[app] capture` says (see [configuration.md](configuration.md)).
   Outside the app, `monk capture` does the same; bind it to a system
   shortcut.
-- **`.base` files** open as their views (tabs over a table) and are
-  evaluated over the vault ([ADR 0007](adr/0007-base-files-for-database-views.md)).
+- **`.base` files** open as their views, a tab per view, evaluated over
+  the vault ([ADR 0007](adr/0007-base-files-for-database-views.md)). Each
+  view type draws its own way: `table` (the first column opens the row's
+  note, through a small arrow when that column is a property; click a
+  property cell to edit it; Enter or leaving the cell writes the note's
+  frontmatter, Esc drops the change), `cards` (a grid, with the view's `image` property as the cover),
+  `list`, `kanban` (a column per `groupBy` value; drag a card to another
+  column and only that property changes) and `calendar` (a month of the
+  view's `date` property, Monday first, with undated notes under it).
+  Every edit goes through the same hash-checked save as typing, history included.
+  A ` ```base ` block in a note draws the same way.
 - **Images** in the vault open in the window and embed in notes
-  (`![[x.png]]`). Other files (PDF, `.canvas`) are listed but not shown yet.
+  (`![[x.png]]`), as do audio, video and PDFs (see Editing).
+- **PDFs** open beside their highlights. The PDF itself is drawn by the
+  webview, from the app's `monkfile:` protocol: no PDF library is bundled
+  (pdfium needs native libraries, and a Rust renderer would only redraw
+  what the webview already shows). The webview does not tell the app
+  what you select, so a highlight is typed in: its page, the passage
+  (copy it from the page), and your note. Highlights go in a note next
+  to the PDF, `x.highlights.md` for `x.pdf`, made the first time (it
+  never replaces a file) and added to with the hash-checked save. Each
+  one is a quote callout linking to its page (`[[x.pdf#page=3|Page 3]]`),
+  so the note reads well in Obsidian too. A highlight's **Page** button
+  shows that page. Whether a page shows depends on the webview's PDF
+  support (WebKitGTK on Linux may show a link instead).
+- **Canvases** (`.canvas`, JSON Canvas) open as boards. Drag a card to
+  move it (a group takes the cards inside it along) and its bottom right
+  corner to resize it. Double-click a text card or a group to write in
+  it; Esc drops the change. Double-click a file card's title to open the
+  file in a new tab. **Add card** puts a text card in the middle of the
+  view, and the field next to it adds a note or file. Shift+click picks
+  more than one card: **Connect** joins two (with an arrow), **Group**
+  boxes them. Click a link to pick it and give it a label. **Colour**
+  sets one of the six JSON Canvas colours, Delete removes what is picked.
+  Drag the background to pan, and use the wheel or the buttons to zoom.
+  Every finished change is saved at once through the same hash-checked
+  save as a note (history included); keys Monk does not know stay in the
+  file, so Obsidian reads it as before. If the file changed on disk in
+  the meantime, the board reloads instead of overwriting it.
 - **Links**: a wikilink opens its note. A link to a note that does not exist
   creates it, as in Obsidian. Web links open in the browser.
 
 ## Security
 
 The window's Content Security Policy allows only Dioxus's own script and its
-websocket on `127.0.0.1`, inline styles, and `data:` images. Nothing is
-fetched: no CDN, no fonts, no remote images. Remote images in notes show as
-links. The page cannot navigate away. Note text is always inserted as text,
-never parsed as HTML (a test checks this).
+websocket on `127.0.0.1`, inline styles, `data:` images, and audio, video
+and PDFs from the app's `monkfile:` protocol. That protocol serves only
+files the app shared for an embed, by number (never by path), with byte
+ranges for seeking. Nothing is fetched: no CDN, no fonts, no remote images.
+Remote images in notes show as links. The page cannot navigate away. Note
+text is always inserted as text, never parsed as HTML (a test checks this).
+Math is a tree of MathML elements built in Rust from an allowlist, and
+Mermaid pictures are SVG rebuilt from an allowlist (no script, no links, no
+outside references) and shown as `data:` images.
 
 ## Not there yet
 
 These are tracked in [PLAN.md](../PLAN.md), phase 4:
 
-- several vaults in one session (vault switcher);
+- several vaults in one window (each vault opens a window of its own);
+- `monk://` registration on macOS and Windows (no app bundle or installer yet);
 - a tray icon and a global capture hotkey;
-- tabs and split panes;
-- the outline, tags and bookmarks panes;
-- editing base cells, and the board, cards and calendar views;
-- the canvas editor, the PDF viewer and the graph view in the app;
-- source-mode syntax highlighting and Vim mode.
+- syntax colours inside source mode (code blocks are coloured in live preview).
 
 ## Code
 
 | Crate | Job |
 |---|---|
-| `monk-app` | Vault state behind the window: scan, saves, views, capture, watching, graph sync |
-| `monk-editor` | The editor model: blocks, moves, turn into, live-preview rendering, slash menu, triggers, fuzzy matching. No GUI |
+| `monk-app` | Vault state behind the window: scan, saves, views (cell edits, board moves), capture, watching, graph sync, the recent-vault list, deep links, settings, embeds, typed property fields, the media asset server, tabs and splits, the graph view's query and layout, canvas edits |
+| `monk-editor` | The editor model: blocks, moves, turn into, live-preview rendering, slash menu, triggers, fuzzy matching, tables, Vim keys, and the bundled renderers (syntect highlighting, math-core MathML, mermaid-rs-renderer SVG). No GUI |
 | `monk-desktop` | The `monk-app` binary: Dioxus components (`ui/`), signals (`state.rs`), actions on them (`actions.rs`), and `bridge.rs`, which holds the app's only two lines of JavaScript |

@@ -8,6 +8,7 @@
 //! path or content), and `%%comments%%` are dropped, so a page never
 //! reveals a private note or a hidden remark.
 
+pub mod bundle;
 mod html;
 mod pdf;
 

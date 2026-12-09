@@ -27,5 +27,6 @@ rustc-ice-*.txt
 .env
 *.env
 !.env.example
-/examples/vault/.monk/
+/examples/vault/.monk/*
+!/examples/vault/.monk/types/
 /.neo4j/

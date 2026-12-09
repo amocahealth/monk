@@ -3,6 +3,12 @@
 The schema lives in code in `crates/monk-graph/src/schema.rs`. This page is
 the prose version. **Change both together.**
 
+Monk has two graphs with two schemas. The harness graph in `.monk/graph` is
+one vault's, mostly derived from it; Neo4j long-term memory holds what you
+promote from every vault ([below](#neo4j-long-term-memory)).
+
+![The harness graph's schema: Note at the centre, linked to Tag, Type, Missing, File, Block, Date, Task and Canvas (the vault projection), Chunk and SUGGESTED_LINK (semantic search), and Entity, Observation and Session (the agent's working memory).](diagrams/harness-schema.svg)
+
 ## Identity
 
 A note's id is its vault-relative path, `/`-separated, without `.md`:
@@ -13,12 +19,19 @@ the node and whatever is attached to it survive, and the old id goes into
 `former_ids`. Links that still use the old name are fixed only through
 `monk fix-links` (see [cli.md](cli.md#renames)).
 
-## Harness graph: vault projection (today)
+## Harness graph: vault projection
 
 ```
-(:Note)-[:LINKS_TO {kind, heading, alias}]->(:Note)
-(:Note)-[:LINKS_TO {kind, heading, alias}]->(:Missing)
+(:Note)-[:LINKS_TO {kind, heading, block, alias, via, order}]->(:Note)
+(:Note)-[:LINKS_TO {kind, heading, block, alias, via, order}]->(:Missing)
+(:Note)-[:LINKS_TO {kind, ...}]->(:File)
+(:Note)-[:HAS_BLOCK]->(:Block)
+(:Canvas)-[:CONTAINS {node, via}]->(:Note|:File|:Missing)
+(:Note|:File|:Missing)-[:CANVAS_EDGE {canvas, id, label}]->(:Note|:File|:Missing)
 (:Note)-[:TAGGED]->(:Tag)
+(:Note)-[:OF_TYPE]->(:Type)
+(:Note)-[:ON_DAY {via}]->(:Date)
+(:Note)-[:HAS_TASK]->(:Task)-[:DUE_ON]->(:Date)
 ```
 
 ### `Note`
@@ -32,8 +45,15 @@ the node and whatever is attached to it survive, and the old id goes into
 | `aliases` | list<string> | Frontmatter `aliases` |
 | `body` | string | Markdown without frontmatter (full-text indexed) |
 | `frontmatter` | string | Frontmatter as a JSON string (nested maps can't be property values) |
-| `hash` | string | BLAKE3 of the file; unchanged hash means the node is skipped on sync |
+| `hash` | string | BLAKE3 of the file; unchanged hash (and `props_hash`) means the node is skipped on sync |
+| `props_hash` | string | BLAKE3 of the note's type, typed properties, days and the files its links reach: changes when `.obsidian/types.json`, `.monk/types/`, the daily-note settings or an added or removed attachment change what an unchanged file means |
+| `type` | string | The note type (`type: Book`), spelled as its definition spells it; absent without one |
+| `p_<property>` | as typed | Each frontmatter property but `tags`, `aliases` and `type`, by its type ([vault-format.md](vault-format.md#properties-and-types)): text and link targets as strings, numbers, booleans, dates as `YYYY-MM-DD` and datetimes as `YYYY-MM-DDTHH:MM:SS` strings (they sort and compare as text; `date(n.p_due)` makes a date), lists of strings. A value that does not fit its type is stored as written, and a map or mixed list as JSON text. Gone from the node when gone from the frontmatter |
 | `word_count` | int | Words outside code blocks |
+| `base_blocks` | list<string> | The YAML of each ` ```base ` block in the body, in order: views embedded in the note (`monk base NOTE.md --block N`) |
+| `callouts` | list<string> | The kind of each callout (`> [!tip]`), lower-cased, in order |
+| `footnotes` | list<string> | The names of the footnotes defined (`[^1]:`) |
+| `highlights` | list<string> | The text of each `==highlight==` |
 | `former_ids` | list<string> | Ids the note had before it was renamed, oldest first; never contains the current id. Absent until the first rename |
 | `indexed_at` | datetime | When the node was last written |
 
@@ -43,8 +63,18 @@ the node and whatever is attached to it survive, and the old id goes into
 |---|---|---|
 | `Tag` | `name` (**unique**) | `project`, `area/health`, … |
 | `Missing` | `name` (**unique**) | A `[[link]]` target with no note, as written. Shows notes you have linked to but not yet written |
+| `Type` | `name` (**unique**) | A note type in use (`Book`); types defined in `.monk/types/` but used by no note have no node |
+| `Date` | `day` (**unique**) | A day, `YYYY-MM-DD`, that a note or task is on. Gone when nothing is on it |
+| `File` | `path` (**unique**), `name`, `ext` | An attachment that a note links or embeds: any file but a note. Gone when no note links it |
+| `Block` | `id` (**unique**), `note_id`, `block_id`, `line`, `text` | A block with an id (`^edges`) ([vault-format.md](vault-format.md#what-monk-reads)). `id` is `<note id>#^<block id>`; rewritten whenever the note is |
+| `Canvas` | `path` (**unique**), `name`, `nodes`, `edges`, `cards`, `groups`, `urls` | A `.canvas` file: counts of its nodes and edges, the text of its text cards, its group labels and link-card URLs |
+| `Task` | `id` (**unique**), `note_id`, `ordinal`, `line`, `text`, `status`, `mark`, `due`, `scheduled`, `start`, `done`, `block` | A `- [ ]` item ([vault-format.md](vault-format.md#tasks)). `id` is `<note id>#<ordinal>` (the task's place among the note's tasks, from 1), so it changes when tasks above it come and go; the note's tasks are rewritten whenever the note is. `status` is `todo`, `done`, `in_progress`, `cancelled` or `other`; dates are `YYYY-MM-DD` strings |
 
-Orphaned `Tag` and `Missing` nodes are deleted at the end of every sync.
+Orphaned `Tag`, `Missing`, `Type`, `Date` and `File` nodes are deleted at the end of every sync (a `File` or `Missing` a canvas shows is not orphaned).
+
+`(:Meta {key: 'index', version})` records which indexing wrote the graph
+(`INDEX_VERSION`, now 6); a sync that finds another version rewrites every note and
+edge.
 
 ### `LINKS_TO`
 
@@ -52,10 +82,34 @@ Orphaned `Tag` and `Missing` nodes are deleted at the end of every sync.
 |---|---|
 | `kind` | `link` (`[[x]]`, `[t](x.md)`) or `embed` (`![[x]]`) |
 | `heading` | `Goals` in `[[x#Goals]]`, else absent |
+| `block` | `edges` in `[[x#^edges]]`, else absent. The edge goes to the note; `(:Note {id: x})-[:HAS_BLOCK]->(:Block {block_id: 'edges'})` is the block |
 | `alias` | `the plan` in `[[x\|the plan]]`, else absent |
+| `via` | The frontmatter property the link is the value of (`author` for `author: "[[Jane]]"`); absent for links in the body |
+| `order` | The link's position in that property's list, from 0 (a collection's `items`); absent for a single value |
 
-Embeds of non-Markdown files (`![[diagram.png]]`) are attachments and create no
-edge (attachment nodes are planned).
+### `ON_DAY`, `HAS_TASK`, `DUE_ON`
+
+`ON_DAY.via` says how the note is on the day: `daily` (it is that day's
+daily note, by the vault's daily-note folder and format), `link` (a link in
+the body to that day's daily note, or to a plain `YYYY-MM-DD`), or the name
+of the date property or the property whose link names the day
+(`finished`). Each note has one `HAS_TASK` per task; a task with a due date
+is `DUE_ON` that day. Because daily-note settings decide `ON_DAY`, the
+note's days count towards `props_hash`.
+
+A link or embed of a file that is not a note (`![[diagram.png]]`,
+`[report](docs/q3.pdf)`) goes to its `File` node; one to a file that does not
+exist goes to `Missing`, like a note link.
+
+### `CONTAINS`, `CANVAS_EDGE`
+
+A canvas `CONTAINS` what its file cards show (`via: 'file'`, `node` the
+card's id) and what the `[[links]]` in its text cards reach (`via: 'link'`).
+A path that is no note or file goes to `Missing` (a note by its id, as a
+link would). An edge between two file cards is a `CANVAS_EDGE` between what
+they show, with the canvas's path, the edge's id and label. Canvases are
+rewritten whenever any of them, or what they resolve to, changed;
+`(:Meta {key: 'canvas', hash})` records what was written.
 
 ### Indexes and constraints
 
@@ -64,42 +118,99 @@ edge (attachment nodes are planned).
 | `note_id` | uniqueness | `Note.id` |
 | `tag_name` | uniqueness | `Tag.name` |
 | `missing_name` | uniqueness | `Missing.name` |
+| `type_name` | uniqueness | `Type.name` |
+| `meta_key` | uniqueness | `Meta.key` |
+| `date_day` | uniqueness | `Date.day` |
+| `task_id` | uniqueness | `Task.id` |
+| `block_id` | uniqueness | `Block.id` |
+| `file_path` | uniqueness | `File.path` |
+| `canvas_path` | uniqueness | `Canvas.path` |
 | `note_title` | range | `Note.title` |
 | `note_text` | full-text | `Note.title`, `Note.body` |
 
 Every label that may be promoted to Neo4j **must** have a uniqueness constraint:
 `relate push` uses it as the merge key.
 
-## Harness graph: agent working memory (phase 3, draft)
+## Harness graph: agent working memory
 
-| Label | Key | Meaning |
+Written only when you approve a `remember` (and a `Session` per
+conversation); `monk index` never writes or deletes these labels. Each write
+is also a line in `.monk/agent/memory.jsonl` or `.monk/agent/sessions/`, and
+`monk index` replays those logs into a graph that has no working memory
+(a deleted or rebuilt store) ([ADR 0013](adr/0013-working-memory-storage.md)).
+Code: `crates/monk-graph/src/working.rs`.
+
+| Label | Key | Properties |
 |---|---|---|
-| `Session` | `id` | One agent conversation |
-| `Entity` | `key` (`type:normalized-name`) | A person, project, organization, concept or place found in notes |
-| `Observation` | `id` | A dated statement the agent derived, with its source |
-| `Chunk` | `id` (`note-id#n`) | A slice of a note body with an `embedding` vector, for semantic search |
+| `Session` | `id` | `title` (the first question), `model`, `started_at` |
+| `Entity` | `key` (`<kind>:<name>`, lower-cased) | `kind` (person, project, ...), `name` |
+| `Observation` | `id` (hash of text, entities, notes) | `text`, `at`, `session`, `note_ids` (kept even after the notes are gone) |
 
 | Relationship | Meaning |
 |---|---|
-| `(:Note)-[:MENTIONS]->(:Entity)` | Entity extraction |
+| `(:Note)-[:MENTIONS]->(:Entity)` | The note mentions the entity |
 | `(:Observation)-[:ABOUT]->(:Entity)` | What a statement concerns |
 | `(:Observation)-[:FROM]->(:Note\|:Session)` | Provenance |
-| `(:Note)-[:HAS_CHUNK]->(:Chunk)` | Retrieval units |
-| `(:Note)-[:SUGGESTED_LINK {score, status}]->(:Note)` | Link suggestions waiting for your review |
 
-`monk index` never touches these labels.
+| Constraint | Kind | On |
+|---|---|---|
+| `session_id` | uniqueness | `Session.id` |
+| `entity_key` | uniqueness | `Entity.key` |
+| `observation_id` | uniqueness | `Observation.id` |
 
-## Neo4j long-term memory (phase 2, draft)
+## Semantic search
 
-Same labels as the harness graph, plus provenance on every node:
+Written by `monk index` when an embedder is set up ([ADR 0012](adr/0012-embedding-provider.md)).
+Derived from the vault, so `monk index` rebuilds it; never promoted to Neo4j.
+Code: `crates/monk-graph/src/semantic.rs`.
 
-| Property | Meaning |
+| Label | Key | Properties |
+|---|---|---|
+| `Chunk` | `id` (`<note id>#<ordinal>`) | `note_id`, `ordinal`, `heading`, `text`, `line` (the chunk's first line in the file, from 1; kept current when lines above it change), `hash` (BLAKE3 of the model name and the embedded text), `embedding` (unit vector) |
+| `Meta {key: 'embed'}` | `key` | `model`, `dim`: what the chunks were embedded with |
+
+| Relationship | Meaning |
 |---|---|
-| `vault` | Name of the vault it came from |
-| `source_id` | `Note.id` (or entity key) in that vault |
-| `promoted_at` | First promotion time |
-| `updated_at` | Last promotion time (used with `relate push --updated-at`) |
-| `archived` | `true` once the source is gone; never deleted automatically |
+| `(:Note)-[:HAS_CHUNK]->(:Chunk)` | The note's text, cut by heading and paragraph |
+| `(:Note)-[:SUGGESTED_LINK {score, status, rank}]->(:Note)` | `monk suggest-links`: alike, not linked. `status`: `open`, `applied`, `dismissed`; only `open` ones are recomputed. `rank`: its number in the last listing (from 1), cleared from settled edges at the next one |
 
-Merge keys in Neo4j are composite: `(vault, source_id)` for notes, `key` for
-entities, so that entities shared between vaults merge into one node.
+| Index | Kind | On |
+|---|---|---|
+| `chunk_id` | uniqueness | `Chunk.id` |
+| `chunk_embedding` | vector, cosine, the model's dimension | `Chunk.embedding` |
+
+A chunk is embedded again only when its hash changes. A different model (or
+dimension) drops every chunk and the vector index, then rebuilds them.
+`SUGGESTED_LINK` edges survive re-indexing (sync never deletes them, except
+with their note), so a dismissal holds until the store is rebuilt.
+
+## Neo4j long-term memory
+
+Written by `monk promote` ([memory.md](memory.md)). Its own schema, not the
+harness graph's: keys name the vault. Code: `crates/monk-memory/src/promote.rs`.
+
+| Label | Key | Properties |
+|---|---|---|
+| `Note` | `key` = `<vault>:<note id>` | `vault`, `source_id` (the note id), `path`, `title`, `type`, `tags`, `aliases`, `properties` (JSON string), `updated_at`, `promoted_at`, `body` (only when bodies are promoted), `archived_at` (once the note left its vault) |
+| `Entity` | `key` = `<type>:<title>` lower-cased, or the note's `entity_key` | `kind` (the type), `name` |
+| `Tag` | `name` | |
+
+| Relationship | Meaning |
+|---|---|
+| `(:Note)-[:ABOUT]->(:Entity)` | A typed note is about its entity |
+| `(:Note)-[:MENTIONS]->(:Entity)` | The note links to a typed note |
+| `(:Note)-[:LINKS_TO]->(:Note)` | A link between two promoted notes |
+| `(:Note)-[:TAGGED]->(:Tag)` | |
+
+Every relationship carries `promoted_at`, the run that wrote it; a
+promotion removes the pushed notes' relationships from earlier runs.
+Times are ISO-8601 UTC strings (`2026-12-08T06:20:44Z`).
+
+| Constraint | Kind | On |
+|---|---|---|
+| `monk_note_key` | uniqueness | `Note.key` |
+| `monk_entity_key` | uniqueness | `Entity.key` |
+| `monk_tag_name` | uniqueness | `Tag.name` |
+
+They are `relate push`'s merge keys. An entity key does not name a vault,
+so entities shared between vaults merge into one node; a note key does.

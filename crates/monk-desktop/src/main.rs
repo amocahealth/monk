@@ -19,50 +19,94 @@ use std::process::ExitCode;
 
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
+use monk_app::deeplink;
+use monk_app::recent::Recent;
 use monk_core::find_vault_root;
 
 use crate::session::Session;
+use crate::ui::vaults::RecentStore;
 
-const USAGE: &str = "usage: monk-app [VAULT]\n\
-    Opens the Monk vault at VAULT, else $MONK_VAULT, else the vault around the current folder.";
+const USAGE: &str = "usage: monk-app [VAULT | monk://open?vault=NAME&note=PATH]\n\
+    Opens the Monk vault at VAULT, else $MONK_VAULT, else the vault around the current folder,\n\
+    else a window to pick or make one.";
+
+/// What the window shows first.
+#[derive(Debug, PartialEq)]
+enum Start {
+    Vault {
+        root: PathBuf,
+        note: Option<String>,
+    },
+    /// No vault to open: the welcome screen, with the reason when there is one.
+    Welcome(Option<String>),
+}
 
 fn main() -> ExitCode {
-    let root = match vault_arg(std::env::args().skip(1).collect()) {
-        Ok(root) => root,
+    let recent = Recent::user();
+    let start = match start(std::env::args().skip(1).collect(), &recent) {
+        Ok(start) => start,
         Err(msg) => {
             eprintln!("{msg}");
             return ExitCode::from(2);
         }
     };
+    let store = RecentStore(recent.clone());
+    let (root, note) = match start {
+        Start::Vault { root, note } => (root, note),
+        Start::Welcome(why) => return welcome(why, store),
+    };
     let session = match Session::open(&root) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("monk-app: {e}");
-            return ExitCode::FAILURE;
+            return welcome(Some(e), store);
         }
     };
+    if let Err(e) = recent.touch(&root) {
+        eprintln!("monk-app: cannot remember this vault: {e}");
+    }
     let name = session.name.clone();
     dioxus::LaunchBuilder::desktop()
-        .with_cfg(desktop_config(&name))
+        .with_cfg(desktop_config(&format!("{name} — Monk")))
         .with_context(session)
+        .with_context(store)
+        .with_context(ui::StartNote(note))
         .launch(ui::App);
     ExitCode::SUCCESS
 }
 
-/// The vault to open: the argument, `$MONK_VAULT`, or the nearest folder
-/// with a `.monk/` above the current one.
-fn vault_arg(args: Vec<String>) -> Result<PathBuf, String> {
+fn welcome(why: Option<String>, store: RecentStore) -> ExitCode {
+    dioxus::LaunchBuilder::desktop()
+        .with_cfg(desktop_config("Monk"))
+        .with_context(ui::vaults::WelcomeNote(why))
+        .with_context(store)
+        .launch(ui::vaults::Welcome);
+    ExitCode::SUCCESS
+}
+
+/// The vault to open: the argument (a folder or a `monk://` link), then
+/// `$MONK_VAULT`, then the nearest folder with a `.monk/` above the current
+/// one. With none, or a link that cannot be followed, the welcome screen.
+fn start(args: Vec<String>, recent: &Recent) -> Result<Start, String> {
+    let vault = |root| Start::Vault { root, note: None };
     match args.as_slice() {
         [flag] if flag == "-h" || flag == "--help" => Err(USAGE.to_owned()),
-        [path] => Ok(PathBuf::from(path)),
-        [] => std::env::var_os("MONK_VAULT")
+        [link] if deeplink::is_link(link) => Ok(match deeplink::parse(link, recent) {
+            Ok(l) => Start::Vault {
+                root: l.vault,
+                note: l.note,
+            },
+            Err(e) => Start::Welcome(Some(format!("Cannot open {link}: {e}"))),
+        }),
+        [path] => Ok(vault(PathBuf::from(path))),
+        [] => Ok(std::env::var_os("MONK_VAULT")
             .map(PathBuf::from)
             .or_else(|| {
                 std::env::current_dir()
                     .ok()
                     .and_then(|d| find_vault_root(&d))
             })
-            .ok_or_else(|| format!("monk-app: no vault here\n{USAGE}")),
+            .map_or(Start::Welcome(None), vault)),
         _ => Err(USAGE.to_owned()),
     }
 }
@@ -71,35 +115,59 @@ fn vault_arg(args: Vec<String>) -> Result<PathBuf, String> {
 /// interpreter (inline, plus `eval` for the caret bridge), which receives
 /// its DOM updates over a websocket on loopback (a random port and a
 /// secret key per window); images are `data:` URLs made by Rust from vault
-/// files. Nothing else loads: no network, no `file:`, no remote fonts.
-pub const CSP: &str = "default-src 'none'; \
-    script-src 'self' 'unsafe-inline' 'unsafe-eval' dioxus:; \
-    style-src 'self' 'unsafe-inline'; \
-    img-src data:; \
-    connect-src 'self' dioxus: ipc: ws://127.0.0.1:*; \
-    base-uri 'none'; form-action 'none'";
+/// files; audio, video and PDFs come from the `monkfile` protocol, which
+/// serves only files the app shared for an embed. Nothing else loads: no
+/// network, no `file:`, no remote fonts.
+pub fn csp() -> String {
+    let files = actions::ASSET_SOURCE;
+    format!(
+        "default-src 'none'; \
+         script-src 'self' 'unsafe-inline' 'unsafe-eval' dioxus:; \
+         style-src 'self' 'unsafe-inline'; \
+         img-src data:; \
+         media-src {files}; \
+         object-src {files}; \
+         connect-src 'self' dioxus: ipc: ws://127.0.0.1:*; \
+         base-uri 'none'; form-action 'none'"
+    )
+}
 
 /// The window and page: CSP, the stylesheet (compiled in), and a
 /// navigation handler that refuses every page change, so a link can never
 /// replace the app. Web links open in the system browser instead (see
 /// `open::external`).
-fn desktop_config(vault: &str) -> Config {
+fn desktop_config(title: &str) -> Config {
     let head = format!(
         "<meta charset=\"utf-8\">\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\">\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"{}\">\
          <meta name=\"color-scheme\" content=\"light dark\">\
          <style>{}</style>",
+        csp(),
         include_str!("../assets/monk.css")
     );
     Config::new()
         .with_window(
             WindowBuilder::new()
-                .with_title(format!("{vault} — Monk"))
+                .with_title(title)
                 .with_inner_size(LogicalSize::new(1280.0, 820.0))
                 .with_min_inner_size(LogicalSize::new(720.0, 480.0)),
         )
         .with_custom_head(head)
+        .with_custom_protocol("monkfile", |_, request| {
+            let range = request.headers().get("range").and_then(|v| v.to_str().ok());
+            let reply = actions::ASSETS.serve(request.uri().path(), range);
+            let mut response = dioxus::desktop::wry::http::Response::builder().status(reply.status);
+            for (name, value) in reply.headers {
+                response = response.header(name, value);
+            }
+            response
+                .body(std::borrow::Cow::Owned(reply.body))
+                .unwrap_or_default()
+        })
         .with_disable_context_menu(true)
+        // On Windows, wry's file-drop handler swallows HTML drag and drop
+        // (the board's cards, canvas cards); the app takes no file drops.
+        .with_disable_drag_drop_handler(cfg!(windows))
         .with_navigation_handler(|_| false)
         .with_menu(None)
 }
@@ -110,19 +178,54 @@ mod tests {
 
     #[test]
     fn vault_argument() {
-        assert_eq!(vault_arg(vec!["/v".into()]), Ok(PathBuf::from("/v")));
-        assert!(vault_arg(vec!["--help".into()]).is_err());
-        assert!(vault_arg(vec!["a".into(), "b".into()]).is_err());
+        let dir = tempfile::tempdir().unwrap();
+        let recent = Recent::new(dir.path());
+        let start = |a: &[&str]| start(a.iter().map(|s| s.to_string()).collect(), &recent);
+        assert_eq!(
+            start(&["/v"]),
+            Ok(Start::Vault {
+                root: PathBuf::from("/v"),
+                note: None
+            })
+        );
+        assert!(start(&["--help"]).is_err());
+        assert!(start(&["a", "b"]).is_err());
+        // A link to a vault never opened shows the welcome screen, saying why.
+        let Ok(Start::Welcome(Some(why))) = start(&["monk://open?vault=Elsewhere"]) else {
+            panic!("welcome expected");
+        };
+        assert!(why.contains("not a vault you have opened"), "{why}");
+        let vault = dir.path().join("Notes");
+        std::fs::create_dir_all(vault.join(".monk")).unwrap();
+        std::fs::write(vault.join("A.md"), "# A\n").unwrap();
+        recent.touch(&vault).unwrap();
+        assert_eq!(
+            start(&["monk://open?vault=Notes&note=A"]),
+            Ok(Start::Vault {
+                root: vault.canonicalize().unwrap(),
+                note: Some("A.md".into())
+            })
+        );
+    }
+
+    #[test]
+    fn the_linux_entry_handles_monk_links() {
+        let entry = include_str!("../packaging/linux/monk.desktop");
+        assert!(entry.contains("MimeType=x-scheme-handler/monk;"));
+        assert!(entry.contains("Exec=monk-app %u"));
     }
 
     #[test]
     fn the_page_loads_nothing_remote() {
         let css = include_str!("../assets/monk.css");
-        for page in [css, CSP] {
+        // The only http(s) source a page may name is the asset protocol's
+        // host, on the platforms that serve custom protocols over http.
+        let csp = csp().replace(actions::ASSET_ORIGIN, "");
+        for page in [css, csp.as_str()] {
             assert!(!page.contains("http://") && !page.contains("https://"));
             assert!(!page.contains("@import") && !page.contains("url("));
         }
-        assert!(CSP.contains("default-src 'none'"));
+        assert!(csp.contains("default-src 'none'"));
     }
 
     /// The webview may read the page as Latin-1 (the charset meta can come

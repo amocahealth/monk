@@ -52,7 +52,7 @@ pub struct Subgraph {
     pub truncated: bool,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct MapOptions {
     /// Hops from the center (ignored for whole-vault maps).
     pub depth: u32,
@@ -60,6 +60,10 @@ pub struct MapOptions {
     pub limit: usize,
     /// Add a node per tag, linked to its notes.
     pub tags: bool,
+    /// Only these notes (ids) appear, besides the center; missing notes
+    /// appear when a note in scope links to them. `None`: every note.
+    /// Build it with [`scope`].
+    pub scope: Option<HashSet<String>>,
 }
 
 impl Default for MapOptions {
@@ -68,8 +72,92 @@ impl Default for MapOptions {
             depth: 2,
             limit: 300,
             tags: false,
+            scope: None,
         }
     }
+}
+
+/// Which notes a map may show. Each field that is set must match (AND);
+/// the values inside one field are alternatives (OR).
+#[derive(Debug, Clone, Default)]
+pub struct MapFilter {
+    /// Tags, without `#`; a tag also matches its nested tags (`a` matches `a/b`).
+    pub tags: Vec<String>,
+    /// Vault-relative folders; a note matches if it is anywhere below one.
+    pub folders: Vec<String>,
+    /// A read-only Cypher statement returning note ids in an `id` column.
+    pub query: Option<String>,
+}
+
+impl MapFilter {
+    pub fn is_empty(&self) -> bool {
+        self.tags.is_empty() && self.folders.is_empty() && self.query.is_none()
+    }
+}
+
+/// The ids of the notes that pass `filter`, for [`MapOptions::scope`];
+/// `None` if the filter is empty. Run it on a read-only handle: the
+/// filter's query is user-written.
+pub fn scope(relate: &Relate, filter: &MapFilter) -> Result<Option<HashSet<String>>, GraphError> {
+    if filter.is_empty() {
+        return Ok(None);
+    }
+    let mut sets: Vec<HashSet<String>> = Vec::new();
+    if !filter.tags.is_empty() {
+        let tags: Vec<String> = filter
+            .tags
+            .iter()
+            .map(|t| t.trim().trim_start_matches('#').to_lowercase())
+            .collect();
+        let rows = relate.query(
+            "MATCH (n:Note)
+             WHERE any(x IN n.tags WHERE x IN $tags OR any(t IN $tags WHERE x STARTS WITH t + '/'))
+             RETURN n.id AS id",
+            &params! { "tags" => tags },
+        )?;
+        sets.push(ids_of(&rows));
+    }
+    if !filter.folders.is_empty() {
+        let folders: Vec<String> = filter
+            .folders
+            .iter()
+            .map(|f| {
+                let f = f.trim().replace('\\', "/");
+                let f = f.trim_matches('/');
+                // The vault root (`/` or `.`) holds every note.
+                if f.is_empty() || f == "." {
+                    String::new()
+                } else {
+                    format!("{f}/")
+                }
+            })
+            .collect();
+        let rows = relate.query(
+            "MATCH (n:Note) WHERE any(f IN $folders WHERE n.path STARTS WITH f) RETURN n.id AS id",
+            &params! { "folders" => folders },
+        )?;
+        sets.push(ids_of(&rows));
+    }
+    if let Some(query) = &filter.query {
+        let rows = relate.query(query, &params! {})?;
+        if rows.iter().any(|r| !r.contains_key("id")) {
+            return Err(GraphError::Query {
+                code: "validation_error".into(),
+                message: "a map query must return note ids in a column named `id`".into(),
+                retryable: false,
+            });
+        }
+        sets.push(ids_of(&rows));
+    }
+    let mut sets = sets.into_iter();
+    let first = sets.next().unwrap_or_default();
+    Ok(Some(sets.fold(first, |acc, s| {
+        acc.intersection(&s).cloned().collect()
+    })))
+}
+
+fn ids_of(rows: &[Row]) -> HashSet<String> {
+    rows.iter().filter_map(|r| str_of(r, "id")).collect()
 }
 
 /// The RETURN columns describing node `b`, shared by the queries below.
@@ -111,7 +199,7 @@ pub fn neighborhood(
         }
         let rows = relate.query(
             concat!(
-                "UNWIND $frontier AS k MATCH (:Note {id: k})-[:LINKS_TO]-(b) RETURN DISTINCT ",
+                "UNWIND $frontier AS k MATCH (:Note {id: k})-[:LINKS_TO]-(b) WHERE b:Note OR b:Missing RETURN DISTINCT ",
                 node_fields!(),
                 " ORDER BY key"
             ),
@@ -122,7 +210,7 @@ pub fn neighborhood(
             let Some(node) = node_from_row(row, Some(depth)) else {
                 continue;
             };
-            if seen.contains(&node.key) {
+            if seen.contains(&node.key) || !in_scope(&opts, &node) {
                 continue;
             }
             if seen.len() >= opts.limit {
@@ -145,17 +233,39 @@ pub fn neighborhood(
     Ok(Some(finish(g, edges, opts.tags)))
 }
 
+fn in_scope(opts: &MapOptions, node: &MapNode) -> bool {
+    match (&opts.scope, node.kind) {
+        (Some(scope), NodeKind::Note) => scope.contains(&node.key),
+        _ => true,
+    }
+}
+
 /// The best-connected notes of the whole vault (and the missing notes they
 /// point to), up to `opts.limit`, with every link among them.
 pub fn whole_vault(relate: &Relate, opts: MapOptions) -> Result<Subgraph, GraphError> {
-    let rows = relate.query(
-        concat!(
-            "MATCH (b) WHERE b:Note OR b:Missing RETURN ",
-            node_fields!(),
-            ", COUNT { (b)-[:LINKS_TO]-() } AS degree ORDER BY degree DESC, key LIMIT $limit"
-        ),
-        &params! { "limit" => opts.limit + 1 },
-    )?;
+    let rows = match &opts.scope {
+        None => relate.query(
+            concat!(
+                "MATCH (b) WHERE b:Note OR b:Missing RETURN ",
+                node_fields!(),
+                ", COUNT { (b)-[:LINKS_TO]-() } AS degree ORDER BY degree DESC, key LIMIT $limit"
+            ),
+            &params! { "limit" => opts.limit + 1 },
+        )?,
+        Some(scope) => {
+            let mut ids: Vec<&String> = scope.iter().collect();
+            ids.sort();
+            relate.query(
+                concat!(
+                    "MATCH (b) WHERE (b:Note AND b.id IN $ids) OR (b:Missing AND EXISTS {
+                       MATCH (a:Note)-[:LINKS_TO]->(b) WHERE a.id IN $ids }) RETURN ",
+                    node_fields!(),
+                    ", COUNT { (b)-[:LINKS_TO]-() } AS degree ORDER BY degree DESC, key LIMIT $limit"
+                ),
+                &params! { "ids" => ids, "limit" => opts.limit + 1 },
+            )?
+        }
+    };
     let mut g = Subgraph {
         truncated: rows.len() > opts.limit,
         ..Subgraph::default()
@@ -183,7 +293,7 @@ fn add_edges_among(
         .collect();
     let rows = relate.query(
         "UNWIND $ids AS id
-         MATCH (a:Note {id: id})-[r:LINKS_TO]->(b)
+         MATCH (a:Note {id: id})-[r:LINKS_TO]->(b) WHERE b:Note OR b:Missing
          RETURN a.id AS from_key, r.kind AS kind,
                 CASE WHEN b:Note THEN b.id ELSE '?' + b.name END AS key",
         &params! { "ids" => ids },

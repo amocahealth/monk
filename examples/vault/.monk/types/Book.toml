@@ -1,0 +1,12 @@
+# A book read, being read or to read. `monk new Book "Title"` creates one.
+folder = "Books"
+template = "Templates/Book.md"
+icon = "book"
+
+[properties]
+author = { type = "link", required = true }
+status = { type = "text", required = true }
+rating = "number"
+genres = "multitext"
+finished = "date"
+cover = "text"

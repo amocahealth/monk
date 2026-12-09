@@ -9,8 +9,10 @@ tidy your notes. Any change it wants to make to a file waits for your approval.
 
 > **Status: early (v0.1).** The vault indexer, the Relate harness graph, the
 > `monk` CLI and a first desktop app ([docs/app.md](docs/app.md)) work today.
-> More of Obsidian and AnyType's features (typed notes, more database views,
-> canvas), Neo4j long-term memory and the agent are planned. See
+> Neo4j long-term memory ([docs/memory.md](docs/memory.md)) and the agent
+> (`monk ask`, `monk chat`, [docs/agent.md](docs/agent.md)) work, with
+> semantic search (a local model), link suggestions and an MCP server for
+> other agents (`monk mcp`); more of the app is planned. See
 > [PLAN.md](PLAN.md) and [docs/parity.md](docs/parity.md).
 
 ---
@@ -28,15 +30,7 @@ tidy your notes. Any change it wants to make to a file waits for your approval.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    V["Markdown vault<br/>(source of truth)"] -->|monk index| H["Relate harness graph<br/>.monk/graph (embedded)"]
-    H -->|read-only tools| A["Monk agent<br/>(Claude)"]
-    A -->|proposed edits<br/>you approve| V
-    A -->|working memory| H
-    H -->|promote: relate push| N["Neo4j<br/>long-term memory"]
-    N -->|recall| A
-```
+![How Monk fits together: you write the Markdown vault; monk index derives the Relate harness graph; the agent reads the graph and Neo4j freely, and proposes diffs that you approve before they are written; monk promote copies curated notes into Neo4j.](docs/diagrams/overview.svg)
 
 - **Markdown vault**: the source of truth. Obsidian conventions: `[[wikilinks]]`,
   `![[embeds]]`, `#tags`, YAML frontmatter, `aliases`.
@@ -52,7 +46,8 @@ flowchart LR
   vault and both graphs. It reads freely. Changing a note, or anything else, is
   shown to you as a diff first.
 
-Read [docs/architecture.md](docs/architecture.md) for the full design.
+Read [docs/architecture.md](docs/architecture.md) for the full design, and
+[docs/storage-tiers.md](docs/storage-tiers.md) for what lives where.
 
 ## Quick start
 
@@ -75,7 +70,7 @@ monk watch                 # ...and keep it current while you write (Ctrl-C to s
 monk stats                 # counts
 monk links "Some Note"     # outgoing links and backlinks
 monk map "Some Note" --open   # mind map + graph view in your browser
-monk search "graph database"
+monk search 'tag:book -[status:read] "the end"'
 monk query "MATCH (n:Note)-[:TAGGED]->(:Tag {name: 'project'}) RETURN n.title LIMIT 10"
 monk doctor                # check toolchain, vault, Neo4j
 ```
@@ -91,7 +86,7 @@ monk --vault /tmp/monk-demo index && monk --vault /tmp/monk-demo links Monk
 
 ```bash
 cp .env.example .env              # set NEO4J_PASSWORD
-docker compose up -d              # Neo4j 5.26 LTS on 127.0.0.1:7687
+docker compose up -d              # Neo4j 2026.10 on 127.0.0.1:7687
 cp .env ~/notes/.monk/neo4j.env   # Monk and `relate push` read this
 # then set `neo4j.enabled = true` in ~/notes/.monk/config.toml
 monk doctor
@@ -102,10 +97,10 @@ monk doctor
 | Command | What it does |
 |---|---|
 | `monk init [PATH]` | Make a folder a Monk vault (creates `.monk/`) |
-| `monk index` | Scan the vault and update the harness graph incrementally |
+| `monk index [--full]` | Scan the vault and update the harness graph incrementally (`--full` rewrites everything, e.g. after an upgrade) |
 | `monk watch` | Index, then re-index automatically as you edit notes |
 | `monk fix-links [--apply]` | Show (then, with `--apply`, write) fixes for links that use a renamed note's old name |
-| `monk mv <NOTE> <TO> [--apply]` | Move or rename a note and fix every link to it |
+| `monk mv <NOTE\|PATH> <TO> [--apply]` | Move or rename a note, attachment or folder and fix every link to it |
 | `monk rm <NOTE\|PATH> [--apply]` | Move a note or file to `.trash/` |
 | `monk trash list` / `restore <PATH> [--apply]` | What is in `.trash/`; put a file back |
 | `monk history <NOTE>` | Earlier versions of a note (`.monk/history/`) |
@@ -114,16 +109,41 @@ monk doctor
 | `monk conflicts` / `resolve <COPY> --keep original\|copy\|both [--apply]` | Find and settle sync-tool conflict copies |
 | `monk publish [-o DIR] [--all]` | Static site (pages, backlinks, graph, search) from `publish: true` notes |
 | `monk export <NOTE> [--pdf]` | One note as a self-contained HTML page, or a PDF |
+| `monk export --bundle DIR \| --json FILE` | All notes (or `--folder`/`--tag`) as a Markdown bundle with attachments, link-checked, or as JSON |
+| `monk import notion\|logseq\|anytype <PATH> [--apply]` | Import another app's export: links, properties, types, journals and attachments follow |
+| `monk canvas <FILE> [-f html]` | What a `.canvas` shows, or the canvas as an offline page |
+| `monk promote [SCOPE] [--tag/--folder/--id/--query] [--apply]` | Copy curated notes into long-term memory (Neo4j), with provenance |
+| `monk recall <CYPHER> [-p K=V]` | Read-only query across every vault's long-term memory |
+| `monk memory status` | What each vault has promoted |
+| `monk ask "<QUESTION>"` | Ask the agent about your notes; answers cite them, and any change waits for your approval |
+| `monk chat` | A conversation with the agent, saved as a session |
+| `monk mcp` | Serve Monk's tools to other agents (Claude Code, ...) over MCP; their writes wait for `monk proposals review` |
+| `monk proposals [review]` | Writes that MCP clients proposed: list them, or approve, edit or reject each |
+| `monk eval [--only ID]` | Score the agent on a fixed question set (citations and required terms) |
+| `monk model fetch` / `status` | Download the local embedding model once (30 MB, checked against pinned digests) |
+| `monk suggest-links [--pick N,...] [--dismiss N,...] [--apply]` | Notes alike in meaning but not linked; add the chosen links under `## Related` |
 | `monk links <NOTE>` | Outgoing links (including to missing notes) and backlinks |
-| `monk map [NOTE]` | Interactive mind map and graph views (offline HTML), or a Mermaid mind map / JSON |
+| `monk attachments [--orphans]` | Files that are not notes, and which notes use them |
+| `monk mentions <NOTE> [--link [N,...]] [--apply]` | Where other notes name a note without linking it; turn them into links |
+| `monk merge <INTO> <FROM> [--apply]` | Merge one note into another and point its links there |
+| `monk extract <NOTE> <HEADING> [--title T] [--apply]` | Move a heading's section into a new note; its links follow |
+| `monk outline <NOTE>` | A note's headings as a tree |
+| `monk random [--open]` | A random note |
+| `monk map [NOTE]` | Interactive mind map and graph views (offline HTML), or a Mermaid mind map / JSON; filter by `--tag`, `--folder` or a saved `--query` |
 | `monk capture [TEXT]` | Put a thought in the inbox (or today's daily note); reads stdin without TEXT |
-| `monk daily [DATE]` | Path of today's (or DATE's) daily note, created if needed |
-| `monk base <FILE> [--view V] [-f table\|json\|csv]` | A `.base` database view |
+| `monk types` | Note types (defined and in use) and their properties |
+| `monk new <TYPE> <TITLE> [--var Q=A] [--apply]` | Create a note from a type: its folder, template (with prompts) and properties; `--zettel` for a timestamped unique note |
+| `monk check` | Notes whose properties do not match their type; exit status 1 if any |
+| `monk today`, `monk daily\|week\|month [DATE]` | Path of the period's note, created if needed, following Obsidian's daily/periodic notes settings |
+| `monk day [DATE]` | What is on a day: daily note, dated notes, tasks |
+| `monk tasks [QUERY]` | Open tasks, soonest due first (`status:`, `due:`, `path:`, words) |
+| `monk done <TASK> [--apply]` | Mark a task done, as a reviewed patch |
+| `monk base <FILE> [--view V] [--block N] [-f table\|json\|csv]` | A `.base` database view, or a note's ` ```base ` block, with summaries and groups |
 | `monk app` | Open the desktop app on the vault ([docs/app.md](docs/app.md)) |
-| `monk search <TEXT>` | Full-text search over titles and bodies |
+| `monk search <QUERY>` | Search with Obsidian's syntax (`tag:`, `path:`, `line:`, `[prop:value]`, `/regex/`, `OR`, `-`), showing matching lines; `--semantic` finds notes by meaning |
 | `monk stats` | Notes, tags, links, missing links |
 | `monk query <CYPHER> [--write]` | Raw openCypher on the harness graph, read-only by default |
-| `monk doctor` | Check `relate`, the vault, Neo4j and Claude credentials |
+| `monk doctor` | Check `relate`, the vault, Neo4j, the embedding model and Claude credentials |
 
 Full reference: [docs/cli.md](docs/cli.md).
 
@@ -131,24 +151,38 @@ Full reference: [docs/cli.md](docs/cli.md).
 
 ```
 crates/
-  monk-core/    domain types (Note, NoteId, Link) and .monk/config.toml
-  monk-vault/   Markdown scanning, frontmatter, wikilinks, tags, link resolution
-  monk-graph/   Relate client, graph schema, vault -> graph sync, queries, map subgraphs
-  monk-view/    renders maps: offline HTML mind map/graph, Mermaid, JSON
-  monk-cli/     the `monk` binary
-examples/vault/ a small vault used by tests and demos
-docs/           architecture, data model, guides, ADRs
-.claude/        Claude Code skills and settings for working on this repo
+  monk-core/     plain data: Note, NoteId, Link, Config (.monk/config.toml)
+  monk-vault/    scan and parse Markdown, resolve links, watch; the only code that writes vault files
+  monk-embed/    note chunks, the local embedding model, a hashed fallback
+  monk-graph/    Relate client (process or relate serve), schema, sync, queries, semantic search
+  monk-view/     maps: offline HTML mind map and graph, Mermaid, JSON, layout
+  monk-memory/   Neo4j long-term memory: promote and recall
+  monk-git/      built-in git: commits, reviewed pulls, push
+  monk-agent/    the Claude agent: tool loop, approvals, sessions, MCP server, evals
+  monk-publish/  static site and single-note HTML/PDF export
+  monk-editor/   the editor model and bundled renderers, no GUI
+  monk-app/      the desktop app's core, no GUI
+  monk-desktop/  the monk-app window (Dioxus)
+  monk-cli/      the monk binary
+examples/vault/  a small vault used by tests and demos
+docs/            guides, reference, diagrams, ADRs
+.claude/         Claude Code skills and settings for working on this repo
 ```
+
+How the crates depend on each other: [docs/architecture.md](docs/architecture.md#crates).
 
 ## Documentation
 
-- [Architecture](docs/architecture.md): components, data flow, design rules
-- [Storage tiers](docs/storage-tiers.md): the Relate harness graph and Neo4j long-term memory
+Start at [docs/README.md](docs/README.md), which suggests a reading order for
+users and for contributors.
+
+- [Architecture](docs/architecture.md): crates, data flow, design rules
+- [Storage tiers](docs/storage-tiers.md): the vault, the Relate harness graph, Neo4j, and what is in `.monk/`
 - [Data model](docs/data-model.md): graph labels, relationships, constraints
 - [Vault format](docs/vault-format.md): which Markdown conventions Monk understands
 - [Agent](docs/agent.md): the Claude agent's tools, approval flow and model settings
-- [Configuration](docs/configuration.md) · [CLI](docs/cli.md) · [Development](docs/development.md)
+- [Long-term memory](docs/memory.md): promotion into Neo4j and recall
+- [Desktop app](docs/app.md) · [Configuration](docs/configuration.md) · [CLI](docs/cli.md) · [Development](docs/development.md)
 - [Feature parity](docs/parity.md): every Obsidian and AnyType feature, and how Monk does it locally
 - [Decisions (ADRs)](docs/adr/) · [Plan and roadmap](PLAN.md)
 

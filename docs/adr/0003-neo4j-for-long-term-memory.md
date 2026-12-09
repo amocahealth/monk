@@ -25,3 +25,16 @@ automatically; gone sources are marked `archived`.
 - Promotion policy (what is worth keeping) becomes a product question; the agent
   proposes and you approve.
 - Requires a running server and credentials; `monk doctor` checks it.
+
+## Update (2026-12-08)
+
+As built in `monk-memory` ([memory.md](../memory.md)):
+
+- Promotion pushes from a scratch Relate store that holds the selected notes
+  in long-term shape (`Note.key = <vault>:<id>`, `Entity`, `Tag`), not from
+  the harness graph itself, whose keys are per-vault.
+- Gone sources get `archived_at` (a timestamp), not `archived: true`.
+- Health checks and recall use Neo4j's HTTP Query API (the transport
+  `relate push` uses), not Bolt: no Bolt client dependency.
+- `relate push` needs Neo4j 2026.x; `docker-compose.yml` pins
+  `neo4j:2026.10-community`.

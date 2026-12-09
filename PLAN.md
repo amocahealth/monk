@@ -13,6 +13,11 @@ built-in git with reviewed pulls, conflict copies, `monk publish` and
 `monk export`. Next: typed properties and types. The feature-by-feature map
 is [docs/parity.md](docs/parity.md).
 
+**Execution plan (2026-12-08):** every open item below is scheduled in
+[plans/261208-0336-complete-roadmap](plans/261208-0336-complete-roadmap/plan.md)
+(19 work packages, ADRs 0011–0016 first where a decision is open). Partly
+built items say what exists in *(partial: …)*.
+
 ---
 
 ## Phase 1: Foundation: vault → harness graph *(in progress)*
@@ -32,15 +37,23 @@ Goal: any Obsidian-style vault becomes a queryable graph in one command.
 - [x] README, CLAUDE.md, docs, ADRs 0001–0004, Claude Code skills, CI workflow
 - [x] `monk watch`: file watcher (`notify`) that re-indexes on save; debounced (quiet window plus max wait); ignores `.monk/` and editor noise; retries when the store is locked
 - [x] `monk map`: mind map views. Offline interactive HTML (radial mind map plus force graph; re-center, depth, search, details panel), Mermaid `mindmap` and JSON; neighbourhood or whole vault, optional tag nodes
-- [ ] Map filters: `--tag`, `--folder`, and a saved-query scope for `monk map`
+- [x] Map filters: `--tag`, `--folder`, and a saved-query scope for `monk map`
 - [x] Rename detection: same hash with a new path keeps the node (`former_ids`); `index`/`watch` report it; old names still find the note; `monk fix-links [--apply]` rewrites links that use an old name (reviewed, hash-checked patches, ADR 0005)
-- [ ] Rename detection for a note edited and moved in one step (similarity match rather than an exact hash)
-- [ ] `monk fix-links`: Markdown links whose new path contains a space (write `%20` or `<...>`, and teach the parser to read them)
-- [ ] Incremental edge rebuild (only notes whose resolution can change), for vaults over 10k notes
-- [ ] Benchmark on a 10k-note synthetic vault; target: full index under 5 s, no-op re-index under 1 s
+- [x] Rename detection for a note edited and moved in one step (similarity match rather than an exact hash)
+- [x] `monk fix-links`: Markdown links whose new path contains a space (write `%20` or `<...>`, and teach the parser to read them)
+- [x] Incremental edge rebuild (only notes whose resolution can change), for vaults over 10k notes
+- [ ] Ambiguous link names (two notes with the same file name): Monk picks the shortest path, then the first alphabetically; check Obsidian's tie-break (it may prefer the linking note's folder) and match it
+- [x] Benchmark on a 10k-note synthetic vault; target: full index under 5 s, no-op re-index under 1 s (4.33 s and 0.57 s, [development.md](docs/development.md#benchmark))
 
 **Exit criteria:** index a real 1k+-note Obsidian vault without errors, and
 `monk links`/`search` answers match what Obsidian shows.
+
+*Checked 2026-12-08 on the public Obsidian Help vault (6,566 notes in 30
+languages): indexed without errors in 3.4 s (no-op re-index 0.9 s). Fixing
+partial-path links, table-escaped `\|` and `mailto:` links took missing links
+from 1,398 to 574; every remaining one is a note that does not exist. The one
+known difference is the tie-break between notes that share a file name (open
+item above).*
 
 ## Phase 1.5: Knowledge model (Obsidian and AnyType parity, headless)
 
@@ -58,87 +71,105 @@ Writing to the vault:
 - [x] `monk mv <note> <path>`: move or rename and fix every link in one reviewed step (links keep reaching the note they reach today, including other notes a move would shadow)
 - [x] `monk rm`, `monk trash list|restore`; deletes go to `.trash/` like Obsidian, origin logged in `.monk/trash.jsonl`
 - [x] History: snapshots in `.monk/history/` (by `watch` and before every patch, move and trash); `monk history <note>`, `monk restore <note> <version>`; retention in `[history]`
-- [ ] `monk mv` for attachments and folders (links to `![[image.png]]` resolve by file name today; a folder move is many note moves)
-- [ ] History for app saves (`Vault::write_text`), throttled like Obsidian's file recovery
-- [ ] `monk restore` and patch previews: show a real line diff when lines are added or removed (today the preview compares line by line)
+- [x] `monk mv` for attachments and folders: attachment links (`![[image.png]]`, `![](img/a.png)`) resolve and are kept like note links; a folder moves as one batch and is removed once empty (plain paths in properties, canvases and `.base` filters are not rewritten, as in Obsidian)
+- [x] History for app saves (`Vault::write_text`), throttled like Obsidian's file recovery (`[history] save_interval_secs`; versions written by other programs are always kept)
+- [x] `monk restore` and patch previews: show a real line diff when lines are added or removed (unified hunks via `similar`, `monk_vault::diff`)
 
 Properties and types:
-- [ ] Typed properties: text, number, checkbox, date, datetime, list, link; types read from `.obsidian/types.json`; typed values in the graph; link-valued properties as `LINKS_TO {via}`
-- [ ] Types: `type:` frontmatter → `(:Type)`; definitions in `.monk/types/*.toml` (properties, template, folder, icon); `monk types`
-- [ ] `monk new <type> "<title>"`: create from the type's template in its folder
-- [ ] `monk check`: notes whose properties do not match their type
-- [ ] Collections: `Collection` notes with ordered `items:` links
+- [x] Typed properties: text, number, checkbox, date, datetime, list, link; types read from `.obsidian/types.json`; typed values in the graph (`p_<name>`); link-valued properties as `LINKS_TO {via, order}`
+- [x] Types: `type:` frontmatter → `(:Type)`; definitions in `.monk/types/*.toml` (properties, template, folder, icon); `monk types`
+- [x] `monk new <type> "<title>"`: create from the type's template in its folder (adds missing property types to `.obsidian/types.json`)
+- [x] `monk check`: notes whose properties do not match their type
+- [x] Collections: `Collection` notes with ordered `items:` links
 
 Databases:
-- [ ] `.base` files parsed (filters, formulas, sort, group, views) and evaluated over the scan (ADR 0007); parser and evaluator exist in `monk_vault::base`/`expr`, `summaries` still missing
-- [ ] `monk base <file> [--view NAME] [-f table|json|csv]`
-- [ ] ` ```base ` blocks inside notes indexed as embedded views
-- [ ] Monk view kinds `board` and `calendar` (rendered in phase 4)
+- [x] `.base` files parsed (filters, formulas, summaries, sort, group, views) and evaluated over the scan (ADR 0007), with `this`, list functions and Obsidian's built-in summaries
+- [x] `monk base <file> [--view NAME] [--block N] [-f table|json|csv]`
+- [x] ` ```base ` blocks inside notes indexed as embedded views (`Note.base_blocks`, evaluated with `this` = the note)
+- [x] Monk view kinds `kanban` and `calendar` (ADR 0007's names) evaluated headless: groups in `groupOrder` and rows by day (drawn in phase 4)
 
 Capture and periodic notes:
-- [ ] Templates folder and variables (`{{title}}`, `{{date:FMT}}`, `{{time}}`, `{{type}}`, prompts)
-- [ ] Daily notes (`monk today`, `monk daily <date>`) using `.obsidian/daily-notes.json` if present; weekly and monthly notes
-- [ ] `Date` nodes: daily notes, date properties and date links meet on one node; `monk day <date>`
-- [ ] Tasks: `- [ ]` items as `Task` nodes (status, due via `📅 YYYY-MM-DD` or `due::`), `monk tasks [query]`, `monk done <task>` as a patch
-- [ ] `monk new --zettel` (timestamped unique notes)
+- [x] Templates folder and variables (`{{title}}`, `{{date:FMT}}`, `{{time}}`, `{{type}}`, prompts, weekday placeholders) in `monk_vault::template`
+- [x] Daily notes (`monk today`, `monk daily <date>`) using `.obsidian/daily-notes.json` (and the Periodic Notes plugin) if present; weekly and monthly notes (`monk week`, `monk month`)
+- [x] `Date` nodes: daily notes, date properties and date links meet on one node; `monk day <date>`
+- [x] Tasks: `- [ ]` items as `Task` nodes (status, due via `📅 YYYY-MM-DD` or `due::`), `monk tasks [query]`, `monk done <task>` as a patch
+- [x] `monk new --zettel` (timestamped unique notes, `.obsidian/zk-prefixer.json`)
 
 Links and content:
-- [ ] Block references (`[[Note#^id]]`, `^id` anchors) as `Block` nodes
-- [ ] Attachments as `File` nodes (images, PDF, audio, video), attachments-folder setting, orphan report
-- [ ] Callouts, footnotes, highlights; `%%comments%%` hide the links inside them
-- [ ] Unlinked mentions: `monk mentions <note>`, with link patches on request
-- [ ] `monk merge <a> <b>` and `monk extract <note> <heading>` (note composer), links rewritten
-- [ ] `monk outline <note>`, `monk random`
+- [x] Block references (`[[Note#^id]]`, `^id` anchors) as `Block` nodes
+- [x] Attachments as `File` nodes (images, PDF, audio, video), attachments-folder setting, orphan report (`monk attachments --orphans`)
+- [x] Callouts, footnotes, highlights; `%%comments%%` hide the links inside them
+- [x] Unlinked mentions: `monk mentions <note>`, with link patches on request
+- [x] `monk merge <a> <b>` and `monk extract <note> <heading>` (note composer), links rewritten
+- [x] `monk outline <note>`, `monk random`
 
 Search:
-- [ ] Obsidian search operators (`tag:`, `path:`, `file:`, `line:`, `section:`, `task:`, `[prop:value]`, `/regex/`, `-`, `OR`) compiled to Cypher + full-text
+- [x] Obsidian search operators (`tag:`, `path:`, `file:`, `line:`, `block:`, `section:`, `task:`, `[prop:value]`, `/regex/`, `-`, `OR`, `match-case:`), evaluated over the notes' text (`monk search`, the app's search)
 
 Canvas, import, export:
-- [ ] JSON Canvas (`.canvas`): cards, file nodes, groups and edges into the graph; render to offline HTML
-- [ ] Import: AnyType Markdown export (types and relations → types and properties), Notion export, Logseq
-- [ ] Export: Markdown bundle with attachments, JSON
+- [x] JSON Canvas (`.canvas`): cards, file nodes, groups and edges into the graph; render to offline HTML (`monk canvas`)
+- [x] Import: AnyType Markdown export (types and relations → types and properties), Notion export, Logseq (`monk import`)
+- [x] Export: Markdown bundle with attachments, JSON (`monk export --bundle/--json`)
 
 **Exit criteria:** the example vault grows typed notes (Book, Person, Task),
 a reading-list `.base` that gives the same rows in Monk and in Obsidian,
 daily notes and tasks; every command that writes shows its patch first.
+*Checked 2026-12-08: 5 Book, 1 Person, 1 Task and 1 Collection note, `Reading.base`,
+daily notes and tasks are in `examples/vault`; every command that changes or
+replaces a vault file previews and writes only with `--apply`. `capture` and
+`today`/`daily`/`week`/`month` create new notes without a preview, by design:
+they never change an existing file.*
 
 ## Phase 2: Long-term memory: Neo4j
 
 Goal: curated knowledge survives across vaults and years.
 
-- [ ] `monk-memory` crate: Neo4j env loading, health check, promotion, recall
-- [ ] Provenance on promoted nodes: `vault`, `source_id`, `promoted_at`, `updated_at`
-- [ ] `monk promote <scope>`: `relate push --dry-run` report → confirm → push (`--merge-key`, `--updated-at`)
-- [ ] Promotion scopes: tag (`#evergreen`), folder, explicit ids, saved queries in config
-- [ ] Archive instead of delete: mark long-term nodes whose source note is gone
-- [ ] `monk recall <cypher>`: read-only queries against Neo4j
-- [ ] Cross-vault entity merge on `Entity.key`
-- [ ] Docs: promotion cookbook, Neo4j Browser and Bloom tips
+- [x] `monk-memory` crate: Neo4j env loading, health check, promotion, recall
+- [x] Provenance on promoted nodes: `vault`, `source_id`, `promoted_at`, `updated_at`
+- [x] `monk promote <scope>`: `relate push --dry-run` report, then `--apply` pushes (merge keys from constraints, `--updated-at`)
+- [x] Promotion scopes: tag (`#evergreen`), folder, explicit ids, saved queries in config
+- [x] Archive instead of delete: mark long-term nodes whose source note is gone
+- [x] `monk recall <cypher>`: read-only queries against Neo4j
+- [x] Cross-vault entity merge on `Entity.key`
+- [x] Docs: promotion cookbook, Neo4j Browser and Bloom tips
 
 **Exit criteria:** two vaults promote into one Neo4j, and a query finds
 connections that span them, each traceable to its source notes.
+
+Met 2026-12-08: `crates/monk-memory/tests/memory.rs` (two vaults, one
+entity, archive and restore) against `neo4j:2026.10-community`, and the same
+by hand with two copies of `examples/vault` through `monk promote`/`recall`.
 
 ## Phase 3: The agent
 
 Goal: talk to your second brain; it reads freely and writes only with your
 approval.
 
-- [ ] `monk-agent` crate: Messages API client over `reqwest`, SSE streaming, typed errors, retries
-- [ ] Request shape per [docs/agent.md](docs/agent.md): `claude-opus-5-5`, adaptive thinking, effort, strict tools, refusal fallback, prompt caching
-- [ ] Credentials: `ANTHROPIC_API_KEY` → `ANTHROPIC_AUTH_TOKEN` → `ant auth print-credentials`
-- [ ] Read tools: `search_notes`, `read_note`, `note_links`, `graph_query` (read-only, timeout, row cap)
-- [ ] Write tools behind approval: `propose_edit` (unified diff), `create_note`, `remember`
-- [ ] Approval UX in the terminal: diff view, approve / edit / reject with a reason
-- [ ] `monk ask` (one-shot) and `monk chat` (session); transcripts saved as `Session` nodes
-- [ ] Working memory: `Entity`, `Observation`, `MENTIONS`, provenance edges
-- [ ] Semantic search: `Chunk` nodes with embeddings plus a Relate vector index (embedding provider: decide in an ADR)
-- [ ] Link suggestions: `SUGGESTED_LINK` edges you review in bulk
-- [ ] `monk mcp`: MCP server exposing the tools to other agents (Claude Code included)
-- [ ] Evals: a fixed question set over the example vault, scored before prompt or model changes
+- [x] `monk-agent` crate: Messages API client over `reqwest`, SSE streaming, typed errors, retries
+- [x] Request shape per [docs/agent.md](docs/agent.md): `claude-opus-5-5`, adaptive thinking, effort, strict tools, refusal fallback, prompt caching
+- [x] Credentials: `ANTHROPIC_API_KEY` → `ANTHROPIC_AUTH_TOKEN` → `ant auth print-credentials`
+- [x] Read tools: `search_notes`, `read_note`, `note_links`, `graph_query` (read-only, timeout, row cap)
+- [x] Write tools behind approval: `propose_edit` (unified diff), `create_note`, `remember`
+- [x] Approval UX in the terminal: diff view, approve / edit / reject with a reason
+- [x] `monk ask` (one-shot) and `monk chat` (session); transcripts saved as `Session` nodes
+- [x] Working memory: `Entity`, `Observation`, `MENTIONS`, provenance edges
+- [x] Semantic search: `Chunk` nodes with embeddings plus a Relate vector index; a local Model2Vec model fetched once on request, or a hashed fallback (ADR 0012); `monk search --semantic` and the agent's `semantic_search`
+- [x] Link suggestions: `SUGGESTED_LINK` edges you review in bulk (`monk suggest-links`, `--pick`/`--apply`, `--dismiss`)
+- [x] `monk mcp`: MCP server exposing the tools to other agents (Claude Code included), MCP 2026-07-28 and the `initialize` revisions; writes wait in a queue for `monk proposals review`
+- [x] Evals: a fixed question set over the example vault, scored before prompt or model changes (`monk eval`; live scores need a key)
 
 **Exit criteria:** "What did I decide about X, and where?" is answered
 correctly with citations, and no file is ever changed without an approval
 record.
+
+Status 2026-12-08: the approval half is met
+(`crates/monk-agent/tests/mock.rs`, against a mock API and real Relate). The
+citation half is pending credentials: `ant auth login` (or set
+`ANTHROPIC_API_KEY`), then `cargo test -p monk-agent --test live -- --ignored`
+or `monk ask "What did I decide about X, and where?"` in a vault. The eval
+set (`monk eval` on a copy of `examples/vault`) scores the same thing over 16
+questions; its harness and scorer are tested offline, live scores pending
+the same credentials.
 
 ## Phase 4: The app
 
@@ -152,41 +183,41 @@ Shell:
 - [x] Desktop shell: `monk-app` (crate `monk-desktop`), one window per vault (`.monk/app.lock`), `monk app` starts it
 - [x] Strict CSP, no network, stylesheet compiled in, navigation refused; note text never parsed as HTML
 - [x] The app keeps the harness graph in sync after every change
-- [ ] Move graph sync to the embedded or Bolt transport (ADR 0002)
-- [ ] Bundled math, Mermaid and syntax highlighting (Rust-side, no CDN)
-- [ ] Vault switcher (AnyType spaces), settings, onboarding, `monk://` deep links
+- [x] Move graph sync to a long-lived transport: the app and `monk watch` keep the store open in `relate serve` (HTTP Query API), and other commands write through it (ADR 0014)
+- [x] Bundled math, Mermaid and syntax highlighting (Rust-side, no CDN)
+- [x] Vault switcher (recent vaults, each in its own window), settings (reviewed as a diff of `.monk/config.toml`), onboarding (welcome screen, make any folder a vault), `monk://open` deep links (known vaults only; `.desktop` handler on Linux)
 
 Editor:
 - [x] Live preview at block grain: rendered blocks, the edited block as Markdown source; OS spell check
 - [x] Block handles (drag, turn into, duplicate, move, delete); `/` slash menu with templates
 - [x] `[[` and `#` autocomplete (titles, paths, aliases; tags in use)
 - [x] Render callouts, highlights, footnotes, tasks (tick to toggle), code, tables, image embeds, frontmatter as properties
-- [ ] Property autocomplete and a typed property editor
-- [ ] Render math, Mermaid, highlighted code; table editor; note/heading/block/PDF/audio/video embeds; ` ```base ` blocks
-- [ ] Whole-note source mode; Vim mode (dropped with CodeMirror, ADR 0009)
-- [ ] Hover page preview
+- [x] Property autocomplete and a typed property editor
+- [x] Render math, Mermaid, highlighted code; table editor; note/heading/block/PDF/audio/video embeds; ` ```base ` blocks
+- [x] Whole-note source mode; Vim mode (dropped with CodeMirror, ADR 0009)
+- [x] Hover page preview
 
 Navigation:
 - [x] File explorer, quick switcher (notes and files)
-- [ ] Command palette, customizable hotkeys
-- [ ] Tabs, split panes, stacked tabs, saved workspaces
+- [x] Command palette, customizable hotkeys
+- [x] Tabs, split panes, stacked tabs, saved workspaces
 - [x] Panes: backlinks, search
-- [ ] Panes: outgoing links, unlinked mentions, outline, tags, bookmarks, history
-- [ ] Sidebar widgets: favourites, recent, pinned bases
+- [x] Panes: outgoing links, unlinked mentions, outline, tags, bookmarks, history
+- [x] Sidebar widgets: favourites, recent, pinned bases
 
 Views:
 - [x] Base table views, with a tab per view
-- [ ] Base views: cards/gallery, list, board (kanban), calendar; cell edits write frontmatter (`App::set_property` exists)
-- [ ] Graph view driven by Cypher (filters are queries, not just a picture); reuse `monk-view`'s mind-map and graph layouts, fed live instead of from a file
-- [ ] Canvas editor (JSON Canvas)
-- [ ] PDF viewer with highlights saved to a sidecar note
+- [x] Base views: cards/gallery, list, kanban, calendar; cell edits write frontmatter (board drags change only the group property)
+- [x] Graph view driven by Cypher (filters are queries, not just a picture); reuse `monk-view`'s mind-map and graph layouts, fed live instead of from a file (positions computed in `monk_view::layout`)
+- [x] Canvas editor (JSON Canvas)
+- [x] PDF viewer with highlights saved to a sidecar note (typed in: the webview reports no selection)
 
 Capture and agent:
 - [x] Quick capture box in the app and `monk capture` (inbox note or daily note)
 - [ ] Tray icon and global capture hotkey (`[app] capture_hotkey`)
-- [ ] Agent side panel with a streaming answer, citations and a diff-approval queue
+- [x] Agent side panel with a streaming answer, citations and a diff-approval queue
 - [x] Light/dark theme from the system
-- [ ] CSS snippets in `.monk/snippets/`
+- [x] CSS snippets in `.monk/snippets/`
 
 **Exit criteria:** a week of daily use of the example and a real vault with
 neither Obsidian nor AnyType open, and the vault still opens cleanly in
@@ -201,18 +232,18 @@ own ADR.
 
 - [x] Built-in git (`monk-git`, opt-in with `monk git init`): `commit`, auto-commit in `monk watch` (`[git] auto_commit_minutes`, `auto_push`), history view (`monk git log [NOTE]`, `monk git restore`), `pull`/`push`/`sync`; pulls planned with `git merge-tree` and written through `FileOp::Put`/`Trash`, never by git
 - [x] File-sync friendliness (Syncthing, Dropbox, Nextcloud, Obsidian): detect conflict copies; `monk conflicts resolve --keep original|copy|both` resolves them by patch; a git pull's text conflicts become conflict copies too
-- [ ] Peer-to-peer device sync with end-to-end encryption (CRDT for concurrent edits). **Decision first:** its own ADR (Loro or Automerge over iroh)
+- [ ] Peer-to-peer device sync with end-to-end encryption (CRDT for concurrent edits). **Decision first:** ADR 0015 (Loro or Automerge over iroh)
 - [ ] Shared vaults: invites, viewer/editor roles (after P2P; until then, a shared git remote whose host enforces access)
 - [x] `monk publish`: static site (pages, backlinks, graph, client-side search) from `publish: true` notes, no CDN, CSP-locked; unpublished links show as text, `%%comments%%` dropped; you host it
 - [x] Export to static HTML and print to PDF (`monk export <note> [--pdf]`, a self-contained page; PDF via a local headless Chromium)
 - [ ] Git in the app: status, a sync button with the pull preview, auto-commit while the app runs, print a note
 - [ ] `monk publish`: `![[Note]]` transclusion, tag pages, rendered math and Mermaid (with phase 4's bundled renderers), `[publish]` include/exclude folders
-- [ ] Pull previews and `--keep both` previews: show a real line diff (same fix as the phase 1.5 history item)
+- [x] Pull previews and `--keep both` previews: show a real line diff (same fix as the phase 1.5 history item)
 - [ ] Git LFS and large attachments: skip or warn when a pull brings files over a size limit
 
 ## Phase 6: Ecosystem and platforms
 
-**Decision first:** ADR 0011 (plugin runtime).
+**Decisions first:** ADR 0011 (plugin runtime), ADR 0016 (encryption at rest).
 
 - [ ] WASM plugin API (wasmtime), capability-scoped: read notes, propose patches, add commands and views; no network unless granted
 - [ ] Local HTTP API on loopback with a token (beside `monk mcp`)
@@ -222,6 +253,12 @@ own ADR.
 - [ ] Import from Roam and Evernote
 - [ ] Optional encryption at rest (ADR: weigh against plain files)
 - [ ] Accessibility pass and translations
+
+**Exit criteria:** a sample WASM plugin adds a command in the CLI and the app
+and can only propose patches; the web clipper saves a page as a `Bookmark`
+note through the loopback API; a Roam and an Evernote export import with links
+intact; and the mobile app captures, reads and edits a note in a synced vault
+(on a device or emulator).
 
 ## Later / ideas
 
@@ -235,9 +272,9 @@ own ADR.
 
 | Question | Options | Decide by |
 |---|---|---|
-| Embedding provider for semantic search | Local model (fastembed/ONNX) vs an API | Start of phase 3 |
-| Relate transport for long-running processes | C ABI (`librelate_ffi`) vs `relate serve --bolt` + a Bolt client vs an official Rust crate | Start of phase 4 |
-| Working-memory storage | Same store under separate labels (current) vs a separate Relate store in Markdown format | Phase 3 |
+| Embedding provider for semantic search | Resolved: a local Model2Vec model, fetched once on request ([ADR 0012](docs/adr/0012-embedding-provider.md)) | Done |
+| Relate transport for long-running processes | Decided: `relate serve` over the HTTP Query API, owned by the app and `monk watch`; read-only stays on the process ([ADR 0014](docs/adr/0014-relate-transport.md)) | Done |
+| Working-memory storage | Decided: same store under separate labels, replayed from `.monk/agent/` logs ([ADR 0013](docs/adr/0013-working-memory-storage.md)) | Done |
 | What gets promoted by default | Nothing (current) vs agent-suggested evergreen candidates | End of phase 2 |
 | Sync (ADR 0010) | Git and file-sync tools first, then P2P CRDT (Loro or Automerge over iroh) vs CRDT from the start | Start of phase 5 |
 

@@ -1,17 +1,22 @@
 # Vault format
 
 A Monk vault is a folder of Markdown files plus a `.monk/` folder. If you
-already use Obsidian, your vault works unchanged. Monk ignores `.obsidian/`.
+already use Obsidian, your vault works unchanged. Of `.obsidian/`, Monk reads
+only `types.json` (property types), and writes it only to add a type a note
+type needs, after showing the change.
 
 ```
 my-vault/
 ├── .monk/
 │   ├── config.toml      # Monk settings (safe to commit)
-│   ├── .gitignore       # ignores graph/, views/, history/, trash.jsonl and *.env
+│   ├── types/           # note type definitions, Book.toml, ... (safe to commit)
+│   ├── .gitignore       # ignores graph/, views/, history/, the lock files, trash.jsonl, *.env and graph.serve.json
 │   ├── graph/           # Relate harness graph (derived, git-ignored)
+│   ├── graph.serve.json # while the app or `monk watch` runs: the graph server's port and password (0600, git-ignored)
 │   ├── views/           # maps written by `monk map` (git-ignored)
 │   ├── history/         # earlier note versions (git-ignored, ADR 0008)
 │   ├── trash.jsonl      # where trashed files came from (git-ignored)
+│   ├── sync.lock        # taken while a sync writes the graph (git-ignored)
 │   └── neo4j.env        # Neo4j credentials (git-ignored, optional)
 ├── .trash/              # deleted files, as in Obsidian (`monk rm`)
 ├── Welcome.md
@@ -24,21 +29,185 @@ my-vault/
 | Syntax | Meaning in the graph |
 |---|---|
 | `[[Note]]` | `LINKS_TO {kind: 'link'}` |
-| `[[Folder/Note]]` | Link by full path |
+| `[[Folder/Note]]` | Link by full or partial path |
 | `[[Note#Heading]]` | Link with `heading` |
-| `[[Note\|shown text]]` | Link with `alias` |
+| `[[Note#^block-id]]` | Link with `block` (to the note; the block is a `Block` node) |
+| `[[Note\|shown text]]` | Link with `alias`; inside a Markdown table write `[[Note\\|shown text]]` (the `\` escapes the table's `\|`) |
 | `![[Note]]` | `LINKS_TO {kind: 'embed'}` |
-| `![[image.png]]` | Attachment: no edge yet |
-| `[text](Folder/Note.md)` | Link (relative `.md` paths only; URLs are skipped) |
+| `![[image.png]]`, `[[report.pdf]]`, `![](img/a.png)` | `LINKS_TO` a `File` node: any file that is not a note. A path relative to the note (`./a.png`, `../img/a.png`) is tried first |
+| `[text](Folder/Note.md)` | Link (relative `.md` paths only; anything with a scheme, such as `https://` or `mailto:`, is skipped). Spaces as `%20` (`[t](My%20Note.md#Some%20Part)`) or inside angle brackets (`[t](<My Note.md#Some Part>)`) |
 | `#tag`, `#area/health` | `TAGGED`; nested tags are kept as written, lower-cased |
 | `#123` | Not a tag (numbers only) |
 | frontmatter `tags: [a, b]` or `tags: a, b` | `TAGGED` |
 | frontmatter `aliases: [...]` | Other names `[[links]]` can use to reach this note |
 | frontmatter `title:` | Overrides the title |
-| `[[links]]` inside frontmatter values | Links (e.g. `related: ["[[Other]]"]`) |
+| `[[links]]` inside frontmatter values | Links with `via` (the property) and, in a list, `order` (`related: ["[[Other]]"]`) |
+| frontmatter `type: Book` | The note's type: `OF_TYPE` to `(:Type {name: 'Book'})` |
+| any other frontmatter property | A typed value on the note, `p_<name>` (see below) |
 
-Links and tags inside fenced code blocks (```` ``` ```` / `~~~`) and inline
-`` `code` `` are ignored.
+Links and tags inside fenced code blocks (```` ``` ```` / `~~~`), inline
+`` `code` `` and `%%comments%%` (inline or over several lines; an unclosed
+`%%` hides the rest of the note) are ignored.
+
+The note also records, for `.base` views and the graph:
+
+| Syntax | Recorded as |
+|---|---|
+| `text ^block-id` at the end of a line, or `^block-id` alone under a paragraph | A `Block` (`id`, line, text) that `[[Note#^block-id]]` reaches |
+| `> [!tip] Title` | The callout's kind in `callouts` |
+| `[^1]: text` | The footnote's name in `footnotes` |
+| `==text==` | The text in `highlights` |
+
+## Canvases
+
+`.canvas` files (JSON Canvas 1.0, as Obsidian writes them) are read into the
+graph on every index: the notes and files on a canvas, the `[[links]]` in
+its text cards, and the edges between its file cards (`monk canvas`). Monk
+keeps every key it does not know when it reads a canvas. Edges from or to a
+text card, link card or group are drawn but not stored in the graph. `monk
+mv` does not rewrite the paths inside canvases; a canvas showing a moved
+note shows it as missing until the path is fixed.
+
+## Attachments
+
+Every file in the vault that is not a note, a `.base` or a `.canvas` is an
+attachment. `monk attachments` lists them with the notes that use them,
+through a link, an embed or a property whose value is the file's path
+(`cover: Attachments/dune.svg`); `--orphans` shows the unused ones. New
+attachments (pasted in the app) go where Obsidian's "Default location for new
+attachments" says (`attachmentFolderPath` in `.obsidian/app.json`), else
+`[vault] attachments_folder`: `/` is the vault root, `./` the note's folder,
+`./assets` a folder inside it, anything else one folder for the vault.
+
+## Properties and types
+
+Frontmatter properties are typed as in Obsidian ([ADR 0006](adr/0006-types-and-property-types.md)).
+A property's type comes from, in order:
+
+1. `.obsidian/types.json`, the vault-wide types Obsidian keeps
+   (`{"types": {"rating": "number"}}`);
+2. the note type's definition (below), which may also narrow `text` or
+   `multitext` to `link`;
+3. the value itself: `true` is a checkbox, `5` a number, `2026-11-28` a
+   date, `2026-11-28T09:30` a datetime, a list is `multitext`, a value made
+   only of `[[links]]` is a link, anything else text.
+
+Types: `text`, `number`, `checkbox`, `date`, `datetime`, `multitext` (also
+written `list`), `tags`, `aliases`, and Monk's `link` (Obsidian stores a link
+property as `text`, or `multitext` for several). A value that does not fit its
+type is kept as written and reported by `monk check`.
+
+A note's type is its `type:` value (`type: Book`, or `type: "[[Book]]"`). A
+type may be defined in `.monk/types/<Type>.toml`; an undefined type is still a
+type, just without a schema:
+
+```toml
+# .monk/types/Book.toml
+folder = "Books"                 # where `monk new Book` creates notes
+template = "Templates/Book.md"   # what they start from
+icon = "book"
+
+[properties]
+author = { type = "link", required = true }
+status = { type = "text", required = true }
+rating = "number"
+genres = "multitext"
+items = { type = "link", multiple = true }  # a list of links
+```
+
+A **collection** is a note of type `Collection` whose `items:` lists links;
+like every list-valued link property it keeps its order
+(`LINKS_TO {via: 'items', order: 0, 1, ...}`), and `monk links` shows it.
+The example vault's `Reading list.md` is one.
+
+## Database views (`.base`)
+
+Monk reads Obsidian's `.base` files (YAML) and ` ```base ` blocks in notes,
+with Obsidian's semantics ([syntax](https://help.obsidian.md/bases/syntax),
+[functions](https://help.obsidian.md/bases/functions); [ADR
+0007](adr/0007-base-files-for-database-views.md)). `monk base` prints a view;
+the app shows it.
+
+- **Filters, formulas, sort, `limit`** as in Obsidian. A sort puts notes
+  without the value last in either direction, then orders by path.
+- **`this`** is the note a ` ```base ` block sits in, or the `.base` file
+  itself. `this.born`, `this.file.name`, `author == this` (a link property
+  naming the note), `file.hasLink(this.file)`.
+- **List functions**: `filter`, `map` and `reduce` (with `value`, `index` and
+  `acc`), `flat`, `reverse`, `slice`, `sort`, `unique`, `join`, `contains*`,
+  plus `sum`, `mean`, `median`, `min` and `max`, and the global `max()` and
+  `min()`. `isType("number")` checks a value's type.
+- **Summaries**: a view's `summaries:` maps a property to a summary name:
+  `Average`, `Min`, `Max`, `Sum`, `Range`, `Median`, `Stddev` (population),
+  `Earliest`, `Latest`, `Checked`, `Unchecked`, `Empty`, `Filled`, `Unique`
+  (distinct non-empty values), or the name of a formula in the base's
+  top-level `summaries:`, where `values` is the column's values. Numbers
+  written as text count as numbers. A date `Range` is `N days`. Summaries
+  cover the shown rows, and each group's rows when grouped.
+- **Groups**: `groupBy` orders groups by value in its direction, with notes
+  without a value last in a `None` group. `groupOrder` lists the groups to
+  show, in order (Obsidian's manual group order): other groups are hidden,
+  and a listed group with no notes still shows (an empty kanban column).
+  A `kanban` view's columns are its groups (Obsidian 1.14 has kanban views
+  too).
+- **Calendar**: a view with `date: <property>` (Monk's key; Obsidian skips
+  it) puts each note on the day of that property; notes without a date are
+  listed apart.
+
+## Templates
+
+Notes in the templates folder (`[app] templates`) are filled in when a note
+is made from them (`monk new`, `monk daily`, the app). Placeholders, as in
+Obsidian's Templates, Daily notes and Periodic Notes:
+
+| Placeholder | Becomes |
+|---|---|
+| `{{title}}` | The new note's name |
+| `{{date}}`, `{{date:FORMAT}}` | The date (`YYYY-MM-DD`); in a periodic note, the first day of its period |
+| `{{time}}`, `{{time:FORMAT}}` | The time (`HH:mm`) |
+| `{{type}}` | The note type, for a note made from a type |
+| `{{prompt:Question}}` | An answer asked for when the note is made (`--var "Question=answer"`) |
+| `{{sunday:FORMAT}}` … `{{saturday:FORMAT}}` | That day of the note's week (weeks start on Sunday) |
+
+FORMAT uses moment.js tokens: `YYYY YY`, `Q`, `MMMM MMM MM M`, `DDDD DDD DD
+D Do`, `dddd ddd dd d E e`, Sunday-first weeks `gggg gg ww w`, ISO weeks
+`GGGG GG WW W`, `HH H hh h mm ss A a`, and `[literal text]`. Other
+`{{…}}` stay as written.
+
+## Periodic notes
+
+Daily, weekly and monthly notes (`monk today`, `daily`, `week`, `month`)
+use Obsidian's settings, so both apps open the same file:
+
+1. `.obsidian/plugins/periodic-notes/data.json` (Periodic Notes), for each
+   period it enables: `folder`, `format`, `template`;
+2. `.obsidian/daily-notes.json` (core Daily notes), for days;
+3. Monk's `[app] daily_folder` and `[periodic]`, with `Daily.md`,
+   `Weekly.md` and `Monthly.md` in the templates folder.
+
+A note whose path matches the daily folder and format is that day's daily
+note. Daily notes, date properties (`finished: 2026-11-28`) and links to a
+daily note (`[[2026-12-07]]`) all put a note on that day: `monk day` lists
+them, and in the graph they meet on one `(:Date)` node.
+
+## Tasks
+
+A list item with a checkbox is a task, also in a quote or a numbered list,
+never inside code. The mark gives its status, and dates are read as the
+Tasks and Dataview plugins write them:
+
+| Written | Meaning |
+|---|---|
+| `- [ ]`, `- [x]`, `- [/]`, `- [-]`, `- [?]` | todo, done, in progress, cancelled, other |
+| `📅 2026-12-10` or `[due:: 2026-12-10]` | Due |
+| `⏳ 2026-12-09` or `[scheduled:: …]` | Scheduled |
+| `🛫 2026-12-08` or `[start:: …]` | Start |
+| `✅ 2026-12-01` or `[completion:: …]` | Done on |
+| `^block-id` at the end | The task's block id |
+
+`monk tasks` lists them, `monk done` marks one done as a reviewed patch.
+Unique notes (`monk new --zettel`) are named `YYYYMMDDHHmm`, as Obsidian's
+unique note creator (`.obsidian/zk-prefixer.json`) names them.
 
 ## Title
 
@@ -51,7 +220,9 @@ Links and tags inside fenced code blocks (```` ``` ```` / `~~~`) and inline
 Case-insensitive, in this order:
 
 1. a note whose full id matches (`[[Projects/Monk]]`);
-2. a note whose file name matches (`[[Monk]]`);
+2. a note whose path ends with the name at a folder boundary: its file name
+   (`[[Monk]]`), or its last folders and file name (`[[Projects/Monk]]` reaches
+   `Work/Projects/Monk.md`), as Obsidian matches partial paths;
 3. a note that lists the name in `aliases`.
 
 If several notes share a name, the one with the shortest path wins, which is
@@ -82,5 +253,6 @@ points to a `Missing` node. `monk stats` counts these as `missing_links`.
 
 ## Not yet supported
 
-Block references (`^block-id`), Dataview queries, Canvas files and attachment
-nodes. See [PLAN.md](../PLAN.md).
+Dataview queries. In `.base` expressions: `file.backlinks`, regular expressions,
+`link()`/`asFile()`/`linksTo()`, `duration()`, `html()`, `image()`,
+`icon()` and `random()`. `replace()` takes plain text, not a pattern. Type definitions do not yet set an icon in the app. See [PLAN.md](../PLAN.md).

@@ -1,0 +1,8 @@
+# A piece of work bigger than a checkbox.
+folder = "Tasks"
+icon = "check"
+
+[properties]
+status = { type = "text", required = true }
+due = "date"
+project = "link"

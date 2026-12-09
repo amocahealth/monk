@@ -53,9 +53,9 @@ pub struct Pruned {
 /// The history store of one vault.
 pub struct History {
     dir: PathBuf,
-    /// Latest hash per path, loaded on first use, so an unchanged file is
-    /// not logged twice.
-    latest: Mutex<Option<HashMap<String, String>>>,
+    /// Latest snapshot per path (hash, time), loaded on first use, so an
+    /// unchanged file is not logged twice.
+    latest: Mutex<Option<HashMap<String, (String, i64)>>>,
 }
 
 impl History {
@@ -69,11 +69,28 @@ impl History {
     /// Save `bytes` as the content of `path`, unless it is already the
     /// latest snapshot of that path. Returns whether a snapshot was added.
     pub fn snapshot(&self, path: &str, bytes: &[u8], reason: &str) -> Result<bool, HistoryError> {
+        self.snapshot_unless_recent(path, bytes, reason, 0)
+    }
+
+    /// [`History::snapshot`], but only if the newest snapshot of `path` is
+    /// at least `interval_ms` old: frequent saves keep one version per
+    /// interval, like Obsidian's file recovery. A path with no snapshot yet
+    /// always gets one.
+    pub fn snapshot_unless_recent(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        reason: &str,
+        interval_ms: i64,
+    ) -> Result<bool, HistoryError> {
         let hash = hash_bytes(bytes);
+        let now = now_ms();
         let mut guard = self.latest.lock().unwrap_or_else(|e| e.into_inner());
         let latest = self.loaded(&mut guard)?;
-        if latest.get(path) == Some(&hash) {
-            return Ok(false);
+        match latest.get(path) {
+            Some((h, _)) if *h == hash => return Ok(false),
+            Some((_, at)) if now - at < interval_ms => return Ok(false),
+            _ => {}
         }
         let object = self.object_path(&hash);
         if !object.exists() {
@@ -87,7 +104,7 @@ impl History {
         let line = serde_json::to_string(&Snapshot {
             path: path.to_owned(),
             hash: hash.clone(),
-            at: now_ms(),
+            at: now,
             reason: reason.to_owned(),
             size: bytes.len() as u64,
         })
@@ -99,22 +116,27 @@ impl History {
             .open(&log)
             .and_then(|mut f| writeln!(f, "{line}"))
             .map_err(|e| self.io(&log, e))?;
-        latest.insert(path.to_owned(), hash);
+        latest.insert(path.to_owned(), (hash, now));
         Ok(true)
     }
 
     /// The hash of the newest snapshot of `path`.
     pub fn latest(&self, path: &str) -> Result<Option<String>, HistoryError> {
         let mut guard = self.latest.lock().unwrap_or_else(|e| e.into_inner());
-        Ok(self.loaded(&mut guard)?.get(path).cloned())
+        Ok(self.loaded(&mut guard)?.get(path).map(|(h, _)| h.clone()))
     }
 
     fn loaded<'g>(
         &self,
-        cache: &'g mut Option<HashMap<String, String>>,
-    ) -> Result<&'g mut HashMap<String, String>, HistoryError> {
+        cache: &'g mut Option<HashMap<String, (String, i64)>>,
+    ) -> Result<&'g mut HashMap<String, (String, i64)>, HistoryError> {
         if cache.is_none() {
-            *cache = Some(self.log()?.into_iter().map(|s| (s.path, s.hash)).collect());
+            *cache = Some(
+                self.log()?
+                    .into_iter()
+                    .map(|s| (s.path, (s.hash, s.at)))
+                    .collect(),
+            );
         }
         Ok(cache.as_mut().expect("loaded above"))
     }

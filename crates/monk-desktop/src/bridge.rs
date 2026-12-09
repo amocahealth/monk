@@ -1,5 +1,6 @@
-//! The only JavaScript in Monk: two fire-and-forget scripts, for what
-//! Dioxus has no Rust API for (editing a textarea in place, and focus).
+//! The only JavaScript in Monk: fire-and-forget scripts, for what Dioxus
+//! has no Rust API for (editing a textarea in place, its selection, where
+//! a click put the caret, and focus).
 //! Neither returns a value: results of `eval` can be lost in Dioxus
 //! desktop 0.7. Positions are numbers and text is a JSON string literal,
 //! both formatted by Rust.
@@ -27,5 +28,31 @@ pub fn refocus() {
     document::eval(
         "setTimeout(() => { const a = document.activeElement; \
            if (!a || a === document.body) document.querySelector('.app')?.focus(); }, 0);",
+    );
+}
+
+/// Select UTF-16 units `from..to` of the editing textarea (`from == to`
+/// puts the caret there), for Vim's caret and Visual selection.
+pub fn select_in_editor(from: usize, to: usize) {
+    document::eval(&format!(
+        "const t = document.querySelector('textarea.edit'); \
+         if (t) {{ t.focus(); t.setSelectionRange({from}, {to}); }}"
+    ));
+}
+
+/// Report where a click or a navigation key puts the caret in the source
+/// textarea: its UTF-16 offset, after `m:` (mouse) or `k:` (key), goes into
+/// the hidden `input.caret-report`, whose `input` event Rust reads. Added
+/// once per textarea.
+pub fn watch_caret() {
+    document::eval(
+        "const t = document.querySelector('textarea.edit.source'); \
+         const h = document.querySelector('input.caret-report'); \
+         if (t && h && !t.dataset.caretWatch) { t.dataset.caretWatch = '1'; \
+           const nav = ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown']; \
+           const send = (k) => { h.value = k + ':' + t.selectionStart; \
+             h.dispatchEvent(new Event('input', { bubbles: true })); }; \
+           t.addEventListener('mouseup', () => send('m')); \
+           t.addEventListener('keyup', (e) => { if (nav.includes(e.key)) send('k'); }); }",
     );
 }

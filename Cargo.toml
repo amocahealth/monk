@@ -18,26 +18,41 @@ monk-app = { path = "crates/monk-app" }
 monk-editor = { path = "crates/monk-editor" }
 monk-git = { path = "crates/monk-git" }
 monk-publish = { path = "crates/monk-publish" }
+monk-memory = { path = "crates/monk-memory" }
+monk-agent = { path = "crates/monk-agent" }
+monk-embed = { path = "crates/monk-embed", default-features = false }
 
 anyhow = "1"
 blake3 = "1"
+getrandom = "0.3"
 clap = { version = "4.5", features = ["derive", "env"] }
-gray_matter = "0.3"
 notify = "8"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
 thiserror = "2"
-toml = "0.9"
+toml = { version = "0.9", features = ["preserve_order"] }
+toml_edit = "0.25"
 walkdir = "2"
 yaml-rust2 = "0.10"
 pulldown-cmark = { version = "0.13", default-features = false }
+# Bundled renderers in the editor (docs/adr/0014-relate-transport.md, "Bundled renderers").
+syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
+math-core = "0.9"
+roxmltree = "0.21"
+mermaid-rs-renderer = { version = "0.3", default-features = false }
 dioxus = { version = "0.7", features = ["desktop"] }
 dioxus-ssr = "0.7"
+# The version dioxus-desktop uses, for its `HotKey` type.
+global-hotkey = "0.7"
 tokio = { version = "1", features = ["time", "sync"] }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+similar = "2"
+# Model2Vec static embeddings, pure Rust (docs/adr/0012).
+model2vec-rs = { version = "0.6", default-features = false, features = ["fancy-regex"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

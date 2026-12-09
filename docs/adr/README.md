@@ -17,3 +17,6 @@ with a new one.
 | [0008](0008-history-snapshots.md) | Note history is content-addressed snapshots in `.monk/history/` | Accepted |
 | [0009](0009-dioxus-desktop-app.md) | The desktop app is Rust: Dioxus over the system webview, with a block editor | Accepted |
 | [0010](0010-sync-with-git-and-file-sync-tools.md) | Sync is git and file-sync tools first, with reviewed pulls; Monk runs no server | Accepted |
+| [0012](0012-embedding-provider.md) | Embeddings come from a local static model (Model2Vec), fetched once on request | Accepted |
+| [0013](0013-working-memory-storage.md) | Agent working memory lives in the harness graph, backed by an append-only log | Accepted |
+| [0014](0014-relate-transport.md) | Long-running processes write to the harness graph through `relate serve`; math, Mermaid and highlighting are bundled Rust renderers | Accepted |

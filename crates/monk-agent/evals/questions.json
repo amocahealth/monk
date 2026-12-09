@@ -1,0 +1,22 @@
+{
+  "vault": "examples/vault",
+  "about": "Questions over the example vault. A case passes when the answer mentions every term in `mention` (case ignored) and cites at least one note in `cite` (a [[wikilink]] or a path). Run with `monk eval` on a copy of examples/vault.",
+  "cases": [
+    {"id": "dune-author", "question": "Who wrote Dune?", "cite": ["Books/Dune.md", "People/Frank Herbert.md"], "mention": ["Frank Herbert"]},
+    {"id": "finished-books", "question": "Which books have I finished?", "cite": ["Books/Dune.md", "Books/The Left Hand of Darkness.md"], "mention": ["Dune", "Left Hand of Darkness"]},
+    {"id": "reading-now", "question": "What am I reading at the moment?", "cite": ["Books/Hyperion.md"], "mention": ["Hyperion"]},
+    {"id": "not-started", "question": "Which book on my list have I not started yet?", "cite": ["Books/Piranesi.md"], "mention": ["Piranesi"]},
+    {"id": "reading-order", "question": "In what order do I recommend my books?", "cite": ["Reading list.md"], "mention": ["Dune", "Hyperion"]},
+    {"id": "monk-principles", "question": "What principles does the Monk project follow?", "cite": ["Projects/Monk.md"], "mention": ["source of truth", "approve"]},
+    {"id": "monk-language", "question": "What language is Monk written in?", "cite": ["Projects/Monk.md"], "mention": ["Rust"]},
+    {"id": "due-dec-15", "question": "What is due on 15 December 2026?", "cite": ["Tasks/Write the types guide.md", "Daily/2026-12-07.md"], "mention": ["types guide"]},
+    {"id": "piranesi-todo", "question": "What do I still have to do about Piranesi?", "cite": ["Daily/2026-12-07.md"], "mention": ["library"]},
+    {"id": "types-guide-left", "question": "What is left to do on the types guide?", "cite": ["Tasks/Write the types guide.md"], "mention": ["review"]},
+    {"id": "luhmann", "question": "Who kept about 90,000 linked index cards?", "cite": ["Concepts/Knowledge Graph.md"], "mention": ["Luhmann"]},
+    {"id": "why-links", "question": "Why do links between notes matter?", "cite": ["Concepts/Knowledge Graph.md", "Concepts/Second Brain.md"], "mention": ["link"]},
+    {"id": "idea-dec-7", "question": "What idea did I write down on 7 December?", "cite": ["Daily/2026-12-07.md"], "mention": ["suggest links"]},
+    {"id": "five-star-scifi", "question": "Which science fiction books did I rate 5?", "cite": ["Books/Dune.md", "Books/The Left Hand of Darkness.md"], "mention": ["Dune", "Left Hand of Darkness"]},
+    {"id": "kg-backlinks", "question": "Which notes link to Knowledge Graph?", "cite": ["Concepts/Second Brain.md", "Projects/Monk.md", "Books/Dune.md"], "mention": ["Second Brain", "Dune"]},
+    {"id": "missing-note", "question": "What do my notes say about spaced repetition?", "cite": ["Welcome.md"], "mention": ["not"]}
+  ]
+}

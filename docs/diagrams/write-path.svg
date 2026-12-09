@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 500" width="1060" height="500" role="img" aria-labelledby="title desc">
+  <title id="title">The one path every write to the vault takes</title>
+  <desc id="desc">CLI edits, the desktop app, the agent, git pulls and conflict resolution all express a change as a Patch or a FileOp. You see it first: a dry run by default. When it is applied, monk-vault re-reads the file and checks that its hash still matches the one the change was made from. If not, nothing is written. If it matches, the version being replaced is saved to .monk/history/, the new content is written atomically through a temporary file and a rename, deletions move to .trash/, and the harness graph is re-indexed.</desc>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
+    .h { font-size: 19px; font-weight: 700; }
+    .s { font-size: 12.5px; fill: #52606d; }
+    .t { font-size: 15px; font-weight: 700; }
+    .b { font-size: 12.5px; fill: #243b53; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; fill: #1f2933; }
+    .l { font-size: 12.5px; font-weight: 700; fill: #243b53; }
+    .card { fill: #ffffff; stroke: #d9e2ec; }
+    .who { fill: #f8fafc; stroke: #9aa5b1; stroke-width: 1.3; }
+    .chg { fill: #e8f5e9; stroke: #2e7d32; stroke-width: 1.5; }
+    .you { fill: #eceff1; stroke: #455a64; stroke-width: 1.5; }
+    .chk { fill: #fffde7; stroke: #b28704; stroke-width: 1.5; }
+    .stop { fill: #ffebee; stroke: #c62828; stroke-width: 1.5; }
+    .hist { fill: #f3e5f5; stroke: #6a1b9a; stroke-width: 1.5; }
+    .graph { fill: #e3f2fd; stroke: #1565c0; stroke-width: 1.5; }
+    .e { stroke: #52606d; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+    .er { stroke: #c62828; stroke-width: 1.6; fill: none; marker-end: url(#arrow-r); }
+    .rl { font-size: 12.5px; font-weight: 700; fill: #c62828; }
+    .gl { font-size: 12.5px; font-weight: 700; fill: #2e7d32; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606d"/></marker>
+    <marker id="arrow-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c62828"/></marker>
+  </defs>
+  <rect class="card" x="0.5" y="0.5" width="1059" height="499" rx="12"/>
+  <text class="h" x="28" y="36">Writing to the vault</text>
+  <text class="s" x="28" y="57">Nothing writes, moves or deletes a vault file except monk-vault/src/edit.rs. Every caller goes through it.</text>
+
+  <!-- callers -->
+  <rect class="who" x="24" y="84" width="232" height="214" rx="10"/>
+  <text class="t" x="42" y="110">Who asks</text>
+  <text class="m" x="42" y="136">fix-links mv rm restore</text>
+  <text class="m" x="42" y="154">merge extract done new ...</text>
+  <text class="b" x="42" y="180">the app, 0.6 s after typing</text>
+  <text class="b" x="42" y="204">the agent, once you approve</text>
+  <text class="b" x="42" y="220">and the decision is logged</text>
+  <text class="m" x="42" y="246">monk git pull --apply</text>
+  <text class="m" x="42" y="270">monk conflicts resolve</text>
+
+  <!-- the change -->
+  <rect class="chg" x="290" y="112" width="214" height="146" rx="10"/>
+  <text class="t" x="308" y="138">A Patch or a FileOp</text>
+  <text class="m" x="308" y="164">Patch</text>
+  <text class="b" x="308" y="182">path, the hash it was</text>
+  <text class="b" x="308" y="198">made from, new text</text>
+  <text class="m" x="308" y="224">FileOp</text>
+  <text class="b" x="308" y="242">Move, Trash, Restore, Put</text>
+
+  <!-- review -->
+  <rect class="you" x="538" y="112" width="184" height="146" rx="10"/>
+  <text class="t" x="556" y="138">You see it first</text>
+  <text class="b" x="556" y="164">dry run by default:</text>
+  <text class="b" x="556" y="182">changed lines, moves</text>
+  <text class="b" x="556" y="208">then --apply, approve</text>
+  <text class="b" x="556" y="226">at the prompt, or the</text>
+  <text class="b" x="556" y="244">app's own save</text>
+
+  <!-- hash check diamond -->
+  <path class="chk" d="M830,110 L906,185 L830,260 L754,185 Z"/>
+  <text class="l" x="796" y="180">file hash</text>
+  <text class="l" x="787" y="198">still matches?</text>
+
+  <!-- stop -->
+  <rect class="stop" x="932" y="140" width="104" height="90" rx="10"/>
+  <text class="t" x="948" y="166" style="fill:#c62828">Stop</text>
+  <text class="b" x="948" y="190">nothing is</text>
+  <text class="b" x="948" y="206">written;</text>
+  <text class="b" x="948" y="222">plan again</text>
+
+  <path class="e" d="M256,185 L286,185"/>
+  <path class="e" d="M504,185 L534,185"/>
+  <path class="e" d="M722,185 L750,185"/>
+  <path class="er" d="M906,185 L928,185"/>
+  <text class="rl" x="906" y="132">no</text>
+
+  <!-- row 2, right to left -->
+  <rect class="hist" x="726" y="336" width="210" height="110" rx="10"/>
+  <text class="t" x="744" y="362">Keep the old version</text>
+  <text class="m" x="744" y="386">.monk/history/</text>
+  <text class="b" x="744" y="406">stored once by BLAKE3 hash,</text>
+  <text class="b" x="744" y="424">monk history / restore</text>
+
+  <rect class="chg" x="470" y="336" width="220" height="110" rx="10"/>
+  <text class="t" x="488" y="362">Write atomically</text>
+  <text class="b" x="488" y="386">temp file, then rename</text>
+  <text class="b" x="488" y="406">a move never replaces a file</text>
+  <text class="b" x="488" y="424">deletes go to</text>
+  <text class="m" x="572" y="424">.trash/</text>
+
+  <rect class="graph" x="224" y="336" width="210" height="110" rx="10"/>
+  <text class="t" x="242" y="362">Re-index</text>
+  <text class="b" x="242" y="386">the harness graph catches</text>
+  <text class="b" x="242" y="404">up, incrementally</text>
+  <text class="b" x="242" y="424">(index_vault)</text>
+
+  <path class="e" d="M830,260 L830,332"/>
+  <text class="gl" x="840" y="302">yes</text>
+  <path class="e" d="M726,391 L694,391"/>
+  <path class="e" d="M470,391 L438,391"/>
+
+  <text class="s" x="28" y="476">Allowed targets: notes, attachments and the settings that sync with a vault (.obsidian/, .monk/config.toml, .monk/types/). Never .git/ or Monk's local state.</text>
+</svg>

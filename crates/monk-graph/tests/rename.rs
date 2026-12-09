@@ -143,12 +143,140 @@ fn identical_files_are_not_guessed_at() {
     assert!(r.renamed.is_empty());
     assert_eq!((r.added, r.removed), (2, 1));
 
-    // An edited-and-moved note has a new hash: an add and a remove.
+    // Moved and rewritten until little is left of it: an add and a remove.
     fs::rename(v.join("B.md"), v.join("D.md")).unwrap();
     fs::write(v.join("D.md"), "same, but edited").unwrap();
     let r = sync(&relate, &v);
     assert!(r.renamed.is_empty());
     assert_eq!((r.added, r.removed), (1, 1));
+}
+
+const LONG: &str = "Monk is a local-first second brain. The vault is the source of truth, \
+    and the harness graph is rebuilt from it. Notes link to notes, and tags group them.";
+
+#[test]
+fn a_note_edited_and_moved_in_one_step_is_a_rename() {
+    if !relate_available() {
+        return;
+    }
+    let (_dir, v, relate) = setup();
+    fs::write(v.join("Projects/Monk.md"), LONG).unwrap();
+    sync(&relate, &v);
+
+    // Moved to another folder, same file name, one sentence added.
+    fs::create_dir_all(v.join("Archive")).unwrap();
+    fs::remove_file(v.join("Projects/Monk.md")).unwrap();
+    fs::write(
+        v.join("Archive/Monk.md"),
+        format!("{LONG} Edited on the way."),
+    )
+    .unwrap();
+    let r = sync(&relate, &v);
+    assert_eq!(
+        r.renamed,
+        [("Projects/Monk".to_owned(), "Archive/Monk".to_owned())]
+    );
+    assert_eq!(r.edited_renames, ["Archive/Monk"]);
+    assert_eq!((r.added, r.removed), (0, 0));
+    assert_eq!(
+        queries::find_note(&relate, "Projects/Monk")
+            .unwrap()
+            .as_deref(),
+        Some("Archive/Monk")
+    );
+    let body = relate
+        .query(
+            "MATCH (n:Note {id: 'Archive/Monk'}) RETURN n.body AS b",
+            &Params::new(),
+        )
+        .unwrap();
+    assert!(
+        body[0]["b"]
+            .as_str()
+            .unwrap()
+            .ends_with("Edited on the way.")
+    );
+
+    // Renamed in its folder and edited: still a rename.
+    fs::remove_file(v.join("Archive/Monk.md")).unwrap();
+    fs::write(
+        v.join("Archive/Monk notes.md"),
+        format!("{LONG} Edited twice."),
+    )
+    .unwrap();
+    let r = sync(&relate, &v);
+    assert_eq!(
+        r.renamed,
+        [("Archive/Monk".to_owned(), "Archive/Monk notes".to_owned())]
+    );
+
+    // New folder and new name and edited: too much to guess.
+    fs::remove_file(v.join("Archive/Monk notes.md")).unwrap();
+    fs::write(
+        v.join("Projects/Other.md"),
+        format!("{LONG} Edited thrice."),
+    )
+    .unwrap();
+    let r = sync(&relate, &v);
+    assert!(r.renamed.is_empty());
+    assert_eq!((r.added, r.removed), (1, 1));
+}
+
+#[test]
+fn two_equally_similar_candidates_are_not_guessed_at() {
+    if !relate_available() {
+        return;
+    }
+    let (_dir, v, relate) = setup();
+    fs::write(v.join("Projects/Monk.md"), LONG).unwrap();
+    sync(&relate, &v);
+    fs::remove_file(v.join("Projects/Monk.md")).unwrap();
+    fs::create_dir_all(v.join("A")).unwrap();
+    fs::create_dir_all(v.join("B")).unwrap();
+    fs::write(v.join("A/Monk.md"), format!("{LONG} Same edit.")).unwrap();
+    fs::write(v.join("B/Monk.md"), format!("{LONG} Same edit.")).unwrap();
+    let r = sync(&relate, &v);
+    assert!(r.renamed.is_empty());
+    assert_eq!((r.added, r.removed), (2, 1));
+}
+
+#[test]
+fn template_notes_and_short_notes_are_not_renames() {
+    if !relate_available() {
+        return;
+    }
+    let (_dir, v, relate) = setup();
+    // Daily notes from one template: the headings are shared, the day's
+    // lines are not.
+    let daily = |date: &str, lines: &str| {
+        format!(
+            "---\ndate: {date}\n---\n# {date}\n\n## Tasks\n- [ ] review the inbox and plan the day ahead\n\n## Notes\n{lines}\n\n## Log\nWhat went well today, and what to change tomorrow morning.\n"
+        )
+    };
+    fs::create_dir_all(v.join("Daily")).unwrap();
+    fs::write(
+        v.join("Daily/2026-12-06.md"),
+        daily("2026-12-06", "Met Ana about the garden."),
+    )
+    .unwrap();
+    fs::write(
+        v.join("Daily/2026-12-07.md"),
+        daily("2026-12-07", "Fixed the bike."),
+    )
+    .unwrap();
+    fs::write(v.join("Hello world.md"), "hello world").unwrap();
+    sync(&relate, &v);
+    fs::remove_file(v.join("Daily/2026-12-07.md")).unwrap();
+    fs::write(
+        v.join("Daily/2026-12-08.md"),
+        daily("2026-12-08", "Read in the park."),
+    )
+    .unwrap();
+    fs::remove_file(v.join("Hello world.md")).unwrap();
+    fs::write(v.join("Hello there.md"), "hello there").unwrap();
+    let r = sync(&relate, &v);
+    assert!(r.renamed.is_empty(), "{:?}", r.renamed);
+    assert_eq!((r.added, r.removed), (2, 2));
 }
 
 /// `monk mv`'s order: move, sync (a rename, so the node is kept), fix the
@@ -165,7 +293,7 @@ fn a_planned_move_keeps_the_node_and_every_link() {
         .plan_move(&notes, &"Projects/Monk".into(), "Archive/Monk 2026.md")
         .unwrap();
     assert_eq!(
-        vault.apply_op(&plan.op).unwrap(),
+        vault.apply_op(&plan.ops[0]).unwrap(),
         monk_vault::Applied::Written
     );
     let r = sync(&relate, &v);

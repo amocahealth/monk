@@ -4,16 +4,29 @@
 //! writes is through `edit`: [`Vault::apply_patch`] and [`Vault::apply_op`],
 //! for a [`Patch`] or [`FileOp`] the user has reviewed (docs/adr/0005).
 
+pub mod attachments;
 pub mod base;
+pub mod canvas;
+pub mod compose;
 pub mod conflicts;
+pub mod content;
+pub mod diff;
 mod edit;
 pub mod expr;
 mod files;
 mod fix;
 pub mod frontmatter;
 pub mod history;
+pub mod import;
+pub mod mentions;
 mod parse;
+pub mod periodic;
+pub mod props;
 mod resolve;
+pub mod search;
+pub mod tasks;
+pub mod template;
+pub mod types;
 pub mod watch;
 
 use std::fs;
@@ -23,13 +36,12 @@ use monk_core::{MONK_DIR, Note};
 use walkdir::{DirEntry, WalkDir};
 
 pub use conflicts::{ConflictCopy, Keep, Resolution};
-pub use edit::{
-    Applied, EDITABLE, EditError, FileOp, LineChange, Patch, Saved, TRASH_DIR, file_stem_for,
-};
+pub use edit::{Applied, EDITABLE, EditError, FileOp, Patch, Saved, TRASH_DIR, file_stem_for};
 pub use files::{MovePlan, TrashEntry};
 pub use fix::{FixPlan, FixSkip};
-pub use parse::parse_note;
-pub use resolve::{ResolvedLink, Resolver, Target};
+pub use parse::{base_blocks, parse_note, percent_decode, percent_encode_path};
+pub use resolve::{FileIndex, ResolvedLink, Resolver, Target, is_attachment, link_key, name_keys};
+pub use types::{CheckIssue, OBSIDIAN_TYPES, PropDef, Schema, TypeDef};
 pub use watch::{Batch, Debounce, VaultWatcher, WatchError};
 
 /// Directories never scanned: Monk's own state, other apps' state, VCS.
@@ -54,12 +66,25 @@ pub struct ScanIssue {
 pub struct Scan {
     pub notes: Vec<Note>,
     pub issues: Vec<ScanIssue>,
+    /// Every other file (attachments, `.base`, `.canvas`, …), vault paths
+    /// sorted, hidden files left out.
+    pub files: Vec<String>,
 }
 
 pub struct Vault {
     root: PathBuf,
     history: history::History,
+    /// Saves ([`Vault::write_text`]) keep at most one history version per
+    /// note per this many milliseconds.
+    save_interval_ms: i64,
+    /// The hash each path got from this process's last save: only such a
+    /// version may be replaced without a snapshot.
+    own_saves: std::sync::Mutex<std::collections::HashMap<String, String>>,
 }
+
+/// Default of `[history] save_interval_secs`: Obsidian's file recovery
+/// interval.
+pub const SAVE_INTERVAL_SECS: u64 = 300;
 
 /// What a file in the vault is, for the app's file tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -109,7 +134,16 @@ impl Vault {
         Ok(Vault {
             history: history::History::new(&root),
             root,
+            save_interval_ms: SAVE_INTERVAL_SECS as i64 * 1000,
+            own_saves: Default::default(),
         })
+    }
+
+    /// Keep one history version per note per `secs` of saves
+    /// (`[history] save_interval_secs`); 0 keeps every save.
+    pub fn with_save_interval(mut self, secs: u64) -> Self {
+        self.save_interval_ms = i64::try_from(secs.saturating_mul(1000)).unwrap_or(i64::MAX);
+        self
     }
 
     pub fn root(&self) -> &Path {
@@ -156,8 +190,9 @@ impl Vault {
         Ok(out)
     }
 
-    /// Parse every `.md` file, sorted by id. Unreadable files (bad UTF-8,
-    /// permissions) are reported in [`Scan::issues`] instead of failing.
+    /// Parse every `.md` file, sorted by id, with properties typed by the
+    /// vault's [`Schema`]. Unreadable files (bad UTF-8, permissions) are
+    /// reported in [`Scan::issues`] instead of failing.
     pub fn scan(&self) -> Result<Scan, VaultError> {
         let mut scan = Scan::default();
         let walker = WalkDir::new(&self.root)
@@ -166,13 +201,22 @@ impl Vault {
             .filter_entry(|e| e.depth() == 0 || !skipped(e));
         for entry in walker {
             let entry = entry?;
-            if !entry.file_type().is_file() || !is_markdown(entry.path()) {
+            if !entry.file_type().is_file() {
                 continue;
             }
             let rel = entry
                 .path()
                 .strip_prefix(&self.root)
                 .expect("walkdir yields paths under the root");
+            if !is_markdown(entry.path()) {
+                if !rel
+                    .components()
+                    .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+                {
+                    scan.files.push(slash(rel));
+                }
+                continue;
+            }
             match fs::read_to_string(entry.path()) {
                 Ok(text) => {
                     let mut note = parse_note(rel, &text);
@@ -186,8 +230,44 @@ impl Vault {
             }
         }
         scan.notes.sort_by(|a, b| a.id.cmp(&b.id));
+        scan.files.sort();
+        let schema = self.schema();
+        let files = FileIndex::new(scan.files.iter().cloned());
+        for note in &mut scan.notes {
+            schema.apply(note);
+            attach(note, &files);
+        }
         Ok(scan)
     }
+
+    /// The vault's attachments and other non-note files, for
+    /// [`attach`]ing a note read on its own.
+    pub fn file_index(&self) -> FileIndex {
+        let files = self
+            .files()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|f| !matches!(f.kind, FileKind::Folder | FileKind::Note))
+            .map(|f| f.path);
+        FileIndex::new(files)
+    }
+}
+
+/// Point each of `note`'s links to an attachment at the file it reaches
+/// ([`monk_core::Link::file`]), if any.
+pub fn attach(note: &mut Note, files: &FileIndex) {
+    for l in &mut note.links {
+        if resolve::is_attachment(&l.target) {
+            l.file = files.resolve_from(&l.target, &note.path).map(str::to_owned);
+        }
+    }
+}
+
+fn slash(rel: &Path) -> String {
+    rel.components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// Modification time in milliseconds since the Unix epoch.

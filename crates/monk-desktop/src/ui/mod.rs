@@ -1,13 +1,25 @@
 //! The window: layout, shortcuts, and the pieces that float above it
 //! (status bar, quick switcher, new-note prompt, block menu, toasts).
 
+pub mod agent;
+pub mod canvas;
 pub mod editor;
+pub mod graph;
+pub mod layout;
 pub mod markdown;
+pub mod palette;
 pub mod panels;
+pub mod panes;
+pub mod pdf;
+pub mod settings;
+pub mod system;
+pub mod vaults;
+pub mod views;
 
 use std::time::{Duration, Instant};
 
 use dioxus::prelude::*;
+use monk_app::commands::Hotkeys;
 use monk_editor::blocks::{self, BlockKind, blocks_of, turn_into};
 use monk_editor::fuzzy::fuzzy_filter;
 use monk_editor::{Block, Change};
@@ -16,7 +28,11 @@ use monk_vault::FileKind;
 use crate::actions;
 use crate::bridge;
 use crate::session::Session;
-use crate::state::{Modal, Panel, Status, Ui, View};
+use crate::state::{Modal, Status, Ui, View};
+
+/// The note to open first (a deep link named it).
+#[derive(Clone, Debug, PartialEq)]
+pub struct StartNote(pub Option<String>);
 
 /// How often expired toasts are cleared.
 const TOAST_TICK: Duration = Duration::from_millis(500);
@@ -28,10 +44,13 @@ pub fn App() -> Element {
 
     // Once: load the lists and start watching the vault. The watcher runs
     // on its own thread and hands batches over through a channel.
+    let start = try_use_context::<StartNote>();
     use_hook({
         let s = s.clone();
         move || {
             actions::refresh_lists(&s, ui);
+            let start = start.and_then(|StartNote(p)| p);
+            actions::restore_layout(&s, ui, start.as_deref());
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
             if let Err(e) = s.app.watch(move |changes| {
                 _ = tx.send(changes);
@@ -74,20 +93,24 @@ pub fn App() -> Element {
             tabindex: "-1",
             onmounted: move |e| async move { _ = e.set_focus(true).await; },
             onkeydown: move |e| shortcut(&s_key, ui, e),
+            Snippets {}
+            system::System {}
             panels::Sidebar {}
             main { class: "main",
                 StatusBar {}
-                MainPane {}
+                layout::Panes {}
             }
             panels::RightPanel {}
             Modals {}
+            markdown::HoverPreview {}
             Toasts {}
         }
     }
 }
 
 /// Window-wide keys. Keys typed in a field reach here too (they bubble),
-/// so only chords with Ctrl/Cmd are taken.
+/// so only chords with Ctrl/Cmd or Alt are taken; which command a chord
+/// runs comes from `monk_app::commands` and `[app.hotkeys]`.
 fn shortcut(s: &Session, mut ui: Ui, e: KeyboardEvent) {
     let m = e.modifiers();
     if e.key() == Key::Escape && !matches!(*ui.modal.peek(), Modal::None) {
@@ -95,55 +118,56 @@ fn shortcut(s: &Session, mut ui: Ui, e: KeyboardEvent) {
         ui.modal.set(Modal::None);
         return;
     }
-    if !(m.ctrl() || m.meta()) {
+    if !(m.ctrl() || m.meta() || m.alt()) {
         return;
     }
-    let Key::Character(c) = e.key() else { return };
-    let handled = match (c.to_lowercase().as_str(), m.shift()) {
-        ("n", false) => {
-            ui.modal.set(Modal::NewNote);
-            true
-        }
-        ("o" | "p", false) => {
-            ui.modal.set(Modal::Switcher);
-            true
-        }
-        ("d", false) => {
-            actions::daily(s, ui);
-            true
-        }
-        ("s", false) => {
-            actions::save_now(s, ui);
-            true
-        }
-        ("f", true) => {
-            ui.panel.set(Panel::Search);
-            true
-        }
-        _ => false,
+    let Some(chord) = actions::chord_of(&e) else {
+        return;
     };
-    if handled {
+    let keys = Hotkeys::new(&s.app.config().app.hotkeys);
+    if let Some(id) = keys.command(&chord) {
         e.prevent_default();
+        actions::run_command(s, ui, id);
     }
 }
 
+/// The user's CSS snippets that are on, as a style element. Inserted as
+/// text; `monk_app::snippets` refused any that load something.
 #[component]
-fn MainPane() -> Element {
+fn Snippets() -> Element {
+    let ui = use_context::<Ui>();
+    let css = ui.css.read().clone();
+    if css.is_empty() {
+        return rsx! {};
+    }
+    rsx! { style { "{css}" } }
+}
+
+/// The live view of the active pane's shown tab.
+#[component]
+pub(crate) fn ShownView() -> Element {
     let view = ui_view_kind();
     match view {
         Kind::Note => rsx! { editor::NoteEditor {} },
         Kind::Base => rsx! { panels::BaseView {} },
         Kind::File => rsx! { panels::FileView {} },
+        Kind::Graph => rsx! { graph::GraphView {} },
+        Kind::Canvas => rsx! { canvas::CanvasView {} },
+        // Keyed: another PDF starts on its first page, with an empty form.
+        Kind::Pdf(path) => rsx! { pdf::PdfView { key: "{path}", path } },
         Kind::Empty => rsx! { EmptyState {} },
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 enum Kind {
     Empty,
     Note,
     Base,
     File,
+    Graph,
+    Canvas,
+    Pdf(String),
 }
 
 fn ui_view_kind() -> Kind {
@@ -153,6 +177,9 @@ fn ui_view_kind() -> Kind {
         View::Note(_) => Kind::Note,
         View::Base { .. } => Kind::Base,
         View::Image { .. } | View::Other { .. } => Kind::File,
+        View::Graph => Kind::Graph,
+        View::Canvas(_) => Kind::Canvas,
+        View::Pdf { path } => Kind::Pdf(path.clone()),
     }
 }
 
@@ -170,6 +197,8 @@ fn EmptyState() -> Element {
                 li { kbd { "Ctrl" } "+" kbd { "N" } " new note" }
                 li { kbd { "Ctrl" } "+" kbd { "D" } " today's note" }
                 li { kbd { "Ctrl" } "+" kbd { "Shift" } "+" kbd { "F" } " search" }
+                li { kbd { "Ctrl" } "+" kbd { "Shift" } "+" kbd { "O" } " other vaults" }
+                li { kbd { "Ctrl" } "+" kbd { "," } " settings" }
             }
         }
     }
@@ -211,13 +240,17 @@ fn Modals() -> Element {
         Modal::None => rsx! {},
         Modal::Switcher => rsx! { Switcher {} },
         Modal::NewNote => rsx! { NewNote {} },
+        Modal::Vaults => rsx! { Shade { vaults::VaultSwitcher {} } },
+        Modal::Settings => rsx! { Shade { settings::Settings {} } },
+        Modal::Palette => rsx! { palette::Palette {} },
+        Modal::Workspaces => rsx! { layout::Workspaces {} },
         Modal::Menu { x, y, block } => rsx! { BlockMenu { x, y, block } },
     }
 }
 
 /// A dimmed backdrop; a click on it (not on the box) closes the modal.
 #[component]
-fn Shade(children: Element) -> Element {
+pub(crate) fn Shade(children: Element) -> Element {
     let ui = use_context::<Ui>();
     let mut modal = ui.modal;
     rsx! {

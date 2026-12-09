@@ -4,6 +4,7 @@
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use monk_app::App;
 use monk_core::MONK_DIR;
@@ -17,6 +18,9 @@ pub struct VaultLock {
     _file: File,
 }
 
+/// How long a vault that seems open elsewhere is waited for.
+const LOCK_PATIENCE: Duration = Duration::from_millis(500);
+
 impl VaultLock {
     pub fn acquire(root: &Path) -> Result<VaultLock, String> {
         let path = root.join(MONK_DIR).join("app.lock");
@@ -26,13 +30,26 @@ impl VaultLock {
             .write(true)
             .open(&path)
             .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
-        match file.try_lock() {
-            Ok(()) => Ok(VaultLock { _file: file }),
-            Err(TryLockError::WouldBlock) => Err(format!(
-                "{} is already open in another Monk window",
-                root.display()
-            )),
-            Err(TryLockError::Error(e)) => Err(format!("cannot lock {}: {e}", path.display())),
+        // A lock just let go can stay held for a moment: a process another
+        // thread is starting holds a copy of every open file until it runs
+        // its program. So a refusal is only believed after a short wait.
+        let give_up = Instant::now() + LOCK_PATIENCE;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(VaultLock { _file: file }),
+                Err(TryLockError::WouldBlock) if Instant::now() < give_up => {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                Err(TryLockError::WouldBlock) => {
+                    return Err(format!(
+                        "{} is already open in another Monk window",
+                        root.display()
+                    ));
+                }
+                Err(TryLockError::Error(e)) => {
+                    return Err(format!("cannot lock {}: {e}", path.display()));
+                }
+            }
         }
     }
 }

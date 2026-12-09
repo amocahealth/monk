@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use super::*;
-use crate::ui::editor::property_rows;
+use monk_app::recent::Recent;
 
 /// Copy `examples/vault` into a fresh folder and make it a Monk vault.
 fn example_vault() -> tempfile::TempDir {
@@ -34,13 +34,46 @@ fn example_vault() -> tempfile::TempDir {
 /// list, the main pane and the dialogs, with `open` opened and its first
 /// block in the editor if `edit`.
 #[component]
-fn Harness(open: Option<String>, edit: bool) -> Element {
+fn Harness(
+    open: Option<String>,
+    edit: bool,
+    modal: Option<String>,
+    #[props(default)] source: bool,
+    #[props(default)] hover: Option<String>,
+) -> Element {
     let s = use_context::<Session>();
     let ui = Ui::provide();
     use_hook(|| {
+        // First: opening a file closes any dialog.
         actions::refresh_lists(&s, ui);
-        if let Some(path) = &open {
-            actions::open(&s, ui, path);
+        actions::restore_layout(&s, ui, open.as_deref());
+        let mut m = ui.modal;
+        match modal.as_deref() {
+            Some("vaults") => m.set(Modal::Vaults),
+            Some("settings") => m.set(Modal::Settings),
+            Some("palette") => m.set(Modal::Palette),
+            Some("workspaces") => m.set(Modal::Workspaces),
+            Some(other) => {
+                // `panel:<n>`: show right-panel pane n.
+                if let Some(n) = other
+                    .strip_prefix("panel:")
+                    .and_then(|n| n.parse::<usize>().ok())
+                {
+                    let mut p = ui.panel;
+                    p.set(crate::state::Panel::ALL[n].0);
+                }
+            }
+            None => {}
+        }
+        let mut src = ui.source;
+        src.set(source);
+        if let Some(target) = hover.clone() {
+            let mut h = ui.hover;
+            h.set(Some(crate::state::Hover {
+                target,
+                x: 10.0,
+                y: 20.0,
+            }));
         }
         if edit && let Some(note) = ui.note() {
             let first = blocks_of(&note.text)[0];
@@ -48,21 +81,73 @@ fn Harness(open: Option<String>, edit: bool) -> Element {
         }
     });
     rsx! {
+        Snippets {}
         panels::Sidebar {}
-        MainPane {}
+        layout::Panes {}
+        panels::RightPanel {}
         Modals {}
+        markdown::HoverPreview {}
     }
 }
 
 fn render(vault: &Path, open: Option<&str>, edit: bool) -> String {
+    render_with(
+        vault,
+        open,
+        edit,
+        None,
+        &Recent::new(vault.join(".monk/test-config")),
+    )
+}
+
+/// Render, then let spawned work finish (a worker thread's answer) until
+/// the page passes `done`, or give up after 30 seconds.
+fn render_until(vault: &Path, open: Option<&str>, done: impl Fn(&str) -> bool) -> String {
+    let recent = Recent::new(vault.join(".monk/test-config"));
+    let mut dom = dom_with(vault, open, false, None, &recent);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        dom.process_events();
+        dom.render_immediate_to_vec();
+        let html = dioxus_ssr::render(&dom);
+        if done(&html) || std::time::Instant::now() > deadline {
+            return html;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+fn render_with(
+    vault: &Path,
+    open: Option<&str>,
+    edit: bool,
+    modal: Option<&str>,
+    recent: &Recent,
+) -> String {
+    let dom = dom_with(vault, open, edit, modal, recent);
+    dioxus_ssr::render(&dom)
+}
+
+fn dom_with(
+    vault: &Path,
+    open: Option<&str>,
+    edit: bool,
+    modal: Option<&str>,
+    recent: &Recent,
+) -> VirtualDom {
     let session = Session::open(vault).unwrap();
     let props = HarnessProps {
         open: open.map(str::to_owned),
         edit,
+        modal: modal.map(str::to_owned),
+        source: false,
+        hover: None,
     };
-    let mut dom = VirtualDom::new_with_props(Harness, props).with_root_context(session);
+    let mut dom = VirtualDom::new_with_props(Harness, props)
+        .with_root_context(session)
+        .with_root_context(vaults::RecentStore(recent.clone()));
     dom.rebuild_in_place();
-    dioxus_ssr::render(&dom)
+    dom
 }
 
 #[test]
@@ -153,14 +238,582 @@ fn block_menu_changes() {
 }
 
 #[test]
-fn property_rows_join_lists() {
-    let source = "---\ntitle: \"Dune\"\ntags:\n  - book\n  - classic\nrating: 5\n---";
-    assert_eq!(
-        property_rows(source),
-        [
-            ("title".to_owned(), "Dune".to_owned()),
-            ("tags".to_owned(), "book, classic".to_owned()),
-            ("rating".to_owned(), "5".to_owned()),
-        ]
+fn the_welcome_screen_lists_recent_vaults_and_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let recent = Recent::new(dir.path().join("cfg"));
+    let notes = dir.path().join("Notes");
+    fs::create_dir_all(notes.join(".monk")).unwrap();
+    recent.touch(&notes).unwrap();
+    let gone = dir.path().join("Old <b>vault</b>");
+    fs::create_dir_all(gone.join(".monk")).unwrap();
+    recent.touch(&gone).unwrap();
+    fs::remove_dir_all(&gone).unwrap();
+    let mut dom = VirtualDom::new(vaults::Welcome)
+        .with_root_context(vaults::WelcomeNote(Some("Cannot open <script>".into())))
+        .with_root_context(vaults::RecentStore(recent));
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert!(html.contains("Notes") && html.contains(">Open<"));
+    assert!(html.contains("moved or deleted"), "a vault that is gone");
+    assert!(html.contains("Make it a vault"));
+    // Names and reasons are text.
+    assert!(!html.contains("<script>") && !html.contains("<b>vault"));
+    assert!(html.contains("&#60;script&#62;"));
+}
+
+#[test]
+fn the_vault_switcher_leaves_out_this_vault() {
+    let vault = example_vault();
+    let dir = tempfile::tempdir().unwrap();
+    let recent = Recent::new(dir.path().join("cfg"));
+    recent.touch(vault.path()).unwrap();
+    let other = dir.path().join("Work");
+    fs::create_dir_all(other.join(".monk")).unwrap();
+    recent.touch(&other).unwrap();
+    let html = render_with(vault.path(), None, false, Some("vaults"), &recent);
+    assert!(html.contains("Vaults") && html.contains("Work"));
+    assert!(html.contains("class=\"vault-title\">Work<"));
+    let this = vault
+        .path()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    assert!(
+        !html.contains(&format!("class=\"vault-title\">{this}<")),
+        "this vault is not offered"
     );
+}
+
+#[test]
+fn settings_show_every_key_with_its_value() {
+    let vault = example_vault();
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let html = render_with(vault.path(), None, false, Some("settings"), &recent);
+    for key in monk_app::settings::SETTINGS {
+        assert!(html.contains(key.label), "{} shown", key.key);
+    }
+    assert!(html.contains("type=\"checkbox\""));
+    assert!(html.contains("<select"));
+    assert!(html.contains("Review changes"));
+}
+
+#[test]
+fn embeds_show_the_note_part_and_media_players() {
+    let vault = example_vault();
+    let root = vault.path();
+    fs::create_dir_all(root.join("media")).unwrap();
+    fs::write(root.join("media/talk.mp4"), b"v").unwrap();
+    fs::write(root.join("media/song.mp3"), b"a").unwrap();
+    fs::write(root.join("media/paper.pdf"), b"%PDF").unwrap();
+    fs::write(
+        root.join("Part.md"),
+        "# Part\n\n## Kept\n\nShown text. ^b1\n\n- [ ] a task\n\n## Other\n\nHidden text.\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("Host.md"),
+        "# Host\n\n![[Part#Kept]]\n\n![[Part#^b1]]\n\n![[talk.mp4]]\n\n![[song.mp3]]\n\n![[paper.pdf#page=2]]\n\n![[Self]]\n\n![[Gone]]\n",
+    )
+    .unwrap();
+    fs::write(root.join("Self.md"), "Me: ![[Self]]\n").unwrap();
+    let html = render(root, Some("Host.md"), false);
+    assert!(html.contains("class=\"embed-note\""));
+    assert!(html.contains("Shown text."));
+    assert!(!html.contains("Hidden text."));
+    assert!(!html.contains("^b1"), "block ids are hidden");
+    // The embedded task cannot be ticked from here.
+    assert!(html.contains("disabled"));
+    assert!(html.contains("<video class=\"embed-video\""));
+    assert!(html.contains("<audio class=\"embed-audio\""));
+    assert!(html.contains("<object class=\"embed-pdf\""));
+    assert!(html.contains("paper.pdf#page=2"));
+    assert!(html.contains("monkfile://localhost/"));
+    // A note that embeds itself stops, and a missing one stays a link.
+    assert_eq!(html.matches("Me: ").count(), 3);
+    assert!(html.contains("wikilink embed unresolved"));
+    assert!(!html.contains("https://"));
+}
+
+#[test]
+fn base_blocks_render_as_tables() {
+    let vault = example_vault();
+    fs::write(
+        vault.path().join("Shelf.md"),
+        "# Shelf\n\n```base\nfilters: file.inFolder(\"Books\")\nviews:\n  - type: table\n    name: All\n  - type: table\n    name: Again\n```\n",
+    )
+    .unwrap();
+    let html = render(vault.path(), Some("Shelf.md"), false);
+    assert!(html.contains("class=\"base base-block\""));
+    assert!(html.contains("Dune"), "a book row");
+    assert!(html.contains(">Again<"), "view tabs");
+    assert!(
+        !html.contains("filters: file.inFolder"),
+        "the YAML is not shown"
+    );
+}
+
+#[test]
+fn each_base_view_type_draws_its_own_layout() {
+    let vault = example_vault();
+    let block = |kind: &str, extra: &str| {
+        format!(
+            "```base\nfilters:\n  and:\n    - file.inFolder(\"Books\")\nviews:\n  - type: {kind}\n    name: V\n{extra}```\n"
+        )
+    };
+    let cases = [
+        ("table", "", "class=\"cell editable\""),
+        ("cards", "    image: note.cover\n", "class=\"cards\""),
+        ("list", "", "class=\"base-list\""),
+        (
+            "kanban",
+            "    groupBy:\n      property: note.status\n",
+            "class=\"board\"",
+        ),
+        (
+            "calendar",
+            "    date: note.finished\n",
+            "class=\"calendar\"",
+        ),
+    ];
+    for (kind, extra, marker) in cases {
+        fs::write(
+            vault.path().join("Views.md"),
+            format!("# Views\n\n{}", block(kind, extra)),
+        )
+        .unwrap();
+        let html = render(vault.path(), Some("Views.md"), false);
+        assert!(html.contains(marker), "{kind}: {marker}");
+        assert!(html.contains("Dune"), "{kind}: a book");
+        match kind {
+            "cards" => assert!(html.contains("class=\"card-cover\""), "a cover image"),
+            "kanban" => {
+                for column in ["done", "reading", "todo"] {
+                    assert!(html.contains(&format!(">{column} <")), "column {column}");
+                }
+                assert!(html.contains("draggable=\"true\""));
+            }
+            "calendar" => {
+                assert!(html.contains("class=\"calendar-grid\""));
+                assert!(html.contains("No date:"), "undated books listed");
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn properties_get_a_field_for_their_type() {
+    let vault = example_vault();
+    fs::write(
+        vault.path().join("Typed.md"),
+        "---\nrating: 4\ndone: true\nstarted: 2026-12-01\ntags: [a, b]\n---\n# Typed\n",
+    )
+    .unwrap();
+    let html = render(vault.path(), Some("Typed.md"), false);
+    assert!(html.contains("type=\"number\""));
+    assert!(html.contains("type=\"date\""));
+    assert!(html.contains("type=\"checkbox\""));
+    assert!(html.contains("a, b"), "a list as one field");
+    assert!(html.contains("Add a property"));
+    assert!(html.contains("Edit YAML"));
+}
+
+#[test]
+fn tables_show_as_a_grid_with_tools() {
+    let vault = example_vault();
+    fs::write(
+        vault.path().join("Grid.md"),
+        "# Grid\n\n| Name | Score |\n|:-----|------:|\n| **Ann** | 3 |\n",
+    )
+    .unwrap();
+    let html = render(vault.path(), Some("Grid.md"), false);
+    assert!(html.contains("table-grid"));
+    assert!(
+        html.contains("<strong>Ann</strong>"),
+        "cells are rendered Markdown"
+    );
+    assert!(html.contains("text-align: right"));
+    for tool in ["+ Row", "- Row", "+ Column", "- Column", "Align", "Source"] {
+        assert!(html.contains(tool), "{tool}");
+    }
+}
+
+#[test]
+fn source_mode_is_one_textarea_with_vim_status() {
+    let vault = example_vault();
+    fs::write(
+        vault.path().join(".monk/config.toml"),
+        "[graph]\nrelate_bin = \"/nonexistent/relate\"\n[app]\nvim = true\n",
+    )
+    .unwrap();
+    let session = Session::open(vault.path()).unwrap();
+    let props = HarnessProps {
+        open: Some("Projects/Monk.md".into()),
+        edit: false,
+        modal: None,
+        source: true,
+        hover: None,
+    };
+    let mut dom = VirtualDom::new_with_props(Harness, props)
+        .with_root_context(session)
+        .with_root_context(vaults::RecentStore(Recent::new(
+            vault.path().join(".monk/test-config"),
+        )));
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert!(html.contains("class=\"edit source vim-normal\""));
+    assert!(html.contains("-- NORMAL --"));
+    assert!(html.contains("caret-report"));
+    // The whole note, frontmatter included, is source; no blocks render.
+    assert!(html.contains("[[Second Brain]]"));
+    assert!(!html.contains("class=\"block\""));
+}
+
+#[test]
+fn a_hovered_link_previews_its_note() {
+    let vault = example_vault();
+    let session = Session::open(vault.path()).unwrap();
+    let props = HarnessProps {
+        open: Some("Projects/Monk.md".into()),
+        edit: false,
+        modal: None,
+        source: false,
+        hover: Some("Second Brain".into()),
+    };
+    let mut dom = VirtualDom::new_with_props(Harness, props)
+        .with_root_context(session)
+        .with_root_context(vaults::RecentStore(Recent::new(
+            vault.path().join(".monk/test-config"),
+        )));
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert!(
+        html.contains("class=\"hover-target\""),
+        "resolved links can hover"
+    );
+    assert!(html.contains("class=\"hover-preview\""));
+    assert!(html.contains("left: 22px; top: 38px"));
+}
+
+#[test]
+fn code_math_and_mermaid_are_drawn_in_rust() {
+    let vault = example_vault();
+    fs::write(
+        vault.path().join("Render.md"),
+        "# Render\n\n```rust\nfn main() { let x = 42; }\n```\n\nInline $\\frac{a}{b}$ and bad $\\frac{a}$.\n\n```mermaid\nflowchart LR\n  A[Start] --> B[End]\n```\n",
+    )
+    .unwrap();
+    let html = render(vault.path(), Some("Render.md"), false);
+    assert!(html.contains("<span class=\"hl-keyword\">fn</span>"));
+    assert!(html.contains("<mfrac"), "MathML elements");
+    assert!(
+        html.contains("class=\"math error\""),
+        "bad TeX shows as source"
+    );
+    assert!(html.contains("<img class=\"mermaid\" src=\"data:image/svg+xml;base64,"));
+    assert!(!html.contains("https://"));
+    assert!(!html.contains("<script"));
+}
+
+#[test]
+fn the_palette_lists_every_command_with_its_key() {
+    let vault = example_vault();
+    let html = render_with(
+        vault.path(),
+        None,
+        false,
+        Some("palette"),
+        &Recent::new(vault.path().join(".monk/test-config")),
+    );
+    for c in monk_app::commands::COMMANDS {
+        let escaped = c.name.replace('\'', "&#39;");
+        assert!(html.contains(c.name) || html.contains(&escaped), "{}", c.id);
+    }
+    assert!(html.contains("Ctrl+Shift+F") || html.contains("Cmd+Shift+F"));
+}
+
+#[test]
+fn every_pane_draws_for_an_open_note() {
+    let vault = example_vault();
+    {
+        let app = monk_app::App::open(vault.path()).unwrap();
+        app.toggle_bookmark("Reading.base").unwrap();
+        app.toggle_bookmark("Projects/Monk.md").unwrap();
+    }
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let expect = [
+        "Second Brain", // backlinks
+        "Second Brain", // outgoing links
+        "No unlinked",  // mentions, or a hit
+        "outline-item", // outline
+        "tag-row",      // tags
+        "Remove this bookmark",
+        "No saved versions", // history
+        "Search notes",
+    ];
+    for (n, want) in expect.iter().enumerate() {
+        let html = render_with(
+            vault.path(),
+            Some("Projects/Monk.md"),
+            false,
+            Some(&format!("panel:{n}")),
+            &recent,
+        );
+        let ok = html.contains(want) || (n == 2 && html.contains("class=\"hit\""));
+        let panel = &html[html.find("panel-tabs").unwrap_or(0)..];
+        let ok = ok && (panel.contains(want) || (n == 2 && panel.contains("class=\"hit\"")));
+        assert!(ok, "pane {n}: {want}: {panel}");
+        // The sidebar widgets.
+        assert!(
+            html.contains("Pinned bases") && html.contains(">Recent<"),
+            "widgets"
+        );
+    }
+}
+
+#[test]
+fn a_previewed_notes_task_boxes_cannot_be_ticked() {
+    use monk_app::layout::{Direction, Layout};
+    let vault = example_vault();
+    let tasks = "Tasks/Write the types guide.md";
+    {
+        let app = monk_app::App::open(vault.path()).unwrap();
+        let mut l = Layout::default();
+        l.open(tasks);
+        l.split(Direction::Right);
+        l.open("Books/Dune.md");
+        app.save_layout(&l).unwrap();
+    }
+    let html = render(vault.path(), None, false);
+    let preview = html
+        .split("class=\"pane-preview\"")
+        .nth(1)
+        .expect("the first pane is a preview");
+    assert!(
+        preview.contains("type=\"checkbox\""),
+        "the task list is drawn"
+    );
+    for b in preview.split("type=\"checkbox\"").skip(1) {
+        let tag = b.split('>').next().unwrap();
+        assert!(
+            tag.contains("disabled=true"),
+            "a preview's box is inert: {tag}"
+        );
+    }
+    // Open in the active pane, the same note's boxes tick.
+    let html = render(vault.path(), Some(tasks), false);
+    let live = html.split("<section class=\"pane active\"").nth(1).unwrap();
+    let tag = live
+        .split("type=\"checkbox\"")
+        .nth(1)
+        .unwrap()
+        .split('>')
+        .next()
+        .unwrap();
+    assert!(!tag.contains("disabled=true"), "{tag}");
+}
+
+#[test]
+fn the_saved_layout_comes_back_with_tabs_splits_and_stacks() {
+    use monk_app::layout::{Direction, Layout};
+    let vault = example_vault();
+    {
+        let app = monk_app::App::open(vault.path()).unwrap();
+        let mut l = Layout::default();
+        l.open("Books/Dune.md");
+        l.open_in_tab("Reading.base");
+        l.select(0, 0);
+        l.split(Direction::Right);
+        l.open("Concepts/Knowledge Graph.md");
+        l.open_in_tab("Books/Hyperion.md");
+        l.toggle_stacked();
+        l.select(1, 0);
+        app.save_layout(&l).unwrap();
+        app.save_named_layout("Reading", &l).unwrap();
+    }
+    let html = render(vault.path(), None, false);
+    assert_eq!(
+        html.matches("<section class=\"pane").count(),
+        2,
+        "two panes"
+    );
+    assert!(html.contains("class=\"panes\""));
+    // Each tab, named without `.md`.
+    for t in [
+        ">Dune<",
+        ">Reading.base<",
+        ">Knowledge Graph<",
+        ">Hyperion<",
+    ] {
+        assert!(html.contains(t), "tab {t}");
+    }
+    assert!(html.contains("class=\"tab shown active\""));
+    // The first pane is not active: its note is a preview.
+    assert!(html.contains("class=\"pane-preview\""));
+    assert!(html.contains("class=\"editor preview\""));
+    // The second is stacked: the live note and a preview column.
+    assert!(html.contains("class=\"stack-column live\""));
+    assert!(html.contains("class=\"stack-column\""));
+    assert!(html.contains("class=\"link-button on\""), "Stack is on");
+
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let html = render_with(vault.path(), None, false, Some("workspaces"), &recent);
+    assert!(html.contains("Workspaces") && html.contains(">Reading<"));
+}
+
+#[test]
+fn a_deep_link_opens_in_the_restored_layout() {
+    use monk_app::layout::Layout;
+    let vault = example_vault();
+    {
+        let app = monk_app::App::open(vault.path()).unwrap();
+        let mut l = Layout::default();
+        l.open("Books/Dune.md");
+        l.open_in_tab("Books/Hyperion.md");
+        app.save_layout(&l).unwrap();
+    }
+    let html = render(vault.path(), Some("Reading.base"), false);
+    assert!(html.contains(">Dune<") && html.contains(">Reading.base<"));
+    assert!(
+        !html.contains(">Hyperion<"),
+        "it took the shown tab's place"
+    );
+    // The window kept the layout the deep link made.
+    let app = monk_app::App::open(vault.path()).unwrap();
+    assert_eq!(app.layout().current(), Some("Reading.base"));
+}
+
+#[test]
+fn the_graph_view_draws_notes_as_svg_without_script() {
+    let vault = example_vault();
+    let has_graph = monk_app::App::open(vault.path()).unwrap().has_graph();
+    // The query runs on a thread: the page says so, then draws it.
+    let first = render(vault.path(), Some(monk_app::layout::GRAPH_TAB), false);
+    assert!(first.contains("Loading the graph"), "{first}");
+    let html = render_until(vault.path(), Some(monk_app::layout::GRAPH_TAB), |h| {
+        !h.contains("Loading the graph")
+    });
+    assert!(html.contains(">Graph<"), "the tab");
+    assert!(html.contains("aria-label=\"Graph query\""));
+    if has_graph {
+        assert!(html.contains("<svg class=\"graph\""), "{html}");
+        assert!(html.contains("viewBox=\"0.0 0.0 1000.0 1000.0\""));
+        assert!(html.contains("class=\"gnode note"));
+        assert!(html.contains(">Dune<"), "a note's label");
+        assert!(html.contains("<line"), "links");
+    } else {
+        eprintln!("`relate` not on PATH: only the error is checked");
+        assert!(html.contains("needs the `relate` program"));
+    }
+    assert!(!html.contains("<script"));
+    assert!(!html.contains("https://"));
+}
+
+#[test]
+fn a_canvas_opens_as_an_editable_board() {
+    let vault = example_vault();
+    let html = render(vault.path(), Some("Projects/Monk board.canvas"), false);
+    assert!(html.contains("class=\"canvas-stage\""));
+    // A text card's Markdown, a file card's note, a group's label.
+    assert!(html.contains(">Goal<"), "the text card's heading");
+    assert!(html.contains("class=\"cnode text c4"), "a preset colour");
+    assert!(html.contains(">Monk.md<"), "the file card's name");
+    assert!(
+        html.contains("class=\"cnode-label\">Monk<"),
+        "the group label"
+    );
+    // Edges, with their label and an arrowhead where the file asks.
+    assert!(html.contains(">drives<"));
+    assert_eq!(
+        html.matches("<polygon").count(),
+        3,
+        "every edge ends in an arrow by default"
+    );
+    assert!(html.contains("left: -420px; top: -200px; width: 300px; height: 120px;"));
+    assert!(!html.contains("<script"));
+}
+
+#[test]
+fn a_pdf_shows_beside_its_highlights() {
+    let vault = example_vault();
+    fs::write(vault.path().join("paper.pdf"), b"%PDF-1.4\n").unwrap();
+    {
+        let app = monk_app::App::open(vault.path()).unwrap();
+        app.add_highlight(
+            "paper.pdf",
+            &monk_app::pdf::Highlight {
+                page: 4,
+                quote: "Graphs are <b>databases</b>.".into(),
+                note: "Yes.".into(),
+            },
+        )
+        .unwrap();
+    }
+    let html = render(vault.path(), Some("paper.pdf"), false);
+    assert!(html.contains("<object class=\"pdf-object\""));
+    assert!(html.contains("#page=1\""), "the first page first");
+    assert!(html.contains(">Page 4<"), "the highlight's page button");
+    assert!(
+        html.contains("Graphs are &#60;b&#62;databases&#60;/b&#62;."),
+        "text, never HTML"
+    );
+    assert!(html.contains("Open the highlights note"));
+    assert!(html.contains("aria-label=\"Passage\""));
+}
+
+#[test]
+fn css_snippets_are_listed_and_the_ones_on_styled_in() {
+    let vault = example_vault();
+    let dir = vault.path().join(".monk/snippets");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("red.css"), ".note-title { color: #c00; }").unwrap();
+    fs::write(
+        dir.join("remote.css"),
+        "p { background: url(https://x.example/a.png) }",
+    )
+    .unwrap();
+    {
+        let app = monk_app::App::open(vault.path()).unwrap();
+        app.set_snippet("red", true).unwrap();
+        app.set_snippet("remote", true).unwrap();
+    }
+    let html = render(vault.path(), None, false);
+    assert!(
+        html.contains("<style>/* red */\n.note-title { color: #c00; }"),
+        "{}",
+        &html[..400.min(html.len())]
+    );
+    assert!(!html.contains("x.example"), "a refused snippet is not used");
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let html = render_with(vault.path(), None, false, Some("settings"), &recent);
+    assert!(html.contains("CSS snippets"));
+    assert!(html.contains(" red") && html.contains(" remote"));
+    assert!(html.contains("refused: it loads a URL"));
+}
+
+#[test]
+fn the_agent_panel_asks_and_offers_the_mcp_queue() {
+    let vault = example_vault();
+    let agent = crate::state::Panel::ALL
+        .iter()
+        .position(|(p, _)| *p == crate::state::Panel::Agent)
+        .unwrap();
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let modal = format!("panel:{agent}");
+    let html = render_with(vault.path(), None, false, Some(&modal), &recent);
+    assert!(html.contains("Ask about your notes"));
+    assert!(html.contains("aria-label=\"Question for the agent\""));
+    assert!(html.contains("writes only what you approve"));
+    assert!(!html.contains("queued by MCP clients"));
+
+    monk_agent::pending::save(
+        vault.path(),
+        "create_note",
+        &serde_json::json!({"path": "X.md", "content": "x", "reason": "r"}),
+        "an editor",
+    )
+    .unwrap();
+    let html = render_with(vault.path(), None, false, Some(&modal), &recent);
+    assert!(html.contains("1 write queued by MCP clients."), "the queue");
 }

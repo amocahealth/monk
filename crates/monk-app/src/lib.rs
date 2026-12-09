@@ -6,8 +6,23 @@
 //! through `monk_vault`'s hash-checked paths, and keeps the Relate harness
 //! graph in sync as the single writer while the app runs.
 
+pub mod assets;
+pub mod canvas;
 mod capture;
-mod template;
+pub mod chat;
+pub mod commands;
+pub mod deeplink;
+pub mod embed;
+pub mod graph;
+pub mod layout;
+pub mod panes;
+pub mod pdf;
+pub mod props;
+pub mod recent;
+pub mod settings;
+pub mod snippets;
+mod typed;
+pub mod views;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -17,14 +32,16 @@ use std::time::Duration;
 
 use chrono::Local;
 use monk_core::{Config, MONK_DIR, Note};
-use monk_graph::{Relate, sync_vault};
+use monk_graph::Relate;
 use monk_vault::base::{self, BaseResult, Clock};
 use monk_vault::{Debounce, FileEntry, Resolver, Saved, Target, Vault, VaultWatcher, frontmatter};
 use serde::Serialize;
 use serde_json::Value;
 
 pub use capture::CaptureOutcome;
-pub use template::render as render_template;
+pub use monk_vault::periodic::Period;
+pub use monk_vault::template::render as render_template;
+pub use typed::NewNotePlan;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -38,6 +55,8 @@ pub enum AppError {
     Base(#[from] base::BaseError),
     #[error(transparent)]
     Watch(#[from] monk_vault::WatchError),
+    #[error(transparent)]
+    Graph(#[from] monk_graph::GraphError),
     #[error("{0}")]
     Invalid(String),
 }
@@ -82,12 +101,71 @@ pub struct Changes {
     pub paths: Vec<String>,
 }
 
+/// What [`init_vault`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Initialized {
+    /// The folder was already a vault; nothing changed.
+    pub already: bool,
+    /// A `Welcome.md` was written (the folder had no notes at the top).
+    pub welcome: bool,
+}
+
+/// Make `path` a Monk vault: `.monk/config.toml` with the defaults, and a
+/// `.monk/.gitignore` for the local state. A folder without notes gets a
+/// `Welcome.md`. Notes already there are left alone.
+pub fn init_vault(path: &Path) -> Result<Initialized, AppError> {
+    let io = |e: std::io::Error| AppError::Invalid(format!("{}: {e}", path.display()));
+    std::fs::create_dir_all(path).map_err(io)?;
+    let monk_dir = path.join(MONK_DIR);
+    // `.monk/types/` travels with a vault (in git, say); the config is what
+    // makes a folder a Monk vault.
+    if monk_dir.join("config.toml").is_file() {
+        return Ok(Initialized {
+            already: true,
+            welcome: false,
+        });
+    }
+    std::fs::create_dir_all(&monk_dir).map_err(io)?;
+    Config::default().save(path)?;
+    // The graph is derived, history and the trash log are local state, the
+    // env file and the graph server's file hold secrets: never commit them.
+    let ignore = monk_dir.join(".gitignore");
+    if !ignore.exists() {
+        std::fs::write(
+            ignore,
+            "graph/\nviews/\nhistory/\nsite/\nexports/\napp.lock\nsync.lock\ntrash.jsonl\n*.env\n*.serve.json*\n*.tmp\nworkspace.json\n",
+        )
+        .map_err(io)?;
+    }
+    let has_notes = std::fs::read_dir(path)
+        .map_err(io)?
+        .flatten()
+        .any(|e| e.path().extension().is_some_and(|x| x == "md"));
+    if !has_notes {
+        std::fs::write(
+            path.join("Welcome.md"),
+            "# Welcome\n\nThis is your Monk vault. Write Markdown, link notes with \
+             [[Wikilinks]], tag them with #tags, then run `monk index`.\n",
+        )
+        .map_err(io)?;
+    }
+    Ok(Initialized {
+        already: false,
+        welcome: !has_notes,
+    })
+}
+
 pub struct App {
     root: PathBuf,
     vault: Vault,
     config: Config,
     relate: Option<Relate>,
+    /// The store kept open while the app runs; `monk` commands started
+    /// meanwhile write through it instead of waiting for the lock.
+    _server: Option<monk_graph::serve::Server>,
     notes: RwLock<Vec<Note>>,
+    /// The vault's other files (attachments, canvases), from the last scan.
+    files: RwLock<Vec<String>>,
 }
 
 impl App {
@@ -101,18 +179,29 @@ impl App {
             )));
         }
         let config = Config::load(&root)?;
-        let vault = Vault::open(&root)?;
+        let vault = Vault::open(&root)?.with_save_interval(config.history.save_interval_secs);
         let relate = Relate::new(&config.graph.relate_bin, config.graph_path(&root));
         // The graph is optional for the app: without `relate` everything but
         // the harness graph still works.
         let relate = relate.version().is_ok().then_some(relate);
-        let notes = vault.scan()?.notes;
+        let server = relate
+            .as_ref()
+            .filter(|_| config.graph.serve)
+            .and_then(|_| {
+                monk_graph::serve::serve_unless_served(
+                    &config.graph.relate_bin,
+                    &config.graph_path(&root),
+                )
+            });
+        let scan = vault.scan()?;
         let app = App {
             root,
             vault,
             config,
             relate,
-            notes: RwLock::new(notes),
+            _server: server,
+            notes: RwLock::new(scan.notes),
+            files: RwLock::new(scan.files),
         };
         app.sync_graph();
         Ok(app)
@@ -137,7 +226,9 @@ impl App {
     /// Re-scan the vault and sync the graph. Returns the notes whose
     /// content changed, appeared or disappeared.
     pub fn refresh(&self) -> Result<Vec<String>, AppError> {
-        let fresh = self.vault.scan()?.notes;
+        let scan = self.vault.scan()?;
+        let fresh = scan.notes;
+        *self.files.write().unwrap_or_else(|e| e.into_inner()) = scan.files;
         let changed = {
             let old = self.notes();
             let before: BTreeSet<(&str, &str)> = old
@@ -162,9 +253,13 @@ impl App {
 
     fn sync_graph(&self) {
         let Some(relate) = &self.relate else { return };
+        // One sync at a time across processes (the CLI, `monk watch`).
+        let _lock = monk_graph::sync_lock(&self.root);
         let notes = self.notes().clone();
+        let files = self.files.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let (canvases, _) = monk_vault::canvas::load_all(&self.vault, &files, &notes);
         for attempt in 1..=3u64 {
-            match sync_vault(relate, &notes) {
+            match monk_graph::sync_vault_with(relate, &notes, &canvases, false) {
                 Ok(_) => return,
                 Err(e) if e.is_retryable() && attempt < 3 => {
                     thread::sleep(Duration::from_millis(250 * attempt));
@@ -278,6 +373,13 @@ impl App {
         Ok(self.vault.read_bytes(path)?)
     }
 
+    /// The absolute path of a vault file, for the asset server
+    /// ([`assets::Assets::share`]). Refuses paths outside the vault and
+    /// under `.monk/` or `.git/`.
+    pub fn asset_path(&self, path: &str) -> Result<std::path::PathBuf, AppError> {
+        Ok(self.vault.file_path(path)?)
+    }
+
     /// The note a `[[link]]` target points to, as a path.
     pub fn resolve(&self, target: &str) -> Option<String> {
         let notes = self.notes();
@@ -320,43 +422,106 @@ impl App {
         out
     }
 
-    /// Case-insensitive search: every word must appear in the title or
-    /// body. Title matches rank first.
+    /// Search with Obsidian's syntax ([`monk_vault::search`]) over the
+    /// notes' bodies: words, `"phrases"`, `OR`, `-`, `tag:`, `path:`,
+    /// `[property:value]` and the rest. Notes whose title holds the words
+    /// rank first. A query that does not parse (a bad `/regex/`) finds
+    /// nothing.
     pub fn search(&self, query: &str, limit: usize) -> Vec<Hit> {
-        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-        if words.is_empty() {
+        if query.trim().is_empty() {
             return Vec::new();
         }
-        let mut hits: Vec<(u8, Hit)> = Vec::new();
-        for n in self.notes().iter() {
-            let title = n.title.to_lowercase();
-            let body = n.body.to_lowercase();
-            if !words.iter().all(|w| title.contains(w) || body.contains(w)) {
-                continue;
-            }
-            let rank = u8::from(!words.iter().all(|w| title.contains(w)));
-            hits.push((
-                rank,
+        let Ok(expr) = monk_vault::search::parse(query) else {
+            return Vec::new();
+        };
+        let notes = self.notes();
+        monk_vault::search::search(&expr, &notes, |n| Some(n.body.clone()))
+            .into_iter()
+            .take(limit)
+            .map(|h| {
+                let snippet = match h.lines.first() {
+                    Some((_, line)) => line.chars().take(160).collect(),
+                    None => notes
+                        .iter()
+                        .find(|n| n.path == h.path)
+                        .map(|n| {
+                            n.body
+                                .chars()
+                                .take(160)
+                                .collect::<String>()
+                                .replace('\n', " ")
+                        })
+                        .unwrap_or_default(),
+                };
                 Hit {
-                    path: n.path.clone(),
-                    title: n.title.clone(),
-                    snippet: snippet(&n.body, &body, &words[0]),
-                },
-            ));
-        }
-        hits.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.title.cmp(&b.1.title)));
-        hits.into_iter().take(limit).map(|(_, h)| h).collect()
+                    path: h.path,
+                    title: h.title,
+                    snippet,
+                }
+            })
+            .collect()
     }
 
     /// Run a view of a `.base` file. `view` is a view name or index; the
-    /// first view when `None`.
+    /// first view when `None`. `this` in its expressions is the file.
     pub fn base(&self, path: &str, view: Option<&str>) -> Result<BaseResult, AppError> {
         let (text, _) = self.vault.read_text(path)?;
-        self.base_text(&text, view)
+        let this = monk_vault::parse_note(std::path::Path::new(path), "");
+        self.run_base(&text, view, &this)
+    }
+
+    /// Run a view of the `block`th ` ```base ` block (from 0) in the note at
+    /// `path`. `this` in its expressions is that note, as in Obsidian.
+    pub fn base_block(
+        &self,
+        path: &str,
+        block: usize,
+        view: Option<&str>,
+    ) -> Result<BaseResult, AppError> {
+        let (text, _) = self.vault.read_text(path)?;
+        let mut note = monk_vault::parse_note(std::path::Path::new(path), &text);
+        if let Some(scanned) = self.notes().iter().find(|n| n.path == note.path) {
+            note.mtime = scanned.mtime;
+        }
+        let yaml = note.base_blocks.get(block).cloned().ok_or_else(|| {
+            AppError::Invalid(format!(
+                "{path} has {} base block(s); there is no block {}",
+                note.base_blocks.len(),
+                block + 1
+            ))
+        })?;
+        self.run_base(&yaml, view, &note)
+    }
+
+    /// A ` ```base ` block's YAML run with note `path` as `this`, as the
+    /// editor shows it: `path`'s saved version, so `this` matches the file.
+    pub fn base_in(
+        &self,
+        path: &str,
+        yaml: &str,
+        view: Option<&str>,
+    ) -> Result<BaseResult, AppError> {
+        let this = self
+            .notes()
+            .iter()
+            .find(|n| n.path == path)
+            .cloned()
+            .unwrap_or_else(|| monk_vault::parse_note(std::path::Path::new(path), ""));
+        self.run_base(yaml, view, &this)
     }
 
     /// Like [`App::base`] for `.base` text that is not saved yet.
     pub fn base_text(&self, text: &str, view: Option<&str>) -> Result<BaseResult, AppError> {
+        let this = monk_vault::parse_note(std::path::Path::new(""), "");
+        self.run_base(text, view, &this)
+    }
+
+    fn run_base(
+        &self,
+        text: &str,
+        view: Option<&str>,
+        this: &Note,
+    ) -> Result<BaseResult, AppError> {
         let b = base::parse_base(text)?;
         let index = match view {
             None => 0,
@@ -365,7 +530,7 @@ impl App {
                 .or_else(|| v.parse().ok())
                 .ok_or_else(|| AppError::Invalid(format!("no view named {v:?}")))?,
         };
-        Ok(b.run(index, &self.notes(), &clock())?)
+        Ok(b.run(index, &self.notes(), &clock(), Some(this))?)
     }
 
     // ------------------------------------------------------------ writing
@@ -413,7 +578,9 @@ impl App {
             title.trim()
         };
         let mut text = match template {
-            Some(t) => template::render(&self.vault.read_text(t)?.0, title, &Local::now()),
+            Some(t) => {
+                monk_vault::template::render(&self.vault.read_text(t)?.0, title, &Local::now())
+            }
             None => String::new(),
         };
         for (k, v) in properties {
@@ -446,34 +613,50 @@ impl App {
             .collect()
     }
 
-    /// Open today's (or `date`'s) daily note, creating it if needed from
-    /// `<templates>/Daily.md` when that exists.
+    /// Open today's (or `date`'s) daily note, creating it if needed. See
+    /// [`App::periodic`].
     pub fn daily(&self, date: Option<&str>) -> Result<Doc, AppError> {
-        let date = match date {
+        self.periodic(Period::Day, date)
+    }
+
+    /// Open the daily, weekly or monthly note holding today (or `date`),
+    /// creating it from its template if needed. Folders, name formats and
+    /// templates come from Obsidian's settings when it has them
+    /// ([`monk_vault::periodic`]). In the template, `{{date}}` is the day
+    /// the period starts and `{{title}}` the note's name.
+    pub fn periodic(&self, period: Period, date: Option<&str>) -> Result<Doc, AppError> {
+        let now = Local::now();
+        let day = match date {
             Some(d) => monk_vault::expr::parse_date(d)
                 .map(monk_vault::expr::date_string)
+                .and_then(|d| chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok())
                 .ok_or_else(|| AppError::Invalid(format!("not a date: {d}")))?,
-            None => Local::now().format("%Y-%m-%d").to_string(),
+            None => now.date_naive(),
         };
-        let folder = slash_path(&self.config.app.daily_folder);
-        let path = if folder.is_empty() {
-            format!("{date}.md")
-        } else {
-            format!("{folder}/{date}.md")
-        };
+        let settings = self.vault.schema().periodic;
+        let (path, start) = settings.note_for(period, day);
         if let Ok(doc) = self.read(&path) {
             return Ok(doc);
         }
-        let template = format!("{}/Daily.md", slash_path(&self.config.app.templates));
-        // `{{date}}` in a daily note means that note's day, not today.
-        let now = Local::now();
-        let when = chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d")
-            .ok()
-            .and_then(|d| d.and_time(now.time()).and_local_timezone(Local).single())
+        let when = start
+            .and_time(now.time())
+            .and_local_timezone(Local)
+            .single()
             .unwrap_or(now);
-        let text = match self.vault.read_text(&template) {
-            Ok((t, _)) => template::render(&t, &date, &when),
-            Err(_) => format!("# {date}\n\n"),
+        let title = path
+            .rsplit('/')
+            .next()
+            .and_then(|n| n.strip_suffix(".md"))
+            .unwrap_or(&path)
+            .to_owned();
+        let template = settings
+            .get(period)
+            .template
+            .as_deref()
+            .and_then(|t| self.vault.read_text(t).ok());
+        let text = match template {
+            Some((t, _)) => monk_vault::template::render(&t, &title, &when),
+            None => format!("# {title}\n\n"),
         };
         match self.save(&path, None, &text)? {
             // Created, or someone else created it a moment ago: open it.
@@ -494,6 +677,8 @@ impl App {
         }
         let mut note = monk_vault::parse_note(Path::new(path), text);
         note.mtime = Some(Local::now().timestamp_millis());
+        self.vault.schema().apply(&mut note);
+        monk_vault::attach(&mut note, &self.vault.file_index());
         let mut notes = self.notes.write().unwrap_or_else(|e| e.into_inner());
         match notes.iter_mut().find(|n| n.path == path) {
             Some(slot) => *slot = note,
@@ -520,26 +705,4 @@ fn slash_path(p: &Path) -> String {
         .map(|c| c.as_os_str().to_string_lossy())
         .collect::<Vec<_>>()
         .join("/")
-}
-
-/// About 160 characters of `body` around the first match of `word`.
-fn snippet(body: &str, lower: &str, word: &str) -> String {
-    let Some(at) = lower.find(word) else {
-        return body
-            .chars()
-            .take(160)
-            .collect::<String>()
-            .replace('\n', " ");
-    };
-    // `lower` and `body` can differ in byte length for some scripts; map by
-    // characters.
-    let char_at = lower[..at].chars().count();
-    let start = char_at.saturating_sub(60);
-    body.chars()
-        .skip(start)
-        .take(160)
-        .collect::<String>()
-        .replace('\n', " ")
-        .trim()
-        .to_owned()
 }

@@ -349,7 +349,13 @@ impl Builder {
             return;
         };
         match frame {
-            Frame::Para(v, _) => self.node(Node::Paragraph(obsidian_inlines(v))),
+            Frame::Para(v, _) => {
+                let v = obsidian_inlines(v);
+                // A lone `^id` line leaves nothing to show.
+                if !v.is_empty() {
+                    self.node(Node::Paragraph(v));
+                }
+            }
             Frame::Heading(level, v) => self.node(Node::Heading {
                 level,
                 content: obsidian_inlines(v),
@@ -472,6 +478,16 @@ fn obsidian_inlines(inlines: Vec<Inline>) -> Vec<Inline> {
             (_, i) => merged.push(i),
         }
     }
+    if let Some(Inline::Text(last)) = merged.last_mut() {
+        let cut = block_id_start(last);
+        last.truncate(cut);
+        if last.is_empty() {
+            merged.pop();
+            while matches!(merged.last(), Some(Inline::SoftBreak | Inline::HardBreak)) {
+                merged.pop();
+            }
+        }
+    }
     let mut out = Vec::with_capacity(merged.len());
     let mut after_space = true;
     for i in merged {
@@ -487,6 +503,28 @@ fn obsidian_inlines(inlines: Vec<Inline>) -> Vec<Inline> {
         }
     }
     out
+}
+
+/// Where a trailing block id (` ^abc-1`, or a lone `^abc-1`) starts in
+/// `text`, with the spaces before it; `text.len()` when there is none.
+/// Reading view hides it, as Obsidian does.
+fn block_id_start(text: &str) -> usize {
+    let t = text.trim_end();
+    let id_len = t
+        .bytes()
+        .rev()
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
+        .count();
+    let caret = t.len() - id_len;
+    if id_len == 0 || caret == 0 || &t[caret - 1..caret] != "^" {
+        return text.len();
+    }
+    let before = &t[..caret - 1];
+    if before.is_empty() || before.ends_with(char::is_whitespace) {
+        before.trim_end().len()
+    } else {
+        text.len()
+    }
 }
 
 fn split_text(text: &str, mut after_space: bool, out: &mut Vec<Inline>) {
@@ -548,6 +586,18 @@ mod tests {
 
     fn text(s: &str) -> Inline {
         Inline::Text(s.into())
+    }
+
+    #[test]
+    fn block_ids_are_hidden() {
+        assert_eq!(para("Some text ^abc-1"), [text("Some text")]);
+        assert_eq!(para("x^2 stays"), [text("x^2 stays")]);
+        assert_eq!(para("a^b"), [text("a^b")]);
+        assert!(
+            render_at("| a |\n|---|\n| 1 |\n\n^t1\n", 0)
+                .iter()
+                .all(|n| !matches!(n, Node::Paragraph(_)))
+        );
     }
 
     #[test]

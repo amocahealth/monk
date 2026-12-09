@@ -1,7 +1,24 @@
-//! Open web links in the system browser. Note links never leave the app.
+//! Open web links in the system browser, and other vaults in windows of
+//! their own. Note links never leave the app.
 
 use std::io;
+use std::path::Path;
 use std::process::Command;
+
+/// Open the vault at `root` in a new window: another `monk-app`, as one
+/// window holds one vault (and its graph) at a time.
+pub fn vault_window(root: &Path) -> io::Result<()> {
+    if !root.join(monk_core::MONK_DIR).is_dir() {
+        return Err(io::Error::other(format!(
+            "{} is not a Monk vault",
+            root.display()
+        )));
+    }
+    Command::new(std::env::current_exe()?)
+        .arg(root)
+        .spawn()
+        .map(drop)
+}
 
 /// Open `url` with the platform's opener. Only `http`, `https` and
 /// `mailto` links are allowed out.

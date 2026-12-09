@@ -37,14 +37,34 @@ pub enum View {
     Other {
         path: String,
     },
+    /// The graph view (its tab is `monk_app::layout::GRAPH_TAB`).
+    Graph,
+    /// A `.canvas` board, as last read or saved.
+    Canvas(monk_app::canvas::CanvasDoc),
+    /// A PDF, with its highlights.
+    Pdf {
+        path: String,
+    },
 }
 
 impl View {
+    /// What the layout's tab for this view holds.
+    pub fn tab(&self) -> Option<&str> {
+        match self {
+            View::Graph => Some(monk_app::layout::GRAPH_TAB),
+            other => other.path(),
+        }
+    }
+
     pub fn path(&self) -> Option<&str> {
         match self {
-            View::Empty => None,
+            View::Empty | View::Graph => None,
             View::Note(n) => Some(&n.path),
-            View::Base { path, .. } | View::Image { path, .. } | View::Other { path } => Some(path),
+            View::Base { path, .. }
+            | View::Image { path, .. }
+            | View::Other { path }
+            | View::Pdf { path } => Some(path),
+            View::Canvas(doc) => Some(&doc.path),
         }
     }
 }
@@ -78,6 +98,13 @@ pub enum Modal {
     None,
     Switcher,
     NewNote,
+    /// Other vaults: the recent list, open a folder, make a vault.
+    Vaults,
+    Settings,
+    /// The command palette.
+    Palette,
+    /// Save the layout under a name, or switch to a saved one.
+    Workspaces,
     /// The block menu, at the pointer.
     Menu {
         x: f64,
@@ -90,7 +117,28 @@ pub enum Modal {
 pub enum Panel {
     #[default]
     Backlinks,
+    Outgoing,
+    Mentions,
+    Outline,
+    Tags,
+    Bookmarks,
+    History,
     Search,
+    Agent,
+}
+
+impl Panel {
+    pub const ALL: [(Panel, &'static str); 9] = [
+        (Panel::Backlinks, "Backlinks"),
+        (Panel::Outgoing, "Links"),
+        (Panel::Mentions, "Mentions"),
+        (Panel::Outline, "Outline"),
+        (Panel::Tags, "Tags"),
+        (Panel::Bookmarks, "Bookmarks"),
+        (Panel::History, "History"),
+        (Panel::Search, "Search"),
+        (Panel::Agent, "Agent"),
+    ];
 }
 
 /// The block being edited: `from..to` of the note is shown as a textarea.
@@ -181,11 +229,22 @@ pub struct Completion {
 
 /// Every signal of the window. `Copy`: pass it around freely, and take a
 /// `mut` copy to write.
+/// A hovered link: its target and the pointer's position.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hover {
+    pub target: String,
+    pub x: f64,
+    pub y: f64,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub struct Ui {
     pub files: Signal<Vec<FileEntry>>,
     pub notes: Signal<Vec<NoteMeta>>,
     pub view: Signal<View>,
+    /// Tabs and split panes. The active pane's shown tab is `view`; the
+    /// other panes show read-only previews.
+    pub layout: Signal<monk_app::layout::Layout>,
     pub status: Signal<Status>,
     pub toasts: Signal<VecDeque<Toast>>,
     pub modal: Signal<Modal>,
@@ -193,10 +252,33 @@ pub struct Ui {
     pub search: Signal<String>,
     pub edit: Signal<Option<Edit>>,
     pub completion: Signal<Option<Completion>>,
+    /// Whole-note source mode: one textarea instead of blocks (Ctrl+E).
+    pub source: Signal<bool>,
+    /// The Vim keys' state in source mode, and the caret they work from
+    /// (a byte offset in the note).
+    pub vim: Signal<monk_editor::vim::Vim>,
+    pub caret: Signal<usize>,
+    /// Bumped when the source textarea must start over (mode toggled, the
+    /// note reloaded from disk): it is uncontrolled.
+    pub source_gen: Signal<u64>,
+    /// The link whose note previews in a popover, and where.
+    pub hover: Signal<Option<Hover>>,
+    /// Bumped by every hover change; a delayed show or hide runs only if
+    /// it is unchanged.
+    pub hover_gen: Signal<u64>,
     /// Bumped by every edit; a scheduled save runs only if it is unchanged.
     pub save_gen: Signal<u64>,
     /// Bumped whenever the vault changes on disk.
     pub rev: Signal<u64>,
+    /// The CSS of the snippets that are on (`monk_app::snippets`).
+    pub css: Signal<String>,
+    /// The agent panel's conversation and waiting proposals.
+    pub chat: Signal<monk_app::chat::ChatLog>,
+    /// The agent's worker, started by the first question or review.
+    pub chat_handle: Signal<Option<std::rc::Rc<monk_app::chat::ChatHandle>>>,
+    /// Bumped to put the cursor in the quick-capture box (the global
+    /// capture key, the tray).
+    pub capture_focus: Signal<u64>,
     /// The window's root component: background tasks belong to it, so they
     /// outlive the component that started them (a save after the editor
     /// closed) and never outlive the signals they use.
@@ -210,6 +292,7 @@ impl Ui {
             files: use_signal(Vec::new),
             notes: use_signal(Vec::new),
             view: use_signal(View::default),
+            layout: use_signal(monk_app::layout::Layout::default),
             status: use_signal(Status::default),
             toasts: use_signal(VecDeque::new),
             modal: use_signal(Modal::default),
@@ -217,8 +300,18 @@ impl Ui {
             search: use_signal(String::new),
             edit: use_signal(|| None),
             completion: use_signal(|| None),
+            source: use_signal(|| false),
+            vim: use_signal(monk_editor::vim::Vim::new),
+            caret: use_signal(|| 0),
+            source_gen: use_signal(|| 0),
+            hover: use_signal(|| None),
+            hover_gen: use_signal(|| 0),
             save_gen: use_signal(|| 0),
             rev: use_signal(|| 0),
+            css: use_signal(String::new),
+            chat: use_signal(monk_app::chat::ChatLog::default),
+            chat_handle: use_signal(|| None),
+            capture_focus: use_signal(|| 0),
             scope: current_scope_id(),
         };
         use_context_provider(|| ui)

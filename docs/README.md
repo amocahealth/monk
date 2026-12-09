@@ -1,18 +1,62 @@
 # Monk documentation
 
-Start with the [project README](../README.md), then:
+Start with the [project README](../README.md). It says what Monk is and how to
+install it. These pages go deeper.
 
-| Read this | When you want to |
+![How Monk fits together](diagrams/overview.svg)
+
+## Reading paths
+
+**You use Monk.** Read [vault-format.md](vault-format.md) to see which Markdown
+Monk understands and what it never does to your files. Then read
+[cli.md](cli.md) or [app.md](app.md), and [configuration.md](configuration.md)
+when you want to change a default. [agent.md](agent.md) covers asking your
+notes questions, and [memory.md](memory.md) covers keeping knowledge across
+vaults in Neo4j.
+
+**You work on Monk.** Read [architecture.md](architecture.md) first: the crates,
+how data moves, and the rules every change keeps. Then read
+[storage-tiers.md](storage-tiers.md) and [data-model.md](data-model.md) before
+you touch the graph, and [development.md](development.md) for the build, test
+and review loop. [PLAN.md](../PLAN.md) says what is done and what is next, and
+the [ADRs](adr/) say why the big decisions went the way they did.
+
+## All pages
+
+| Page | Read it when you want to |
 |---|---|
-| [architecture.md](architecture.md) | Understand the components and how data moves |
-| [storage-tiers.md](storage-tiers.md) | Know what lives in the vault, in Relate and in Neo4j, and why |
-| [data-model.md](data-model.md) | Write Cypher against Monk's graphs or change the schema |
+| [architecture.md](architecture.md) | Understand the crates and how data moves between them |
+| [storage-tiers.md](storage-tiers.md) | Know what lives in the vault, in Relate, in Neo4j and in `.monk/`, and why |
+| [data-model.md](data-model.md) | Write Cypher against Monk's graphs, or change the schema |
 | [vault-format.md](vault-format.md) | Know which Markdown syntax Monk understands |
-| [agent.md](agent.md) | Work on the Claude agent (phase 3 design) |
+| [agent.md](agent.md) | Use or work on the Claude agent |
+| [memory.md](memory.md) | Promote notes into Neo4j and recall them |
 | [configuration.md](configuration.md) | Configure a vault, Neo4j or credentials |
 | [cli.md](cli.md) | Use the `monk` command |
 | [app.md](app.md) | Use or build the desktop app (`monk-app`) |
 | [development.md](development.md) | Build, test and contribute |
-| [adr/](adr/) | See why the big decisions were made |
 | [parity.md](parity.md) | See how each Obsidian and AnyType feature maps to Monk, and when |
+| [adr/](adr/) | See why the big decisions were made |
 | [../PLAN.md](../PLAN.md) | See what's done and what's next |
+
+## Diagrams
+
+Each diagram is a plain SVG in [diagrams/](diagrams/), drawn by hand and
+explained on the page that uses it.
+
+| Diagram | Shows | Used in |
+|---|---|---|
+| [overview.svg](diagrams/overview.svg) | The vault, both graphs and the agent, and who writes what | [README](../README.md), this page |
+| [crates.svg](diagrams/crates.svg) | Every crate and what it depends on | [architecture.md](architecture.md#crates) |
+| [indexing.svg](diagrams/indexing.svg) | `monk index`: scan, resolve, compare, write, afterwards | [architecture.md](architecture.md#indexing-monk-index) |
+| [write-path.svg](diagrams/write-path.svg) | The one path every write to the vault takes | [architecture.md](architecture.md#writing-notes-monk_vaultedit) |
+| [relate-transport.svg](diagrams/relate-transport.svg) | One writer per store, `relate serve`, read-only snapshots | [architecture.md](architecture.md#one-writer-per-store) |
+| [agent-turn.svg](diagrams/agent-turn.svg) | One agent turn, with the approval step | [agent.md](agent.md#a-turn-step-by-step), [architecture.md](architecture.md#agent-turn) |
+| [storage-tiers.svg](diagrams/storage-tiers.svg) | Vault, harness graph and long-term memory side by side | [storage-tiers.md](storage-tiers.md) |
+| [monk-folder.svg](diagrams/monk-folder.svg) | What is in `.monk/`, what syncs and what stays local | [storage-tiers.md](storage-tiers.md#whats-in-monk) |
+| [harness-schema.svg](diagrams/harness-schema.svg) | Labels and relationships in `.monk/graph` | [data-model.md](data-model.md) |
+| [promotion.svg](diagrams/promotion.svg) | `monk promote` into Neo4j, and recall | [memory.md](memory.md) |
+| [git-pull.svg](diagrams/git-pull.svg) | A reviewed `monk git pull` | [cli.md](cli.md#monk-git--built-in-git) |
+| [app.svg](diagrams/app.svg) | How the desktop app is layered, and what its page may load | [app.md](app.md) |
+
+To change one, see [development.md](development.md#diagrams).

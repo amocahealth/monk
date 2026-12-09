@@ -7,9 +7,22 @@ use crate::{GraphError, Relate, Row, params};
 /// A note's neighbourhood: what it links to and what links to it.
 #[derive(Debug, Default)]
 pub struct Links {
-    /// `(id or missing name, exists)`
+    /// `(id or missing name, exists)`; a block link is `id#^block`, and
+    /// exists only if the note has that block.
     pub outgoing: Vec<(String, bool)>,
     pub backlinks: Vec<String>,
+    /// Links that are a frontmatter property's value, by property and then
+    /// position (a collection's `items` in order).
+    pub by_property: Vec<PropertyLink>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PropertyLink {
+    pub via: String,
+    pub order: Option<u64>,
+    /// Id, or the missing name.
+    pub target: String,
+    pub exists: bool,
 }
 
 /// Find a note id, case-insensitive, preferring in this order: exact id,
@@ -52,8 +65,11 @@ pub fn links(relate: &Relate, id: &str) -> Result<Links, GraphError> {
     let p = params! { "id" => id };
     let outgoing = relate
         .query(
-            "MATCH (:Note {id: $id})-[:LINKS_TO]->(t)
-             RETURN DISTINCT coalesce(t.id, t.name) AS target, t:Note AS exists
+            "MATCH (:Note {id: $id})-[e:LINKS_TO]->(t)
+             OPTIONAL MATCH (t)-[:HAS_BLOCK]->(b:Block {block_id: e.block})
+             RETURN DISTINCT coalesce(t.id, t.path, t.name)
+                      + CASE WHEN e.block IS NULL THEN '' ELSE '#^' + e.block END AS target,
+                    t:File OR (t:Note AND (e.block IS NULL OR b IS NOT NULL)) AS exists
              ORDER BY target",
             &p,
         )?
@@ -69,9 +85,28 @@ pub fn links(relate: &Relate, id: &str) -> Result<Links, GraphError> {
         .iter()
         .filter_map(|r| str_field(r, "source"))
         .collect();
+    let by_property = relate
+        .query(
+            "MATCH (:Note {id: $id})-[e:LINKS_TO]->(t) WHERE e.via IS NOT NULL
+             RETURN e.via AS via, e.order AS ord, coalesce(t.id, t.path, t.name) AS target,
+                    t:Note OR t:File AS exists
+             ORDER BY via, ord, target",
+            &p,
+        )?
+        .iter()
+        .filter_map(|r| {
+            Some(PropertyLink {
+                via: str_field(r, "via")?,
+                order: r.get("ord").and_then(Value::as_u64),
+                target: str_field(r, "target")?,
+                exists: r.get("exists")?.as_bool()?,
+            })
+        })
+        .collect();
     Ok(Links {
         outgoing,
         backlinks,
+        by_property,
     })
 }
 

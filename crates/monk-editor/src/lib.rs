@@ -22,10 +22,15 @@
 
 pub mod blocks;
 pub mod fuzzy;
+pub mod highlight;
 pub mod link;
+pub mod math;
+pub mod mermaid;
 pub mod path;
 pub mod render;
 pub mod slash;
+pub mod table;
+pub mod vim;
 
 use std::fmt;
 

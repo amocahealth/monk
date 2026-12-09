@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 440" width="1060" height="440" role="img" aria-labelledby="title desc">
+  <title id="title">How monk git pull brings changes in without letting git write files</title>
+  <desc id="desc">monk git pull needs a clean tree (monk git sync commits first), fetches, and computes the merge with git merge-tree --write-tree, which touches no files. It shows every incoming file; a file both sides changed becomes a conflict copy instead of conflict markers. With --apply each change is written through monk-vault as a FileOp Put or Trash, hash-checked and saved to history. Only then is the merge recorded with git plumbing: write-tree, commit-tree and update-ref. Commits and pushes may be automatic; pulls never are.</desc>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
+    .h { font-size: 19px; font-weight: 700; }
+    .s { font-size: 12.5px; fill: #52606d; }
+    .t { font-size: 14.5px; font-weight: 700; }
+    .k { font-size: 10.5px; font-weight: 700; fill: #616e7c; letter-spacing: 0.05em; }
+    .b { font-size: 12.5px; fill: #243b53; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; fill: #1f2933; }
+    .num { font-size: 13px; font-weight: 700; fill: #ffffff; }
+    .card { fill: #ffffff; stroke: #d9e2ec; }
+    .git { fill: #fffde7; stroke: #b28704; stroke-width: 1.5; }
+    .you { fill: #eceff1; stroke: #455a64; stroke-width: 1.5; }
+    .vault { fill: #e8f5e9; stroke: #2e7d32; stroke-width: 1.5; }
+    .cy { fill: #b28704; }
+    .cu { fill: #455a64; }
+    .cg { fill: #2e7d32; }
+    .note { fill: #f8fafc; stroke: #d9e2ec; }
+    .e { stroke: #52606d; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606d"/></marker>
+  </defs>
+  <rect class="card" x="0.5" y="0.5" width="1059" height="439" rx="12"/>
+  <text class="h" x="28" y="36">A reviewed git pull</text>
+  <text class="s" x="28" y="57">Git never writes the working tree. Incoming changes are Monk edits like any other: shown first, hash-checked, undoable.</text>
+
+  <rect class="git" x="24" y="84" width="160" height="176" rx="10"/>
+  <circle class="cy" cx="46" cy="108" r="12"/><text class="num" x="42" y="113">1</text>
+  <text class="t" x="66" y="113">Start clean</text>
+  <text class="k" x="40" y="138">GIT</text>
+  <text class="b" x="40" y="160">a clean tree; sync</text>
+  <text class="b" x="40" y="178">commits it first</text>
+  <text class="b" x="40" y="200">then</text><text class="m" x="72" y="200">git fetch</text>
+
+  <rect class="git" x="198" y="84" width="160" height="176" rx="10"/>
+  <circle class="cy" cx="220" cy="108" r="12"/><text class="num" x="216" y="113">2</text>
+  <text class="t" x="240" y="113">Merge on paper</text>
+  <text class="k" x="214" y="138">GIT</text>
+  <text class="m" x="214" y="160">merge-tree</text>
+  <text class="m" x="214" y="178">--write-tree</text>
+  <text class="b" x="214" y="202">touches no files</text>
+
+  <rect class="you" x="372" y="84" width="160" height="176" rx="10"/>
+  <circle class="cu" cx="394" cy="108" r="12"/><text class="num" x="390" y="113">3</text>
+  <text class="t" x="414" y="113">You review</text>
+  <text class="k" x="388" y="138">DRY RUN</text>
+  <text class="b" x="388" y="160">every incoming file:</text>
+  <text class="b" x="388" y="178">added, changed,</text>
+  <text class="b" x="388" y="196">deleted, conflicted</text>
+  <text class="m" x="388" y="222">--apply</text>
+  <text class="b" x="446" y="222">to go on</text>
+
+  <rect class="vault" x="546" y="84" width="160" height="176" rx="10"/>
+  <circle class="cg" cx="568" cy="108" r="12"/><text class="num" x="564" y="113">4</text>
+  <text class="t" x="588" y="113">Write</text>
+  <text class="k" x="562" y="138">MONK-VAULT EDIT</text>
+  <text class="m" x="562" y="160">FileOp::Put</text>
+  <text class="b" x="562" y="178">new, changed files</text>
+  <text class="m" x="562" y="200">FileOp::Trash</text>
+  <text class="b" x="562" y="218">deleted files</text>
+  <text class="b" x="562" y="240">hash-checked, history</text>
+
+  <rect class="git" x="720" y="84" width="160" height="176" rx="10"/>
+  <circle class="cy" cx="742" cy="108" r="12"/><text class="num" x="738" y="113">5</text>
+  <text class="t" x="762" y="113">Record it</text>
+  <text class="k" x="736" y="138">GIT PLUMBING</text>
+  <text class="m" x="736" y="160">write-tree</text>
+  <text class="m" x="736" y="178">commit-tree</text>
+  <text class="m" x="736" y="196">update-ref</text>
+  <text class="b" x="736" y="220">the merge commit</text>
+
+  <rect class="vault" x="894" y="84" width="142" height="176" rx="10"/>
+  <circle class="cg" cx="916" cy="108" r="12"/><text class="num" x="912" y="113">6</text>
+  <text class="t" x="936" y="113">Re-index</text>
+  <text class="k" x="910" y="138">MONK-GRAPH</text>
+  <text class="b" x="910" y="160">the graph sees</text>
+  <text class="b" x="910" y="178">the pulled notes</text>
+
+  <path class="e" d="M184,172 L196,172"/>
+  <path class="e" d="M358,172 L370,172"/>
+  <path class="e" d="M532,172 L544,172"/>
+  <path class="e" d="M706,172 L718,172"/>
+  <path class="e" d="M880,172 L892,172"/>
+
+  <!-- notes -->
+  <rect class="note" x="24" y="286" width="330" height="132" rx="10"/>
+  <text class="t" x="42" y="312">Both sides changed a file?</text>
+  <text class="b" x="42" y="336">Yours stays; theirs is written beside it as</text>
+  <text class="m" x="42" y="356">Name (conflicted copy remote time).md</text>
+  <text class="b" x="42" y="380">Settle it with</text>
+  <text class="m" x="126" y="380">monk conflicts resolve</text>
+  <text class="b" x="42" y="400">keep original, copy, or both. No markers.</text>
+
+  <rect class="note" x="368" y="286" width="330" height="132" rx="10"/>
+  <text class="t" x="386" y="312">A file changed during review?</text>
+  <text class="b" x="386" y="336">Step 4 stops before the merge commit.</text>
+  <text class="b" x="386" y="356">The next monk git sync --apply picks</text>
+  <text class="b" x="386" y="376">up from what is on disk.</text>
+  <text class="b" x="386" y="400">.git/, .trash/ and local state are never pulled.</text>
+
+  <rect class="note" x="712" y="286" width="324" height="132" rx="10"/>
+  <text class="t" x="730" y="312">What may run on its own</text>
+  <text class="b" x="730" y="336">Once git is on, monk watch commits on a timer;</text>
+  <text class="m" x="730" y="356">auto_commit_minutes, auto_push</text>
+  <text class="b" x="730" y="380">Pulls never do. Git is opt-in per vault:</text>
+  <text class="m" x="730" y="400">monk git init</text>
+</svg>

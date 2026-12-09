@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 700" width="1100" height="700" role="img" aria-labelledby="title desc">
+  <title id="title">The harness graph's schema</title>
+  <desc id="desc">Note is the centre. Vault projection: Note LINKS_TO Note, Missing or File; Note TAGGED Tag; Note OF_TYPE Type; Note HAS_BLOCK Block; Note ON_DAY Date; Note HAS_TASK Task, and Task DUE_ON Date; Canvas CONTAINS Note, File or Missing. Semantic search: Note HAS_CHUNK Chunk, and Note SUGGESTED_LINK Note. Working memory: Note MENTIONS Entity; Observation ABOUT Entity; Observation FROM Note or Session.</desc>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
+    .h { font-size: 19px; font-weight: 700; }
+    .s { font-size: 12.5px; fill: #52606d; }
+    .n { font-size: 14px; font-weight: 700; text-anchor: middle; }
+    .nk { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; fill: #52606d; text-anchor: middle; }
+    .el { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; font-weight: 600; fill: #3e4c59; paint-order: stroke; stroke: #ffffff; stroke-width: 4px; stroke-linejoin: round; }
+    .j { font-size: 12px; fill: #3e4c59; }
+    .card { fill: #ffffff; stroke: #d9e2ec; }
+    .p { fill: #e3f2fd; stroke: #1565c0; stroke-width: 1.5; }
+    .note { fill: #bbdefb; stroke: #0d47a1; stroke-width: 2; }
+    .sem { fill: #e0f2f1; stroke: #00695c; stroke-width: 1.5; }
+    .wm { fill: #fff3e0; stroke: #e65100; stroke-width: 1.5; }
+    .e { stroke: #52606d; stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+    .es { stroke: #00695c; stroke-width: 1.5; fill: none; marker-end: url(#arrow-s); }
+    .ew { stroke: #e65100; stroke-width: 1.5; fill: none; marker-end: url(#arrow-w); }
+    .d { stroke-dasharray: 5 4; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606d"/></marker>
+    <marker id="arrow-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#00695c"/></marker>
+    <marker id="arrow-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e65100"/></marker>
+  </defs>
+  <rect class="card" x="0.5" y="0.5" width="1099" height="699" rx="12"/>
+  <text class="h" x="28" y="36">Harness graph schema (.monk/graph)</text>
+  <text class="s" x="28" y="57">Blue is derived from the vault and rebuilt by monk index. Green is derived too (embeddings). Orange is the agent's working memory.</text>
+
+  <!-- edges first -->
+  <path class="e" d="M362,292 L172,142"/>
+  <text class="el" x="232" y="212">TAGGED</text>
+  <path class="e" d="M394,292 L324,142"/>
+  <text class="el" x="352" y="200">OF_TYPE</text>
+  <path class="e" d="M410,292 C396,226 466,226 452,290"/>
+  <text class="el" x="404" y="236">LINKS_TO</text>
+  <path class="e" d="M480,292 L545,142"/>
+  <text class="el" x="520" y="226">LINKS_TO</text>
+  <path class="e" d="M760,120 L624,120"/>
+  <text class="el" x="662" y="112">CONTAINS</text>
+  <path class="e" d="M820,140 L820,296"/>
+  <text class="el" x="828" y="230">CONTAINS</text>
+  <path class="e" d="M770,140 L509,300"/>
+  <text class="el" x="632" y="234">CONTAINS</text>
+  <path class="e" d="M505,320 L756,320"/>
+  <text class="el" x="604" y="314">LINKS_TO</text>
+  <path class="e" d="M355,320 L184,320"/>
+  <text class="el" x="236" y="314">HAS_BLOCK</text>
+  <path class="e" d="M364,348 L162,478"/>
+  <text class="el" x="214" y="428">ON_DAY</text>
+  <path class="e" d="M396,348 L330,476"/>
+  <text class="el" x="296" y="404">HAS_TASK</text>
+  <path class="e" d="M250,500 L184,500"/>
+  <text class="el" x="196" y="492">DUE_ON</text>
+  <path class="es d" d="M424,348 C412,416 480,416 468,350"/>
+  <text class="el" x="398" y="430" style="fill:#00695c">SUGGESTED_LINK</text>
+  <path class="es" d="M486,348 L547,476"/>
+  <text class="el" x="548" y="458" style="fill:#00695c">HAS_CHUNK</text>
+  <path class="ew" d="M505,338 L758,482"/>
+  <text class="el" x="650" y="404" style="fill:#e65100">MENTIONS</text>
+  <path class="ew" d="M820,590 L820,524"/>
+  <text class="el" x="828" y="562" style="fill:#e65100">ABOUT</text>
+  <path class="ew d" d="M755,592 L509,352"/>
+  <text class="el" x="660" y="478" style="fill:#e65100">FROM</text>
+  <path class="ew d" d="M885,610 L946,610"/>
+  <text class="el" x="900" y="602" style="fill:#e65100">FROM</text>
+
+  <!-- row A -->
+  <rect class="p" x="60" y="100" width="120" height="42" rx="21"/>
+  <text class="n" x="120" y="119">Tag</text><text class="nk" x="120" y="134">name</text>
+  <rect class="p" x="250" y="100" width="120" height="42" rx="21"/>
+  <text class="n" x="310" y="119">Type</text><text class="nk" x="310" y="134">name</text>
+  <rect class="p" x="500" y="100" width="120" height="42" rx="21"/>
+  <text class="n" x="560" y="119">Missing</text><text class="nk" x="560" y="134">name</text>
+  <rect class="p" x="760" y="100" width="120" height="42" rx="21"/>
+  <text class="n" x="820" y="119">Canvas</text><text class="nk" x="820" y="134">path</text>
+
+  <!-- row B -->
+  <rect class="p" x="60" y="300" width="120" height="42" rx="21"/>
+  <text class="n" x="120" y="319">Block</text><text class="nk" x="120" y="334">id</text>
+  <rect class="note" x="355" y="292" width="150" height="56" rx="28"/>
+  <text class="n" x="430" y="316" style="font-size:16px">Note</text>
+  <text class="nk" x="430" y="334">id, title, hash, p_*</text>
+  <rect class="p" x="760" y="300" width="120" height="42" rx="21"/>
+  <text class="n" x="820" y="319">File</text><text class="nk" x="820" y="334">path</text>
+
+  <!-- row C -->
+  <rect class="p" x="60" y="480" width="120" height="42" rx="21"/>
+  <text class="n" x="120" y="499">Date</text><text class="nk" x="120" y="514">day</text>
+  <rect class="p" x="250" y="480" width="120" height="42" rx="21"/>
+  <text class="n" x="310" y="499">Task</text><text class="nk" x="310" y="514">id</text>
+  <rect class="sem" x="500" y="480" width="120" height="42" rx="21"/>
+  <text class="n" x="560" y="499">Chunk</text><text class="nk" x="560" y="514">id, embedding</text>
+  <rect class="wm" x="760" y="480" width="120" height="42" rx="21"/>
+  <text class="n" x="820" y="499">Entity</text><text class="nk" x="820" y="514">key</text>
+
+  <!-- row D -->
+  <rect class="wm" x="755" y="590" width="130" height="42" rx="21"/>
+  <text class="n" x="820" y="609">Observation</text><text class="nk" x="820" y="624">id</text>
+  <rect class="wm" x="950" y="590" width="120" height="42" rx="21"/>
+  <text class="n" x="1010" y="609">Session</text><text class="nk" x="1010" y="624">id</text>
+
+  <!-- side notes -->
+  <text class="j" x="930" y="300">Not drawn:</text>
+  <text class="j" x="930" y="318">CANVAS_EDGE between</text>
+  <text class="j" x="930" y="334">what two cards show;</text>
+  <text class="j" x="930" y="350">Meta nodes (versions).</text>
+  <text class="j" x="930" y="380">Small text under a</text>
+  <text class="j" x="930" y="396">label is its unique key,</text>
+  <text class="j" x="930" y="412">the merge key for</text>
+  <text class="j" x="930" y="428">relate push.</text>
+
+  <!-- legend -->
+  <rect class="p" x="40" y="660" width="16" height="16" rx="8"/><text class="j" x="62" y="673">vault projection (monk index)</text>
+  <rect class="sem" x="270" y="660" width="16" height="16" rx="8"/><text class="j" x="292" y="673">semantic search (monk index, with an embedder)</text>
+  <rect class="wm" x="590" y="660" width="16" height="16" rx="8"/><text class="j" x="612" y="673">working memory (approved remember)</text>
+  <path class="e d" d="M850,668 L890,668"/><text class="j" x="898" y="673">dashed: provenance or proposals</text>
+</svg>

@@ -1,0 +1,28 @@
+[package]
+name = "monk-embed"
+description = "Embeddings for Monk: note chunking, a local Model2Vec model and a hashed fallback"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["model2vec", "fetch"]
+# The local model (docs/adr/0012). Off, only the hashed embedder is built.
+model2vec = ["dep:model2vec-rs"]
+# `monk model fetch`: download the pinned model files.
+fetch = ["dep:reqwest"]
+
+[dependencies]
+blake3.workspace = true
+monk-core.workspace = true
+thiserror.workspace = true
+model2vec-rs = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

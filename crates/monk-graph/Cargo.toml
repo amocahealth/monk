@@ -8,8 +8,12 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+blake3.workspace = true
+getrandom.workspace = true
 monk-core.workspace = true
+monk-embed.workspace = true
 monk-vault.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

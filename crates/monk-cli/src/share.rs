@@ -11,9 +11,11 @@ use monk_core::{Config, MONK_DIR};
 use monk_git::{Git, PullKind, PullPlan};
 use monk_graph::Relate;
 use monk_publish::SiteOptions;
-use monk_vault::{Applied, Keep, Patch, Vault};
+use monk_vault::{Applied, FileOp, Keep, Patch, Vault};
 
-use super::{GitCmd, KeepSide, named_note, open_in_browser, print_patches, reindex, slug};
+use super::{
+    GitCmd, KeepSide, named_note, open_in_browser, print_hunks, print_patches, reindex, slug,
+};
 
 /// The vault's repository. `write` commands also need `[git] enabled`.
 fn repo(root: &Path, write: bool) -> Result<Git> {
@@ -184,7 +186,7 @@ fn commit(git: &Git, message: Option<&str>) -> Result<()> {
 fn pull(root: &Path, relate: &Relate, git: &Git, apply: bool) -> Result<bool> {
     let vault = Vault::open(root)?;
     let plan = git.plan_pull(&vault)?;
-    print_pull(&plan);
+    print_pull(&vault, &plan);
     if plan.kind == PullKind::UpToDate {
         return Ok(true);
     }
@@ -215,7 +217,7 @@ fn pull(root: &Path, relate: &Relate, git: &Git, apply: bool) -> Result<bool> {
     }
 }
 
-fn print_pull(plan: &PullPlan) {
+fn print_pull(vault: &Vault, plan: &PullPlan) {
     let n = plan.incoming.len() + plan.conflicts.len();
     match plan.kind {
         PullKind::UpToDate => println!("up to date with {}", plan.upstream),
@@ -228,6 +230,17 @@ fn print_pull(plan: &PullPlan) {
             None => "binary".into(),
         };
         println!("  {} {}  ({lines})", i.status, i.path);
+        // The change itself, for a text file that is here and stays text.
+        if let FileOp::Put {
+            content,
+            base_hash: Some(_),
+            ..
+        } = &i.op
+            && let Ok(new) = std::str::from_utf8(content)
+            && let Ok((old, _)) = vault.read_text(&i.path)
+        {
+            print_hunks(&monk_vault::diff::line_diff(&old, new));
+        }
     }
     for c in &plan.conflicts {
         println!("  C {}: {}", c.path, c.note);
@@ -267,7 +280,7 @@ fn git_restore(
         Some(text) => {
             let patch = Patch::new(&path, text, old.clone());
             let lines = print_patches(std::slice::from_ref(&patch));
-            println!("{lines} line(s) would change");
+            println!("{lines} would change");
             Some(patch)
         }
         None => {
@@ -348,12 +361,12 @@ pub(crate) fn conflicts_resolve(
     print_patches(&plan.patches);
     for op in &plan.ops {
         match op {
-            monk_vault::FileOp::Put { path, .. } => println!("replace {path} with the copy"),
-            monk_vault::FileOp::Move { from, to, .. } => println!("move {from} -> {to}"),
-            monk_vault::FileOp::Trash { path, trashed, .. } => {
+            FileOp::Put { path, .. } => println!("replace {path} with the copy"),
+            FileOp::Move { from, to, .. } => println!("move {from} -> {to}"),
+            FileOp::Trash { path, trashed, .. } => {
                 println!("trash {path} -> {}/{trashed}", monk_vault::TRASH_DIR);
             }
-            monk_vault::FileOp::Restore { .. } => {}
+            FileOp::Restore { .. } => {}
         }
     }
     if !apply {

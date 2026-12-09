@@ -5,22 +5,51 @@ default, so the file can be empty. Unknown keys are an error, so a typo fails
 loudly. Relative paths are relative to the vault root.
 
 ```toml
+[vault]
+attachments_folder = "/"     # where new attachments go, unless .obsidian/app.json says: / root, ./ note's folder, ./sub, or a folder
+
 [graph]
 relate_bin = "relate"        # name on PATH, or an absolute path
 path = ".monk/graph"         # Relate store directory
+serve = true                 # the app and `monk watch` keep the store open in `relate serve` (ADR 0014)
 
 [neo4j]
-enabled = false              # phase 2: long-term memory
+enabled = false              # long-term memory (docs/memory.md)
 env_file = ".monk/neo4j.env" # NEO4J_URI / NEO4J_USERNAME / NEO4J_PASSWORD / NEO4J_DATABASE
 
-[agent]                      # phase 3
+[memory]                     # `monk promote` / `monk recall` (docs/memory.md)
+vault = ""                   # this vault's name in memory; empty: the folder's name
+allow_remote = false         # refuse a Neo4j that is not on this machine
+bodies = false               # promote note bodies (else titles, tags, properties, links)
+row_limit = 1000             # recall returns at most this many rows
+timeout_secs = 30            # a recall gives up after this long
+
+[memory.scopes.evergreen]    # `monk promote evergreen`; a note matching any of these
+tags = ["evergreen"]         # and the tags nested under them
+folders = ["People"]         # and everything below; "/" is every note
+ids = []                     # note ids
+queries = []                 # names in [queries] that return note ids as `id`
+# bodies = true              # overrides [memory] bodies for this scope
+
+[agent]                      # `monk ask` / `monk chat` (docs/agent.md)
 model = "claude-opus-5-5"
 effort = "high"              # low | medium | high | xhigh | max
-confirm_writes = true        # false skips approval for `remember` only
+confirm_writes = true        # false skips approval for `remember` only; file edits always ask
+max_tokens = 64000           # output cap per response (always streamed)
+max_steps = 25               # model calls per question, tool round trips included
+query_rows = 200             # rows a graph_query / recall tool call returns at most
+query_timeout_secs = 10      # a graph_query tool call gives up after this long
+
+[embed]                      # semantic search and link suggestions (ADR 0012)
+model = "potion-base-8M"     # the local model (`monk model fetch` once) | "hash" (lexical, no download) | "off"
+model_dir = ""               # where the model files are; empty: $XDG_CACHE_HOME/monk/models/<model>
+chunk_chars = 1200           # a chunk grows by paragraphs up to about this many characters
+suggest_min_score = 0.8      # `monk suggest-links` threshold, 0..1 (0.5 is unrelated)
 
 [history]                    # earlier note versions in .monk/history/ (ADR 0008)
 keep_days = 30               # keep every version this long, then one per note per day
 max_mb = 500                 # size cap; the oldest go first, a note's newest stays
+save_interval_secs = 300     # app saves keep one version per note per 5 min (0: every save)
 
 [git]                        # built-in git (ADR 0010); `monk git init` turns it on
 enabled = false              # let Monk commit to the vault's repository
@@ -36,9 +65,31 @@ out = ".monk/site"           # under .monk/ or outside the vault; replaced on ea
 [app]                        # the desktop app, `monk capture` and `monk daily`
 inbox = "Inbox"              # where captures go as new notes
 capture = "note"             # note: a new note per capture | daily: a line in today's daily note
-daily_folder = "Daily"       # daily notes, YYYY-MM-DD.md
-templates = "Templates"      # offered by the / menu; Daily.md is the daily-note template
+daily_folder = "Daily"       # daily notes (unless .obsidian/daily-notes.json says otherwise)
+templates = "Templates"      # offered by the / menu; Daily.md, Weekly.md, Monthly.md are the periodic-note templates
 capture_hotkey = "CmdOrCtrl+Alt+Space"  # not used yet (phase 4); bind `monk capture` to a system shortcut
+vim = false                  # Vim keys in whole-note source mode (Ctrl+E)
+snippets = []                # CSS snippets turned on, by name: .monk/snippets/<name>.css
+
+[app.hotkeys]                # command id = key; "Mod" is Ctrl, or Cmd on macOS; "" unbinds
+# "pane.outline" = "Mod+Alt+O"
+
+[periodic]                   # `monk today/daily/week/month`, when Obsidian's settings don't say
+daily_format = "YYYY-MM-DD"  # file names, in moment.js tokens
+weekly_folder = ""           # empty: the daily folder
+weekly_format = "gggg-[W]ww" # Sunday-first weeks; GGGG-[W]WW for ISO (Monday-first) weeks
+monthly_folder = ""          # empty: the daily folder
+monthly_format = "YYYY-MM"
+
+[tasks]                      # `monk done`
+done_date = true             # add `✅ YYYY-MM-DD` to a task marked done
+
+[zettel]                     # `monk new --zettel`, unless .obsidian/zk-prefixer.json says otherwise
+folder = ""                  # empty: the vault root
+format = "YYYYMMDDHHmm"
+
+[queries]                    # saved read-only Cypher, by name
+reading = "MATCH (n:Note)-[:TAGGED]->(:Tag {name: 'book'}) RETURN n.id AS id"  # `monk map --query reading`
 ```
 
 ## Environment variables
@@ -67,6 +118,11 @@ NEO4J_URI=bolt://127.0.0.1:7687
 NEO4J_USERNAME=neo4j
 NEO4J_PASSWORD=...
 NEO4J_DATABASE=neo4j
+# NEO4J_HTTP_URI=http://127.0.0.1:7474   # only when the Query API is not on 7474
 ```
+
+The process environment overrides the file, key by key. Monk talks to
+Neo4j's HTTP Query API: `bolt://host:7687` maps to `http://host:7474`,
+`bolt+s://` to `https://host:7473`; for other ports set `NEO4J_HTTP_URI`.
 
 Keep Neo4j on loopback. `docker-compose.yml` binds `127.0.0.1` only.

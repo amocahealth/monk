@@ -7,7 +7,9 @@
 //!   renders it). A mind map is a tree, so links that would close a cycle
 //!   are left out of it.
 //! - [`json`]: the subgraph as JSON, for other tools.
+//! - [`canvas_html`]: a JSON Canvas board as one offline page.
 
+pub mod layout;
 mod tree;
 
 use std::collections::{BTreeMap, HashMap};
@@ -21,6 +23,67 @@ pub use tree::{Tree, spanning_tree};
 const TEMPLATE: &str = include_str!("map.html");
 const DATA_SLOT: &str = "/*__MONK_DATA__*/null";
 const TITLE_SLOT: &str = "__MONK_TITLE__";
+
+const CANVAS_TEMPLATE: &str = include_str!("canvas.html");
+
+/// How much of a note a canvas card shows.
+const EXCERPT_CHARS: usize = 600;
+
+/// A canvas as one self-contained, offline page: its cards, groups and
+/// edges where the canvas puts them, pan and zoom. File cards show the
+/// note's title and the start of its text; nothing is loaded from disk or
+/// the network, and all text goes in as text, never as HTML.
+pub fn canvas_html(c: &monk_vault::canvas::CanvasIndex, notes: &[monk_core::Note]) -> String {
+    use monk_vault::canvas::Points;
+    let nodes: Vec<serde_json::Value> = c
+        .canvas
+        .nodes
+        .iter()
+        .map(|n| {
+            let mut v = serde_json::to_value(n).expect("a canvas node serializes");
+            let (x, y, w, h) = n.rect();
+            v["x"] = x.into();
+            v["y"] = y.into();
+            v["width"] = w.max(1.0).into();
+            v["height"] = h.max(1.0).into();
+            if let Some((_, points)) = c.files.iter().find(|(id, _)| *id == n.id) {
+                match points {
+                    Points::Note(id) => {
+                        if let Some(note) = notes.iter().find(|m| m.id.as_str() == id) {
+                            v["title"] = note.title.clone().into();
+                            v["excerpt"] = excerpt(&note.body).into();
+                        }
+                    }
+                    Points::File(_) => {}
+                    Points::Missing(_) => v["missing"] = true.into(),
+                }
+            }
+            v
+        })
+        .collect();
+    let data = serde_json::json!({
+        "title": c.name,
+        "nodes": nodes,
+        "edges": c.canvas.edges,
+    });
+    CANVAS_TEMPLATE
+        .replacen(TITLE_SLOT, &escape_html(&c.name), 1)
+        .replacen(DATA_SLOT, &script_safe(&data.to_string()), 1)
+}
+
+/// The start of a note's text, without its title heading.
+fn excerpt(body: &str) -> String {
+    let text = body.trim_start();
+    let text = match text.strip_prefix("# ") {
+        Some(rest) => rest.split_once('\n').map_or("", |(_, r)| r),
+        None => text,
+    };
+    let mut out: String = text.trim().chars().take(EXCERPT_CHARS).collect();
+    if text.trim().chars().count() > EXCERPT_CHARS {
+        out.push('…');
+    }
+    out
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct HtmlOptions {
@@ -230,5 +293,40 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&json(&sample())).unwrap();
         assert_eq!(v["center"], "Hub");
         assert_eq!(v["nodes"].as_array().unwrap().len(), 5);
+    }
+
+    #[test]
+    fn canvas_page_is_offline_and_text_only() {
+        let canvas = monk_vault::canvas::Canvas::parse(
+            r#"{"nodes":[{"id":"t","type":"text","text":"<script>alert(1)</script> [[A]]","x":0,"y":0,"width":200,"height":100},
+                        {"id":"f","type":"file","file":"A.md","x":300,"y":0,"width":200,"height":100},
+                        {"id":"u","type":"link","url":"https://example.org","x":0,"y":200,"width":200,"height":100}],
+               "edges":[{"id":"e","fromNode":"t","toNode":"f","label":"</script>"}]}"#,
+        )
+        .unwrap();
+        let note = monk_vault::parse_note(std::path::Path::new("A.md"), "# A\nHello <b>there</b>");
+        let files = monk_vault::FileIndex::new(std::iter::empty());
+        let ix = monk_vault::canvas::index(
+            "B<oard>.canvas",
+            canvas,
+            std::slice::from_ref(&note),
+            &files,
+        );
+        let page = canvas_html(&ix, &[note]);
+        assert!(page.contains("default-src 'none'"));
+        assert!(
+            !page.contains("<script>alert"),
+            "card text is data, not markup"
+        );
+        assert!(
+            !page.contains("</script>\""),
+            "no early end of the data block"
+        );
+        assert!(page.contains("B&lt;oard&gt; · Monk"));
+        assert!(page.contains("Hello \\u003cb\\u003ethere"));
+        // The only remote address is the link card's own text, as data.
+        assert_eq!(page.matches("https://").count(), 1);
+        assert!(!CANVAS_TEMPLATE.contains("https://"));
+        assert!(!CANVAS_TEMPLATE.contains("innerHTML"));
     }
 }

@@ -1,0 +1,6 @@
+# An ordered list of notes. `items` keeps its order in the graph
+# (`LINKS_TO {via: 'items', order}`) and in `monk links`.
+icon = "list"
+
+[properties]
+items = { type = "link", multiple = true, required = true }

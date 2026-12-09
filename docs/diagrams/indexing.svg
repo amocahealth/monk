@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 450" width="1060" height="450" role="img" aria-labelledby="title desc">
+  <title id="title">How monk index brings the harness graph up to date</title>
+  <desc id="desc">monk index, monk watch and the desktop app all run the same five steps. Scan: walk the vault, skipping state folders, and parse each Markdown file into a Note with a BLAKE3 hash. Resolve: resolve each link by full path, then unique file name, then alias; a link that matches nothing becomes a Missing node. Compare: read the id to hash map from the graph, skip unchanged notes and detect renames. Write: one Relate transaction with every change, all or nothing. Afterwards: replay working memory into a rebuilt store and embed changed chunks. If another process holds the store, the sync waits, scans again and retries.</desc>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
+    .h { font-size: 19px; font-weight: 700; }
+    .s { font-size: 12.5px; fill: #52606d; }
+    .t { font-size: 15px; font-weight: 700; }
+    .k { font-size: 11px; font-weight: 600; fill: #52606d; letter-spacing: 0.04em; }
+    .b { font-size: 12.5px; fill: #243b53; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; fill: #1f2933; }
+    .pm { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; font-weight: 600; fill: #1f2933; }
+    .num { font-size: 13px; font-weight: 700; fill: #ffffff; }
+    .card { fill: #ffffff; stroke: #d9e2ec; }
+    .pill { fill: #eceff1; stroke: #455a64; stroke-width: 1.3; }
+    .vault { fill: #e8f5e9; stroke: #2e7d32; stroke-width: 1.5; }
+    .relate { fill: #e3f2fd; stroke: #1565c0; stroke-width: 1.5; }
+    .after { fill: #f5f7fa; stroke: #1565c0; stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .cg { fill: #2e7d32; }
+    .cb { fill: #1565c0; }
+    .e { stroke: #52606d; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+    .r { stroke: #c62828; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; marker-end: url(#arrow-r); }
+    .rl { font-size: 12.5px; fill: #c62828; font-weight: 600; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606d"/></marker>
+    <marker id="arrow-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c62828"/></marker>
+  </defs>
+  <rect class="card" x="0.5" y="0.5" width="1059" height="449" rx="12"/>
+  <text class="h" x="28" y="36">Indexing: from files to the harness graph</text>
+  <text class="s" x="28" y="57">Every trigger runs the same code (monk_graph::index_vault). Unchanged notes cost a hash comparison and nothing else.</text>
+
+  <!-- triggers -->
+  <rect class="pill" x="24" y="78" width="116" height="32" rx="16"/>
+  <text class="pm" x="44" y="99">monk index</text>
+  <rect class="pill" x="152" y="78" width="250" height="32" rx="16"/>
+  <text class="pm" x="170" y="99">monk watch</text>
+  <text class="b" x="262" y="99">debounced batches</text>
+  <rect class="pill" x="414" y="78" width="290" height="32" rx="16"/>
+  <text class="b" x="432" y="99">the app: a save, or a change made outside</text>
+  <path class="e" d="M82,110 L100,146"/>
+  <path class="e" d="M260,110 L150,146"/>
+  <path class="e" d="M500,110 L190,148"/>
+
+  <!-- step boxes -->
+  <rect class="vault" x="24" y="150" width="188" height="190" rx="10"/>
+  <circle class="cg" cx="46" cy="174" r="12"/><text class="num" x="42" y="179">1</text>
+  <text class="t" x="66" y="179">Scan</text>
+  <text class="k" x="40" y="204">MONK-VAULT</text>
+  <text class="b" x="40" y="226">walk every file, skipping</text>
+  <text class="m" x="40" y="244">.monk .git .trash ...</text>
+  <text class="b" x="40" y="266">parse each .md into a</text>
+  <text class="b" x="40" y="284">Note with a BLAKE3 hash</text>
+  <text class="b" x="40" y="306">type its properties</text>
+  <text class="b" x="40" y="324">from the vault's types</text>
+
+  <rect class="vault" x="230" y="150" width="188" height="190" rx="10"/>
+  <circle class="cg" cx="252" cy="174" r="12"/><text class="num" x="248" y="179">2</text>
+  <text class="t" x="272" y="179">Resolve</text>
+  <text class="k" x="246" y="204">MONK-VAULT</text>
+  <text class="m" x="246" y="226">[[x]]</text>
+  <text class="b" x="286" y="226">by full path,</text>
+  <text class="b" x="246" y="244">then unique file name,</text>
+  <text class="b" x="246" y="262">then alias</text>
+  <text class="b" x="246" y="284">no match: a Missing node</text>
+  <text class="b" x="246" y="306">attachments become File,</text>
+  <text class="b" x="246" y="324">.canvas files are read</text>
+
+  <rect class="relate" x="436" y="150" width="188" height="190" rx="10"/>
+  <circle class="cb" cx="458" cy="174" r="12"/><text class="num" x="454" y="179">3</text>
+  <text class="t" x="478" y="179">Compare</text>
+  <text class="k" x="452" y="204">MONK-GRAPH SYNC</text>
+  <text class="b" x="452" y="226">read each note's hash from</text>
+  <text class="b" x="452" y="244">graph; same hash: skip</text>
+  <text class="b" x="452" y="266">gone + identical hash</text>
+  <text class="b" x="452" y="284">appeared: a rename, kept</text>
+  <text class="b" x="452" y="302">in place (former_ids)</text>
+  <text class="b" x="452" y="324">then 50% body match</text>
+
+  <rect class="relate" x="642" y="150" width="188" height="190" rx="10"/>
+  <circle class="cb" cx="664" cy="174" r="12"/><text class="num" x="660" y="179">4</text>
+  <text class="t" x="684" y="179">Write</text>
+  <text class="k" x="658" y="204">ONE RELATE TRANSACTION</text>
+  <text class="b" x="658" y="226">schema statements</text>
+  <text class="b" x="658" y="244">changed notes and their</text>
+  <text class="b" x="658" y="262">LINKS_TO, TAGGED, ...</text>
+  <text class="b" x="658" y="284">gone notes, orphan tags</text>
+  <text class="b" x="658" y="306">all of it applies,</text>
+  <text class="b" x="658" y="324">or none of it</text>
+
+  <rect class="after" x="848" y="150" width="188" height="190" rx="10"/>
+  <circle class="cb" cx="870" cy="174" r="12"/><text class="num" x="866" y="179">5</text>
+  <text class="t" x="890" y="179">Afterwards</text>
+  <text class="k" x="864" y="204">WHEN NEEDED</text>
+  <text class="b" x="864" y="226">replay working memory</text>
+  <text class="b" x="864" y="244">from .monk/agent/ logs</text>
+  <text class="b" x="864" y="262">into a rebuilt store</text>
+  <text class="b" x="864" y="284">embed the chunks whose</text>
+  <text class="b" x="864" y="302">text changed, when an</text>
+  <text class="b" x="864" y="320">embedder is set up</text>
+
+  <path class="e" d="M212,245 L228,245"/>
+  <path class="e" d="M418,245 L434,245"/>
+  <path class="e" d="M624,245 L640,245"/>
+  <path class="e" d="M830,245 L846,245"/>
+
+  <!-- retry loop -->
+  <path class="r" d="M736,340 L736,376 L118,376 L118,344"/>
+  <text class="rl" x="250" y="368">another process holds the store (conflict, exit 5): wait, scan again, retry</text>
+
+  <text class="s" x="28" y="414">.monk/sync.lock is held from step 1 to step 4, so a sync never writes an older scan over a newer one.</text>
+  <text class="s" x="28" y="433">monk index --full rewrites every note and edge; a test checks random edit sequences give the same graph both ways.</text>
+</svg>

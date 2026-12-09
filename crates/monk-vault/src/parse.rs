@@ -4,8 +4,6 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use gray_matter::Matter;
-use gray_matter::engine::YAML;
 use monk_core::{Link, LinkKind, Note, NoteId};
 use regex::Regex;
 use serde_json::Value;
@@ -15,9 +13,132 @@ pub(crate) static WIKILINK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(!?)\[\[([^\[\]|#^]+)(?:#([^\[\]|]*))?(?:\|([^\[\]]*))?\]\]").unwrap()
 });
 
-/// `[text](relative/path.md#heading)`; URLs with a scheme are skipped later.
-pub(crate) static MD_LINK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\[[^\]]*\]\(([^)\s#]+\.md)(?:#([^)\s]*))?\)").unwrap());
+/// `[text](relative/path.md#heading)`, with spaces written `%20`, or
+/// `[text](<path with spaces.md#heading>)`; URLs with a scheme are skipped
+/// later. Read the parts with [`md_link`].
+pub(crate) static MD_LINK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"\[[^\]]*\]\((?:<([^<>\n]+?\.md)(?:#([^<>\n]*))?>|([^)\s#<]+\.md)(?:#([^)\s]*))?)\)",
+    )
+    .unwrap()
+});
+
+/// `[text](path.ext)` or `![alt](<path with spaces.png>)`: a Markdown
+/// link or embed of any path; those that are not attachments are skipped.
+static ASSET_LINK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(!?)\[[^\]\n]*\]\((?:<([^<>\n]+)>|([^)\s<>]+))(?:\s+\x22[^\x22]*\x22)?\)").unwrap()
+});
+
+/// Inside a Markdown table a wikilink's `|` is written `\|`
+/// (`[[Note\|alias]]`); the backslash belongs to neither the target nor
+/// the heading.
+pub(crate) fn unescape_pipe<'t>(
+    target: &'t str,
+    heading: Option<&'t str>,
+    has_alias: bool,
+) -> (&'t str, Option<&'t str>) {
+    if !has_alias {
+        return (target, heading);
+    }
+    match heading {
+        Some(h) => (target, Some(h.strip_suffix('\\').unwrap_or(h))),
+        None => (target.strip_suffix('\\').unwrap_or(target), None),
+    }
+}
+
+/// A link to something outside the vault: `https://…`, `obsidian://…`,
+/// `mailto:…`. A scheme is a letter, then letters, digits or `+-.`, and a
+/// `:`; it is external when `//` follows, or for the schemes used without
+/// it. Anything else with a colon is a path (`Q1:Plan.md`, `Re: budget.md`
+/// on file systems that allow `:`). Check the decoded target.
+pub(crate) fn is_external(target: &str) -> bool {
+    const OPAQUE: &[&str] = &[
+        "mailto",
+        "tel",
+        "sms",
+        "data",
+        "javascript",
+        "urn",
+        "news",
+        "geo",
+        "magnet",
+    ];
+    let Some((scheme, rest)) = target.split_once(':') else {
+        return false;
+    };
+    let valid = scheme.len() > 1
+        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+    valid && (rest.starts_with("//") || OPAQUE.iter().any(|o| o.eq_ignore_ascii_case(scheme)))
+}
+
+/// The parts of one [`MD_LINK`] match.
+pub(crate) struct MdLink<'t> {
+    /// The path as written, without `#heading` or angle brackets.
+    pub target: regex::Match<'t>,
+    pub heading: Option<regex::Match<'t>>,
+    /// Written as `<path>` (spaces as they are) rather than `path%20x`.
+    pub angle: bool,
+}
+
+pub(crate) fn md_link<'t>(cap: &regex::Captures<'t>) -> MdLink<'t> {
+    match cap.get(1) {
+        Some(target) => MdLink {
+            target,
+            heading: cap.get(2),
+            angle: true,
+        },
+        None => MdLink {
+            target: cap.get(3).expect("one MD_LINK branch matched"),
+            heading: cap.get(4),
+            angle: false,
+        },
+    }
+}
+
+/// Percent-decoding for Markdown link paths (`My%20Note.md`); invalid
+/// sequences stay as they are.
+pub fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && let Some(hex) = s.get(i + 1..i + 3)
+            && hex.bytes().all(|b| b.is_ascii_hexdigit())
+            && let Ok(b) = u8::from_str_radix(hex, 16)
+        {
+            out.push(b);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_owned())
+}
+
+/// A path written into a Markdown link without angle brackets: the
+/// characters that would end or break the link are percent-encoded, as
+/// Obsidian writes them.
+pub fn percent_encode_path(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            ' ' => out.push_str("%20"),
+            '(' => out.push_str("%28"),
+            ')' => out.push_str("%29"),
+            '<' => out.push_str("%3C"),
+            '>' => out.push_str("%3E"),
+            '%' => out.push_str("%25"),
+            '#' => out.push_str("%23"),
+            c => out.push(c),
+        }
+    }
+    out
+}
 
 /// `#tag` or `#nested/tag` preceded by start of line or whitespace.
 static INLINE_TAG: LazyLock<Regex> =
@@ -36,6 +157,9 @@ pub fn parse_note(rel_path: &Path, text: &str) -> Note {
     let (frontmatter, body) = split_frontmatter(text);
 
     let prose = strip_code(&body);
+    // The file line of the body's first line. The body is the text after
+    // the frontmatter, or all of it when the frontmatter does not parse.
+    let first_line = text[..text.len() - body.len()].matches('\n').count() + 1;
     let mut tags: BTreeSet<String> = frontmatter_list(&frontmatter, &["tags", "tag"])
         .into_iter()
         .filter_map(|t| normalize_tag(&t))
@@ -64,22 +188,66 @@ pub fn parse_note(rel_path: &Path, text: &str) -> Note {
         aliases: frontmatter_list(&frontmatter, &["aliases", "alias"]),
         links: extract_links(&prose, &frontmatter),
         word_count: prose.split_whitespace().count(),
+        body_line: first_line,
         hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
         mtime: None,
+        note_type: crate::props::note_type(&frontmatter),
+        props: crate::props::inferred(&frontmatter),
+        base_blocks: base_blocks(&body),
+        tasks: crate::tasks::parse_tasks(text),
+        blocks: crate::content::blocks(&prose, first_line),
+        callouts: crate::content::callouts(&prose),
+        footnotes: crate::content::footnotes(&prose),
+        highlights: crate::content::highlights(&prose),
+        days: Vec::new(),
         frontmatter,
         body,
         id,
     }
 }
 
-fn split_frontmatter(text: &str) -> (Value, String) {
-    if !text.starts_with("---") {
+/// The frontmatter (as JSON, keys in file order) and the body after it.
+/// Frontmatter is a YAML block between a first line `---` and the next
+/// line `---` (or `...`); YAML that does not parse to a map, or no
+/// closing line, leaves the whole text as the body.
+pub(crate) fn split_frontmatter(text: &str) -> (Value, String) {
+    let Some((matter, body)) = frontmatter_block(text) else {
         return (Value::Null, text.to_owned());
-    }
-    match Matter::<YAML>::new().parse::<Value>(text) {
-        Ok(parsed) => (parsed.data.unwrap_or(Value::Null), parsed.content),
+    };
+    match yaml_rust2::YamlLoader::load_from_str(matter) {
+        Ok(docs) => match docs.into_iter().next() {
+            None | Some(yaml_rust2::Yaml::Null) => (Value::Null, body.to_owned()),
+            Some(doc @ yaml_rust2::Yaml::Hash(_)) => {
+                (crate::base::yaml_to_json(&doc), body.to_owned())
+            }
+            Some(_) => (Value::Null, text.to_owned()),
+        },
         Err(_) => (Value::Null, text.to_owned()),
     }
+}
+
+/// The YAML between the delimiters, and the text after the closing line.
+pub(crate) fn frontmatter_block(text: &str) -> Option<(&str, &str)> {
+    let first = text.split_inclusive('\n').next()?;
+    if first.trim_end_matches(['\n', '\r']) != "---" {
+        return None;
+    }
+    let start = first.len();
+    let mut at = start;
+    for line in text[start..].split_inclusive('\n') {
+        let bare = line.trim_end_matches(['\n', '\r']);
+        if bare == "---" || bare == "..." {
+            let body = &text[at + line.len()..];
+            // The body starts at its first line of text and has no final line
+            // break (what Monk's earlier YAML parser gave).
+            let body = body.trim_start_matches(['\r', '\n']);
+            let body = body.strip_suffix('\n').unwrap_or(body);
+            let body = body.strip_suffix('\r').unwrap_or(body);
+            return Some((&text[start..at], body));
+        }
+        at += line.len();
+    }
+    None
 }
 
 /// A frontmatter key that may hold a list, or one comma/space separated
@@ -117,9 +285,86 @@ fn normalize_tag(raw: &str) -> Option<String> {
     Some(tag.to_lowercase())
 }
 
-/// Blank out fenced code blocks and inline code, keeping line structure, so
-/// that `[[x]]` or `#x` inside code is never read as a link or tag.
+/// The text of each fenced code block whose info string is `base`. A block
+/// left open runs to the end of the note, as in CommonMark.
+pub fn base_blocks(body: &str) -> Vec<String> {
+    struct Open {
+        fence: String,
+        indent: usize,
+        text: Option<String>,
+    }
+    let mut out = Vec::new();
+    let mut open: Option<Open> = None;
+    for line in body.lines() {
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        let first = trimmed.chars().next().filter(|c| *c == '`' || *c == '~');
+        let fence: String = first
+            .map(|f| trimmed.chars().take_while(|&c| c == f).collect())
+            .unwrap_or_default();
+        let is_fence = fence.len() >= 3 && indent <= 3;
+        match &mut open {
+            None if is_fence => {
+                let info = trimmed[fence.len()..].trim();
+                let lang = info.split_whitespace().next().unwrap_or("");
+                open = Some(Open {
+                    fence,
+                    indent,
+                    text: (lang == "base").then(String::new),
+                });
+            }
+            None => {}
+            Some(o) => {
+                let closes = is_fence
+                    && fence.starts_with(o.fence.as_str())
+                    && trimmed[fence.len()..].trim().is_empty();
+                if closes {
+                    out.extend(o.text.take());
+                    open = None;
+                } else if let Some(text) = &mut o.text {
+                    let keep = line.len() - line.trim_start_matches(' ').len();
+                    text.push_str(&line[keep.min(o.indent)..]);
+                    text.push('\n');
+                }
+            }
+        }
+    }
+    out.extend(open.and_then(|o| o.text));
+    out
+}
+
+/// Blank out `%%comments%%` (inline or over several lines; one left open
+/// runs to the end, as in Obsidian), keeping line breaks.
+pub(crate) fn strip_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_comment = false;
+    let mut rest = text;
+    while let Some(at) = rest.find("%%") {
+        let (before, after) = rest.split_at(at);
+        if in_comment {
+            out.extend(before.chars().filter(|&c| c == '\n'));
+        } else {
+            out.push_str(before);
+        }
+        in_comment = !in_comment;
+        rest = &after[2..];
+    }
+    if in_comment {
+        out.extend(rest.chars().filter(|&c| c == '\n'));
+    } else {
+        out.push_str(rest);
+    }
+    out
+}
+
+/// Blank out fenced code blocks, inline code and `%%comments%%`, keeping
+/// line structure, so that `[[x]]` or `#x` inside them is never read as a
+/// link or tag.
 pub(crate) fn strip_code(body: &str) -> String {
+    strip_comments(&strip_fences(body))
+}
+
+fn strip_fences(body: &str) -> String {
     let mut out = String::with_capacity(body.len());
     let mut fence: Option<&str> = None;
     for line in body.lines() {
@@ -152,54 +397,139 @@ fn first_h1(prose: &str) -> Option<String> {
 
 fn extract_links(prose: &str, frontmatter: &Value) -> Vec<Link> {
     let mut links = Vec::new();
-    let mut push = |target: &str, heading: Option<&str>, alias: Option<&str>, kind| {
-        let target = target.trim();
-        if target.is_empty() {
-            return;
-        }
-        links.push(Link {
-            target: target.to_owned(),
-            heading: heading
-                .map(str::trim)
-                .filter(|h| !h.is_empty())
-                .map(str::to_owned),
-            alias: alias
-                .map(str::trim)
-                .filter(|a| !a.is_empty())
-                .map(str::to_owned),
-            kind,
-        });
-    };
-
-    // Wikilinks in frontmatter values (e.g. `related: "[[Other]]"`) count too.
-    let mut fm_text = String::new();
-    collect_strings(frontmatter, &mut fm_text);
-
-    for source in [prose, fm_text.as_str()] {
-        for cap in WIKILINK.captures_iter(source) {
-            let kind = if &cap[1] == "!" {
-                LinkKind::Embed
-            } else {
-                LinkKind::Link
-            };
-            push(
-                &cap[2],
-                cap.get(3).map(|m| m.as_str()),
-                cap.get(4).map(|m| m.as_str()),
-                kind,
-            );
-        }
-    }
+    wikilinks_in(prose, None, None, &mut links);
     for cap in MD_LINK.captures_iter(prose) {
-        let target = &cap[1];
-        if target.contains("://") {
+        let l = md_link(&cap);
+        let (target, heading) = if l.angle {
+            (
+                l.target.as_str().to_owned(),
+                l.heading.map(|h| h.as_str().to_owned()),
+            )
+        } else {
+            (
+                percent_decode(l.target.as_str()),
+                l.heading.map(|h| percent_decode(h.as_str())),
+            )
+        };
+        if is_external(&target) {
             continue;
         }
         let target = target.trim_start_matches("./");
         let target = target.strip_suffix(".md").unwrap_or(target);
-        push(target, cap.get(2).map(|m| m.as_str()), None, LinkKind::Link);
+        push_link(
+            &mut links,
+            target,
+            heading.as_deref(),
+            None,
+            LinkKind::Link,
+            None,
+            None,
+        );
+    }
+
+    // Markdown links to attachments: `![alt](img/a.png)`, `[spec](a.pdf)`.
+    for cap in ASSET_LINK.captures_iter(prose) {
+        let (raw, angle) = match cap.get(2) {
+            Some(m) => (m.as_str(), true),
+            None => (cap.get(3).map_or("", |m| m.as_str()), false),
+        };
+        let raw = raw.split('#').next().unwrap_or(raw);
+        let target = if angle {
+            raw.to_owned()
+        } else {
+            percent_decode(raw)
+        };
+        if is_external(&target) || !crate::resolve::is_attachment(&target) {
+            continue;
+        }
+        let kind = if &cap[1] == "!" {
+            LinkKind::Embed
+        } else {
+            LinkKind::Link
+        };
+        push_link(&mut links, &target, None, None, kind, None, None);
+    }
+
+    // Wikilinks in frontmatter values (`author: "[[Jane]]"`) count too, and
+    // remember the property; an item of a list keeps its position.
+    match frontmatter {
+        Value::Object(map) => {
+            for (key, value) in map {
+                let mut text = String::new();
+                match value {
+                    Value::Array(items) => {
+                        for (i, item) in items.iter().enumerate() {
+                            text.clear();
+                            collect_strings(item, &mut text);
+                            wikilinks_in(&text, Some(key), Some(i), &mut links);
+                        }
+                    }
+                    _ => {
+                        collect_strings(value, &mut text);
+                        wikilinks_in(&text, Some(key), None, &mut links);
+                    }
+                }
+            }
+        }
+        other => {
+            let mut text = String::new();
+            collect_strings(other, &mut text);
+            wikilinks_in(&text, None, None, &mut links);
+        }
     }
     links
+}
+
+fn wikilinks_in(source: &str, via: Option<&str>, order: Option<usize>, links: &mut Vec<Link>) {
+    for cap in WIKILINK.captures_iter(source) {
+        let kind = if &cap[1] == "!" {
+            LinkKind::Embed
+        } else {
+            LinkKind::Link
+        };
+        let (target, heading) = unescape_pipe(
+            &cap[2],
+            cap.get(3).map(|m| m.as_str()),
+            cap.get(4).is_some(),
+        );
+        let alias = cap.get(4).map(|m| m.as_str());
+        push_link(links, target, heading, alias, kind, via, order);
+    }
+}
+
+fn push_link(
+    links: &mut Vec<Link>,
+    target: &str,
+    heading: Option<&str>,
+    alias: Option<&str>,
+    kind: LinkKind,
+    via: Option<&str>,
+    order: Option<usize>,
+) {
+    let target = target.trim();
+    if target.is_empty() {
+        return;
+    }
+    let clean = |s: Option<&str>| {
+        s.map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    // `[[Note#^id]]` reaches a block, not a heading.
+    let (heading, block) = match heading.map(str::trim) {
+        Some(h) if h.starts_with('^') => (None, clean(Some(&h[1..]))),
+        h => (clean(h), None),
+    };
+    links.push(Link {
+        target: target.to_owned(),
+        heading,
+        alias: clean(alias),
+        kind,
+        via: via.map(str::to_owned),
+        order,
+        block,
+        file: None,
+    });
 }
 
 fn collect_strings(v: &Value, out: &mut String) {
@@ -223,6 +553,67 @@ mod tests {
     }
 
     #[test]
+    fn block_and_attachment_links() {
+        let n = parse_note(
+            Path::new("Notes/a.md"),
+            "[[Dune#^claim-1|the claim]] [[Dune#Plot]] ![](../img/a%20b.png) [spec](<docs/spec v2.pdf#page=3> \"Spec\") [ext](https://x.org/a.png) [n](Other.md)",
+        );
+        let got: Vec<_> = n
+            .links
+            .iter()
+            .map(|l| {
+                (
+                    l.target.as_str(),
+                    l.kind,
+                    l.heading.as_deref(),
+                    l.block.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Dune", monk_core::LinkKind::Link, None, Some("claim-1")),
+                ("Dune", monk_core::LinkKind::Link, Some("Plot"), None),
+                ("Other", monk_core::LinkKind::Link, None, None),
+                ("../img/a b.png", monk_core::LinkKind::Embed, None, None),
+                ("docs/spec v2.pdf", monk_core::LinkKind::Link, None, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn comments_hide_links_and_tags() {
+        let n = parse_note(
+            Path::new("a.md"),
+            "# A\nSee [[Shown]] %%not [[Hidden]] #secret%% and\n%%\n[[Also hidden]]\n- [ ] hidden task\n%%\n`%%` in code [[After code]]\n%% open to the end [[Gone]]",
+        );
+        let targets: Vec<_> = n.links.iter().map(|l| l.target.as_str()).collect();
+        assert_eq!(targets, ["Shown", "After code"]);
+        assert!(n.tags.is_empty());
+        assert!(n.tasks.is_empty());
+    }
+
+    #[test]
+    fn base_blocks_are_kept_raw() {
+        let body = "Text\n\n```base\nviews:\n  - type: table\n```\n\n```yaml\nnot: me\n```\n  ````base\n  filters: x\n  ```\n  views: []\n  ````\n~~~ base\nlast: open";
+        assert_eq!(
+            base_blocks(body),
+            [
+                "views:\n  - type: table\n",
+                "filters: x\n```\nviews: []\n",
+                "last: open\n",
+            ]
+        );
+        let n = parse_note(
+            Path::new("a.md"),
+            "---\nx: 1\n---\n```base\nfilters: y\n```\n[[in-code]]",
+        );
+        assert_eq!(n.base_blocks, ["filters: y\n"]);
+        assert_eq!(n.links.len(), 1);
+    }
+
+    #[test]
     fn id_and_title_fallbacks() {
         let n = parse("no heading here");
         assert_eq!(n.id.as_str(), "Folder/My Note");
@@ -241,6 +632,64 @@ mod tests {
         assert_eq!(n.tags, ["graph/db", "pkm", "rust"]);
         let n = parse("---\ntags: one, two\n---\n");
         assert_eq!(n.tags, ["one", "two"]);
+    }
+
+    #[test]
+    fn markdown_links_with_spaces() {
+        let n = parse(
+            "[a](My%20Note.md#Some%20Part) [b](<Other Note.md#A Part>) [c](./sub/Plain.md)\n\
+             `[d](<Code Note.md>)`\n```\n[e](<Fenced Note.md>)\n```\n[f](<no extension>)",
+        );
+        let got: Vec<_> = n
+            .links
+            .iter()
+            .map(|l| (l.target.as_str(), l.heading.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("My Note", Some("Some Part")),
+                ("Other Note", Some("A Part")),
+                ("sub/Plain", None),
+            ]
+        );
+    }
+
+    #[test]
+    fn escaped_pipes_and_external_links() {
+        let n = parse(
+            "| [[Table view\\|Table]] | [[Note#Part\\|p]] |\n\
+             [mail](mailto:support@obsidian.md) [o](obsidian://open?file=A.md) [w](https://x.org/a.md)",
+        );
+        let got: Vec<_> = n
+            .links
+            .iter()
+            .map(|l| (l.target.as_str(), l.heading.as_deref(), l.alias.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Table view", None, Some("Table")),
+                ("Note", Some("Part"), Some("p")),
+            ]
+        );
+        assert!(!is_external("Notes/a.md") && !is_external("C:x.md"));
+        assert!(!is_external("Q1:Plan.md") && !is_external("Re: budget.md"));
+        assert!(is_external("MAILTO:a@b.c") && is_external("zotero://select"));
+        let n = parse("[a](Q1:Plan.md) [b](<Re: budget.md>) [c](Q2%3APlan.md) [d](tel:123.md)");
+        let targets: Vec<_> = n.links.iter().map(|l| l.target.as_str()).collect();
+        assert_eq!(targets, ["Q1:Plan", "Re: budget", "Q2:Plan"]);
+    }
+
+    #[test]
+    fn percent_coding_round_trip() {
+        assert_eq!(percent_decode("My%20Note%C3%A9.md"), "My Noteé.md");
+        assert_eq!(percent_decode("100%"), "100%");
+        assert_eq!(percent_decode("bad%zz"), "bad%zz");
+        assert_eq!(percent_decode("a%+5b"), "a%+5b");
+        let path = "A (draft) <x> 50% C#.md";
+        assert_eq!(percent_decode(&percent_encode_path(path)), path);
+        assert_eq!(percent_encode_path("My Note.md"), "My%20Note.md");
     }
 
     #[test]
@@ -282,9 +731,24 @@ mod tests {
 
     #[test]
     fn frontmatter_wikilinks_and_aliases() {
-        let n = parse("---\naliases: [MN]\nrelated:\n  - \"[[Other]]\"\n---\nbody");
+        let n = parse(
+            "---\naliases: [MN]\nrelated:\n  - \"[[Other]]\"\n  - x\n  - \"[[Third]]\"\nauthor: \"[[Jane]]\"\n---\nbody [[Body]]",
+        );
         assert_eq!(n.aliases, ["MN"]);
-        assert_eq!(n.links[0].target, "Other");
+        let links: Vec<_> = n
+            .links
+            .iter()
+            .map(|l| (l.target.as_str(), l.via.as_deref(), l.order))
+            .collect();
+        assert_eq!(
+            links,
+            [
+                ("Body", None, None),
+                ("Other", Some("related"), Some(0)),
+                ("Third", Some("related"), Some(2)),
+                ("Jane", Some("author"), None),
+            ]
+        );
     }
 
     #[test]
@@ -292,5 +756,15 @@ mod tests {
         let n = parse("---\ntags: [unclosed\n---\n[[Still]]");
         assert!(n.frontmatter.is_null());
         assert_eq!(n.links[0].target, "Still");
+        // It stays in the body, which starts at the top of the file.
+        assert_eq!(n.body_line, 1);
+    }
+
+    #[test]
+    fn the_body_line_is_a_file_line() {
+        let n = parse("---\na: 1\nb: 2\n---\n\nText");
+        assert_eq!(n.body.lines().next(), Some("Text"));
+        assert_eq!(n.body_line, 6);
+        assert_eq!(parse("Text").body_line, 1);
     }
 }

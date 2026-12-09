@@ -6,6 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::Vault;
+#[cfg(test)]
+use crate::diff::DiffLine;
+use crate::diff::{Hunk, line_diff};
 
 #[derive(Debug, thiserror::Error)]
 pub enum EditError {
@@ -25,14 +28,6 @@ pub enum EditError {
     History(#[from] crate::history::HistoryError),
 }
 
-/// One changed line, 1-based, for showing the user.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LineChange {
-    pub line: usize,
-    pub before: String,
-    pub after: String,
-}
-
 /// A proposed change to one note.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Patch {
@@ -41,7 +36,8 @@ pub struct Patch {
     /// BLAKE3 hex of the text the patch was computed from.
     pub base_hash: String,
     pub new_text: String,
-    pub changes: Vec<LineChange>,
+    /// What changes, for the preview.
+    pub hunks: Vec<Hunk>,
 }
 
 impl Patch {
@@ -50,9 +46,17 @@ impl Patch {
         Patch {
             path: path.to_owned(),
             base_hash: blake3::hash(old_text.as_bytes()).to_hex().to_string(),
-            changes: changed_lines(old_text, &new_text),
+            hunks: line_diff(old_text, &new_text),
             new_text,
         }
+    }
+
+    /// Lines added and lines removed, as `(added, removed)`.
+    pub fn counts(&self) -> (usize, usize) {
+        self.hunks
+            .iter()
+            .map(Hunk::counts)
+            .fold((0, 0), |(a, r), (x, y)| (a + x, r + y))
     }
 }
 
@@ -135,6 +139,49 @@ impl Vault {
         self.history().snapshot(&patch.path, &current, "patch")?;
         atomic_replace(&path, patch.new_text.as_bytes())?;
         Ok(Applied::Written)
+    }
+
+    /// Remove the folder `rel` and the folders inside it, deepest first,
+    /// where they are empty; a folder that still holds anything stays.
+    /// Nothing is lost, so nothing goes to `.trash/`. Returns the removed
+    /// folders, vault-relative.
+    pub fn remove_empty_folders(&self, rel: &str) -> Result<Vec<String>, EditError> {
+        let rel = rel.trim_matches('/');
+        let root = self.vault_path(rel, None)?;
+        if !root.is_dir() || root.is_symlink() {
+            return Ok(Vec::new());
+        }
+        let mut removed = Vec::new();
+        for entry in walkdir::WalkDir::new(&root)
+            .follow_links(false)
+            .contents_first(true)
+        {
+            let entry = entry.map_err(|e| EditError::Io {
+                path: root.clone(),
+                source: e.into(),
+            })?;
+            if !entry.file_type().is_dir() {
+                continue;
+            }
+            match fs::remove_dir(entry.path()) {
+                Ok(()) => {
+                    let inner = entry
+                        .path()
+                        .strip_prefix(self.root())
+                        .expect("walkdir yields paths under the root");
+                    removed.push(
+                        inner
+                            .components()
+                            .map(|c| c.as_os_str().to_string_lossy())
+                            .collect::<Vec<_>>()
+                            .join("/"),
+                    );
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => {}
+                Err(e) => return Err(io_err(entry.path(), e)),
+            }
+        }
+        Ok(removed)
     }
 
     /// Carry out a planned [`FileOp`] if, and only if, the source still has
@@ -327,10 +374,21 @@ impl Vault {
         fs::read(&path).map_err(|e| io_err(&path, e))
     }
 
+    /// The absolute path of a file inside the vault, with the same checks
+    /// as [`Vault::read_bytes`], for a reader that streams the file (a
+    /// video's byte ranges). Never used to write.
+    pub fn file_path(&self, rel: &str) -> Result<PathBuf, EditError> {
+        self.vault_path(rel, None)
+    }
+
     /// A save the user made (editor, view cell, canvas, capture). Writes only
     /// if the file still has `base_hash`; with `base_hash = None` it creates
-    /// the file and fails if one already exists. Atomic either way, and the
-    /// version it replaces goes to the history first (reason `save`).
+    /// the file and fails if one already exists. Atomic either way. The
+    /// version it replaces goes to the history first (reason `save`), with
+    /// one exception so typing does not flood the history: a version this
+    /// process saved itself is skipped while the note has a snapshot younger
+    /// than the save interval ([`Vault::with_save_interval`]). A version
+    /// written by anything else is always kept.
     pub fn write_text(
         &self,
         rel: &str,
@@ -347,16 +405,20 @@ impl Vault {
         if current.as_deref() != base_hash {
             return Ok(Saved::Conflict { current });
         }
+        let mut own = self.own_saves.lock().unwrap_or_else(|e| e.into_inner());
         match old {
             Some(old) => {
-                self.history().snapshot(rel, &old, "save")?;
+                let ours = current.is_some() && own.get(rel) == current.as_ref();
+                let interval = if ours { self.save_interval_ms } else { 0 };
+                self.history()
+                    .snapshot_unless_recent(rel, &old, "save", interval)?;
                 atomic_replace(&path, text.as_bytes())?;
             }
             None => create_new(&path, text.as_bytes())?,
         }
-        Ok(Saved::Written {
-            hash: hash_bytes(text.as_bytes()),
-        })
+        let hash = hash_bytes(text.as_bytes());
+        own.insert(rel.to_owned(), hash.clone());
+        Ok(Saved::Written { hash })
     }
 
     /// Create a new note named after `title` in `folder` (created if
@@ -578,23 +640,6 @@ pub fn file_stem_for(title: &str) -> String {
     }
 }
 
-/// Lines that differ between two texts with the same line structure (the
-/// fixes Monk makes never add or remove lines). Extra lines on either side
-/// are reported too, so nothing is hidden if that ever changes.
-fn changed_lines(old: &str, new: &str) -> Vec<LineChange> {
-    let (a, b): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
-    (0..a.len().max(b.len()))
-        .filter_map(|i| {
-            let (before, after) = (a.get(i).copied(), b.get(i).copied());
-            (before != after).then(|| LineChange {
-                line: i + 1,
-                before: before.unwrap_or_default().to_owned(),
-                after: after.unwrap_or_default().to_owned(),
-            })
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -607,13 +652,13 @@ mod tests {
         fs::write(&file, "one\r\ntwo\r\n").unwrap();
 
         let patch = Patch::new("A.md", "one\r\ntwo\r\n", "one\r\nTWO\r\n".into());
+        assert_eq!(patch.counts(), (1, 1));
         assert_eq!(
-            patch.changes,
-            [LineChange {
-                line: 2,
-                before: "two".into(),
-                after: "TWO".into()
-            }]
+            patch.hunks[0].lines[1..],
+            [
+                DiffLine::Removed("two".into()),
+                DiffLine::Added("TWO".into())
+            ]
         );
         assert_eq!(vault.apply_patch(&patch).unwrap(), Applied::Written);
         assert_eq!(fs::read_to_string(&file).unwrap(), "one\r\nTWO\r\n");
@@ -681,6 +726,48 @@ mod tests {
             vault.write_text("N/New.md", Some(&hash), "x").unwrap(),
             Saved::Conflict { current: None }
         );
+    }
+
+    #[test]
+    fn saves_keep_one_version_per_interval() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::open(dir.path()).unwrap();
+        let save = |vault: &Vault, text: &str| {
+            let base = vault.read_text("N.md").ok().map(|(_, h)| h);
+            assert!(matches!(
+                vault.write_text("N.md", base.as_deref(), text).unwrap(),
+                Saved::Written { .. }
+            ));
+        };
+        save(&vault, "v1");
+        save(&vault, "v2"); // keeps v1: the first version of a session
+        save(&vault, "v3"); // within the interval: v2 is not kept
+        save(&vault, "v4");
+        let kept: Vec<Vec<u8>> = vault
+            .history()
+            .of("N.md")
+            .unwrap()
+            .iter()
+            .map(|s| vault.history().read(&s.hash).unwrap())
+            .collect();
+        assert_eq!(kept, [b"v1".to_vec()]);
+
+        // A version another program wrote is always kept, interval or not.
+        fs::write(dir.path().join("N.md"), "from elsewhere").unwrap();
+        save(&vault, "v4b");
+        assert_eq!(
+            vault
+                .history()
+                .read(&vault.history().of("N.md").unwrap()[0].hash)
+                .unwrap(),
+            b"from elsewhere"
+        );
+
+        // With no interval every replaced version is kept.
+        let vault = Vault::open(dir.path()).unwrap().with_save_interval(0);
+        save(&vault, "v5");
+        save(&vault, "v6");
+        assert_eq!(vault.history().of("N.md").unwrap().len(), 4);
     }
 
     #[test]

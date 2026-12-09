@@ -3,6 +3,8 @@ filters:
   and:
     - file.inFolder("Books")
     - 'type == "Book"'
+summaries:
+  fives: 'values.filter(value == 5).length'
 properties:
   note.status:
     displayName: Status
@@ -20,6 +22,10 @@ views:
     sort:
       - property: rating
         direction: DESC
+    summaries:
+      file.name: Filled
+      rating: Average
+      finished: Latest
   - type: kanban
     name: Board
     groupBy:
@@ -32,6 +38,8 @@ views:
     order:
       - author
       - rating
+    summaries:
+      rating: fives
   - type: cards
     name: Shelf
     image: note.cover
