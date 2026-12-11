@@ -26,7 +26,7 @@ pub(crate) fn toggle_source(mut ui: Ui) {
 }
 
 /// Milliseconds since the app started: the clock undo groups typing by.
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     let start = START.get_or_init(std::time::Instant::now);
     u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX)

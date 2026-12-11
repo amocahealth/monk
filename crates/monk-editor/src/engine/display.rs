@@ -60,15 +60,31 @@ pub struct Line {
 /// Lines drawn together: a top-level block, or part of a long one.
 #[derive(Debug, Clone)]
 pub struct Chunk {
-    /// Stable while the chunk's text is unchanged: a key for the view.
+    /// Stable while the chunk's text (and, for code, its colours) is
+    /// unchanged: a key for the view.
     pub id: u64,
-    /// Its lines; shared with the cache while no cursor is in it.
+    /// Its first line in the text.
+    pub first: usize,
+    /// How many lines it has.
+    pub len: usize,
+    /// Its lines; shared with the cache while no cursor is in it. Empty
+    /// for a chunk outside [`Options::window`]: the view keeps its room.
     pub lines: Arc<Vec<Line>>,
+}
+
+impl Chunk {
+    /// It is outside the window, drawn as empty room.
+    pub fn is_placeholder(&self) -> bool {
+        self.lines.is_empty() && self.len > 0
+    }
 }
 
 impl PartialEq for Chunk {
     fn eq(&self, other: &Chunk) -> bool {
-        self.id == other.id && (Arc::ptr_eq(&self.lines, &other.lines) || self.lines == other.lines)
+        self.id == other.id
+            && self.first == other.first
+            && self.len == other.len
+            && (Arc::ptr_eq(&self.lines, &other.lines) || self.lines == other.lines)
     }
 }
 
@@ -89,6 +105,9 @@ pub struct Options<'a> {
     pub caret: CaretStyle,
     /// Text an input method is composing, at the primary caret.
     pub preedit: Option<&'a str>,
+    /// Only chunks reaching into these lines are drawn; the others are
+    /// placeholders of the same height. `None` draws every chunk.
+    pub window: Option<std::ops::Range<usize>>,
 }
 
 /// Where each chunk starts, by id, to turn a position the view reports
@@ -135,7 +154,8 @@ pub struct Cache {
 #[must_use]
 pub fn chunks(editor: &Editor, opts: &Options<'_>, cache: &mut Cache) -> (Vec<Chunk>, Layout) {
     let buf = editor.buffer();
-    let starts = editor.syntax().chunk_starts(buf);
+    let syntax = editor.syntax();
+    let starts = syntax.chunk_starts(buf);
     let mut seen: HashMap<u64, u64> = HashMap::new();
     let mut out = Vec::with_capacity(starts.len());
     let mut layout = Layout::default();
@@ -148,18 +168,53 @@ pub fn chunks(editor: &Editor, opts: &Options<'_>, cache: &mut Cache) -> (Vec<Ch
         for piece in buf.rope().byte_slice(from..to).chunks() {
             h.write(piece.as_bytes());
         }
+        let shown = opts
+            .window
+            .as_ref()
+            .is_none_or(|w| first < w.end && end_line > w.start);
+        // Code colours a chunk from the whole file: its colours are part
+        // of what makes it equal to last time's.
+        let runs = (shown && !syntax.local()).then(|| syntax.runs(buf, from, to));
+        if let Some(runs) = &runs {
+            for r in runs {
+                h.write_usize(r.from - from);
+                h.write_usize(r.to - from);
+                h.write(r.class.css().as_bytes());
+            }
+        }
+        if !shown {
+            h.write_u8(0xff);
+        }
         let base = h.finish();
         let n = seen.entry(base).or_insert(0);
         let id = base.wrapping_add(n.wrapping_mul(0x9e37_79b9_7f4a_7c15));
         *n += 1;
+        layout.first_line.insert(id, first);
+        let len = end_line - first;
+        if !shown {
+            out.push(Chunk {
+                id,
+                first,
+                len,
+                lines: Arc::new(Vec::new()),
+            });
+            continue;
+        }
         let lines = match cache.plain.get(&id) {
             Some(l) => l.clone(),
-            None => Arc::new(plain_lines(editor, first, end_line)),
+            None => {
+                let runs = runs.unwrap_or_else(|| syntax.runs(buf, from, to));
+                Arc::new(plain_lines(buf, runs, first, end_line))
+            }
         };
         plain.insert(id, lines.clone());
-        layout.first_line.insert(id, first);
         let lines = decorate(editor, first, end_line, &lines, opts).map_or(lines, Arc::new);
-        out.push(Chunk { id, lines });
+        out.push(Chunk {
+            id,
+            first,
+            len,
+            lines,
+        });
     }
     cache.plain = plain;
     (out, layout)
@@ -172,11 +227,7 @@ pub(crate) fn cached(cache: &Cache, id: u64) -> Option<Arc<Vec<Line>>> {
 }
 
 /// Lines `first..end` split at class changes.
-fn plain_lines(editor: &Editor, first: usize, end: usize) -> Vec<Line> {
-    let buf = editor.buffer();
-    let runs = editor
-        .syntax()
-        .runs(buf, buf.line_start(first), buf.line_start(end));
+fn plain_lines(buf: &Buffer, runs: Vec<Run>, first: usize, end: usize) -> Vec<Line> {
     let mut runs = runs.into_iter().peekable();
     let mut lines = Vec::with_capacity(end - first);
     for line in first..end {

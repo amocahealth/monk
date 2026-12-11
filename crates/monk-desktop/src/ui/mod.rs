@@ -4,6 +4,7 @@
 pub(crate) mod agent;
 pub(crate) mod ai;
 pub(crate) mod canvas;
+pub(crate) mod code;
 pub(crate) mod editor;
 pub(crate) mod graph;
 pub(crate) mod icons;
@@ -221,6 +222,8 @@ pub(crate) fn ShownView() -> Element {
     let view = ui_view_kind();
     match view {
         Kind::Note => rsx! { editor::NoteEditor {} },
+        // Keyed: another file starts with a fresh textarea and window.
+        Kind::Code(path) => rsx! { code::CodeView { key: "{path}", path } },
         Kind::Base => rsx! { panels::BaseView {} },
         Kind::File => rsx! { panels::FileView {} },
         Kind::Graph => rsx! { graph::GraphView {} },
@@ -235,6 +238,7 @@ pub(crate) fn ShownView() -> Element {
 enum Kind {
     Empty,
     Note,
+    Code(String),
     Base,
     File,
     Graph,
@@ -246,6 +250,7 @@ fn ui_view_kind() -> Kind {
     let ui = use_context::<Ui>();
     match &*ui.view.read() {
         View::Empty => Kind::Empty,
+        View::Note(n) if n.is_code() => Kind::Code(n.path.clone()),
         View::Note(_) => Kind::Note,
         View::Base { .. } => Kind::Base,
         View::Image { .. } | View::Other { .. } => Kind::File,

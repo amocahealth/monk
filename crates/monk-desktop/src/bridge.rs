@@ -76,3 +76,76 @@ pub(crate) fn watch_caret() {
            t.addEventListener('keyup', (e) => { if (nav.includes(e.key)) send('k'); }); }",
     );
 }
+
+/// Answer a reset of the code editor's hidden textarea
+/// (`monk_editor::engine::input::Reset`): if it still holds `expect`, make
+/// it hold `value` (all selected for a mirror) and report `ack:<gen>`;
+/// otherwise report `nack:<gen>:<what it holds>`. Reports go through the
+/// hidden `input.code-report`, in order with the textarea's own input.
+/// Focus is left where it is (`select()` would take it from the find bar).
+pub(crate) fn code_reset(generation: u64, expect: &str, value: &str, select_all: bool) {
+    let expect = serde_json::Value::from(expect).to_string();
+    let value = serde_json::Value::from(value).to_string();
+    document::eval(&format!(
+        "const t = document.querySelector('textarea.code-input'); \
+         const r = document.querySelector('input.code-report'); \
+         if (t && r) {{ const send = (v) => {{ r.value = v; \
+             r.dispatchEvent(new Event('input', {{ bubbles: true }})); }}; \
+           if (t.value === {expect}) {{ t.value = {value}; \
+             if ({select_all}) t.setSelectionRange(0, t.value.length); \
+             else t.setSelectionRange(t.value.length, t.value.length); \
+             send('ack:{generation}'); }} \
+           else send('nack:{generation}:' + t.value); }}"
+    ));
+}
+
+/// Once per page: clicks and drags over the code view report where they
+/// land, as `c:<line>:<seg byte or e>:<UTF-16 units>:<count>:<shift>:<alt>`
+/// and `d:<line>:<seg>:<units>`, through `input.code-report`. The page
+/// knows which text node was hit (`caretRangeFromPoint`); each segment
+/// carries its byte offset in the line (`data-at`) and each line its
+/// number (`data-line`). Focus stays in the hidden textarea.
+pub(crate) fn watch_code() {
+    document::eval(
+        "if (!window.monkCode) { window.monkCode = true; \
+           const send = (v) => { const r = document.querySelector('input.code-report'); \
+             if (r) { r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); } }; \
+           const pos = (e) => { const line = e.target.closest && e.target.closest('.code-line'); \
+             if (!line) return null; const n = line.dataset.line; \
+             if (e.target.closest('.gutter')) return n + ':0:0'; \
+             const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(e.clientX, e.clientY) : null; \
+             if (r) { const c = r.startContainer; const el = c.nodeType === 3 ? c.parentElement : c; \
+               const seg = el && el.closest && el.closest('[data-at]'); \
+               if (seg && seg.closest('.code-line') === line) \
+                 return n + ':' + seg.dataset.at + ':' + (c.nodeType === 3 ? r.startOffset : 0); } \
+             return n + ':e:0'; }; \
+           let down = false; let queued = null; \
+           document.addEventListener('mousedown', (e) => { \
+             if (e.button !== 0 || !e.target.closest || !e.target.closest('.code-lines')) return; \
+             const p = pos(e); if (!p) return; e.preventDefault(); down = true; \
+             send('c:' + p + ':' + e.detail + ':' + (e.shiftKey ? 1 : 0) + ':' + (e.altKey ? 1 : 0)); \
+             document.querySelector('textarea.code-input')?.focus({ preventScroll: true }); }); \
+           document.addEventListener('mousemove', (e) => { \
+             if (!down) return; if (!(e.buttons & 1)) { down = false; return; } \
+             const p = pos(e); if (!p || queued !== null) { queued = p ?? queued; return; } \
+             queued = p; requestAnimationFrame(() => { send('d:' + queued); queued = null; }); }); \
+           document.addEventListener('mouseup', () => { down = false; }); }",
+    );
+}
+
+/// Scroll the code view so the line `top` pixels down is in view, with a
+/// margin, and keep the hidden textarea focused.
+pub(crate) fn code_reveal(top: f64, focus: bool) {
+    let focus = if focus {
+        "document.querySelector('textarea.code-input')?.focus({ preventScroll: true });"
+    } else {
+        ""
+    };
+    document::eval(&format!(
+        "const v = document.querySelector('.code-view'); \
+         if (v) {{ const m = 60; \
+           if ({top} < v.scrollTop + m) v.scrollTop = Math.max(0, {top} - m); \
+           else if ({top} + 20 > v.scrollTop + v.clientHeight - m) v.scrollTop = {top} + 20 - v.clientHeight + m; }} \
+         {focus}"
+    ));
+}

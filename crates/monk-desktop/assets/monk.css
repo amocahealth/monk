@@ -563,6 +563,9 @@ textarea.edit.source.vim-normal { caret-color: transparent; }
 .hl-type { color: var(--code-property); }
 .hl-operator { color: var(--code-operator); }
 .hl-punct { color: var(--code-punctuation); }
+.hl-property { color: var(--code-property); }
+.hl-attribute { color: var(--code-important); }
+.hl-tag { color: var(--code-tag); }
 img.mermaid { display: block; max-width: 100%; margin: 0.5em auto; background: #ffffff; border-radius: var(--monk-radius); padding: 0.4em; }
 .panel-tabs { flex-wrap: wrap; gap: 2px; padding-bottom: 4px; border-bottom: 1px solid var(--monk-line); }
 .panel-tabs .tab { font-size: 0.8em; padding: 0.2em 0.5em; border-radius: var(--monk-radius); color: var(--monk-muted); }
@@ -844,3 +847,95 @@ pre.diff { font-size: 0.8em; max-height: 40vh; overflow: auto; }
 .tp-tag { color: var(--tag-color); background: var(--tag-background); border-radius: 1em; padding: 0 0.5em; }
 .tp-code { font-family: var(--font-monospace); background: var(--code-background); color: var(--code-keyword); border-radius: 2px; padding: 0 0.3em; }
 .tp-button { align-self: flex-start; margin-top: auto; background: var(--interactive-accent); color: var(--text-on-accent); border-radius: 3px; padding: 0.1em 0.7em; }
+
+/* Code view: fixed 20px lines (the model's LINE_PX), so the lines in view
+   follow from the scroll position. */
+.code-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.code-view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--monk-bg);
+  font-family: var(--monk-mono);
+  font-size: 13px;
+  font-variant-ligatures: none;
+}
+.code-lines { position: relative; min-width: 100%; width: max-content; padding-bottom: 30vh; }
+.code-line { display: flex; height: 20px; line-height: 20px; white-space: pre; }
+.code-line.current { background: var(--background-modifier-hover); }
+.code-line .gutter {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: 0 0 var(--gutter);
+  box-sizing: border-box;
+  padding-right: 1ch;
+  text-align: right;
+  color: var(--monk-faint);
+  background: var(--monk-bg);
+  user-select: none;
+  cursor: default;
+}
+.code-line.current .gutter { color: var(--monk-fg); }
+.code-text { padding-left: 1ch; padding-right: 4ch; color: var(--code-normal); tab-size: 4; cursor: text; }
+.code-text .sel, .code-text .eol { background: var(--text-selection); }
+.code-text .eol { display: inline-block; width: 1ch; }
+.code-text .preedit { text-decoration: underline; }
+.caret { display: inline-block; position: relative; width: 0; height: 20px; vertical-align: top; }
+.caret::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  background: var(--monk-accent);
+  box-shadow: var(--monk-glow);
+}
+.code-view:focus-within .caret.primary::after { animation: monk-blink 1.1s steps(1) infinite; }
+.code-view:not(:focus-within) .caret::after { opacity: 0.35; box-shadow: none; }
+@keyframes monk-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .code-view .caret::after { animation: none !important; } }
+.code-input {
+  position: absolute;
+  width: 2px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  opacity: 0;
+  pointer-events: none;
+  font: inherit;
+  color: transparent;
+  background: transparent;
+  caret-color: transparent;
+}
+.code-room { width: 1px; }
+.code-status {
+  display: flex;
+  gap: 16px;
+  padding: 3px 12px;
+  border-top: 1px solid var(--monk-line);
+  font-size: var(--font-ui-smaller);
+}
+.code-bar {
+  position: absolute;
+  top: 8px;
+  right: 24px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  background: var(--monk-bg-side);
+  border: 1px solid var(--monk-line);
+  border-radius: var(--monk-radius);
+  box-shadow: var(--monk-shadow);
+}
+.code-bar-row { display: flex; align-items: center; gap: 4px; }
+.code-bar-input { width: 240px; font-family: var(--monk-mono); }
+.code-bar-count { min-width: 76px; font-size: var(--font-ui-smaller); text-align: center; }
+.code-bar .chip.on { background: var(--monk-accent-soft); color: var(--monk-accent-text); border-color: var(--monk-accent); }

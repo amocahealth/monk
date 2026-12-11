@@ -31,6 +31,12 @@ pub enum Class {
     Operator,
     /// Punctuation.
     Punctuation,
+    /// Fields and properties, and keys of a map.
+    Property,
+    /// Attributes, annotations and decorators.
+    Attribute,
+    /// Markup elements: HTML and JSX tag names.
+    Element,
     /// Anything else.
     Plain,
     // Markdown, for the source editor (`crate::engine::syntax`).
@@ -77,6 +83,9 @@ impl Class {
             Class::Constant => "hl-constant",
             Class::Operator => "hl-operator",
             Class::Punctuation => "hl-punct",
+            Class::Property => "hl-property",
+            Class::Attribute => "hl-attribute",
+            Class::Element => "hl-tag",
             Class::Plain => "hl-plain",
             Class::Heading => "md-heading",
             Class::Strong => "md-strong",

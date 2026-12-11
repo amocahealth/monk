@@ -326,7 +326,7 @@ mod tests {
                 .any(|v| v.iter().any(|(n, _)| n == name))
         };
         // Variables a rule sets for its own children.
-        let local = ["--callout-color", "--edge"];
+        let local = ["--callout-color", "--edge", "--gutter"];
         for use_ in css.split("var(").skip(1) {
             let name = use_.split([',', ')']).next().unwrap().trim();
             assert!(defined(name) || local.contains(&name), "{name}");

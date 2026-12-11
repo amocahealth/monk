@@ -27,6 +27,7 @@ use crate::session::Session;
 use crate::state::{Edit, Modal, NoteDoc, Panel, Status, Ui, View};
 
 mod chat;
+pub(crate) mod code;
 mod complete;
 mod hover;
 pub(crate) mod look;
@@ -176,11 +177,29 @@ fn show(s: &Session, mut ui: Ui, path: &str) -> bool {
             path: path.to_owned(),
             url: data_url(s, path),
         },
+        _ if monk_vault::is_text_name(std::path::Path::new(path)) => match s.app.read(path) {
+            // A code file: the code editor, saved like a note.
+            Ok(doc) => View::Note(NoteDoc {
+                path: doc.path,
+                text: doc.text,
+                hash: doc.hash,
+            }),
+            Err(e) => {
+                ui.error(format!("cannot open {path}: {e}"));
+                View::Other {
+                    path: path.to_owned(),
+                }
+            }
+        },
         _ => View::Other {
             path: path.to_owned(),
         },
     };
+    let code = matches!(&view, View::Note(n) if n.is_code());
     ui.view.set(view);
+    if code {
+        code::opened(ui);
+    }
     // Only a convenience: a vault that cannot be written still opens.
     _ = s.app.touch_recent(path);
     true
@@ -761,8 +780,9 @@ pub(crate) fn on_changes(s: &Session, mut ui: Ui, changes: &Changes) {
     let Some(path) = open_path.filter(|p| changes.paths.contains(p)) else {
         return;
     };
+    let code = monk_vault::is_text_name(std::path::Path::new(&path));
     match ext_of(&path).as_str() {
-        "md" => {
+        ext if ext == "md" || (code && ext != "base" && ext != "canvas") => {
             let Some(note) = ui.note() else { return };
             let current = s.app.read(&path).ok();
             if current.as_ref().is_some_and(|d| d.hash == note.hash) {
@@ -779,6 +799,9 @@ pub(crate) fn on_changes(s: &Session, mut ui: Ui, changes: &Changes) {
                         text: doc.text,
                         hash: doc.hash,
                     }));
+                    if code {
+                        code::opened(ui);
+                    }
                 }
                 (Status::Saved, None) => ui.status.set(Status::Conflict { current: None }),
                 (_, doc) => ui.status.set(Status::Conflict {

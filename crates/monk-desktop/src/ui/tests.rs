@@ -1057,3 +1057,35 @@ fn the_theme_store_lists_local_and_cached_community_themes() {
     assert!(html.contains("&#60;b&#62;Bold&#60;/b&#62;") && !html.contains("<b>Bold</b>"));
     assert!(!html.contains("https://"), "no remote URL on the page");
 }
+
+#[test]
+fn a_code_file_opens_in_the_code_editor() {
+    let vault = example_vault();
+    fs::create_dir_all(vault.path().join("src")).unwrap();
+    fs::write(
+        vault.path().join("src/main.rs"),
+        "fn main() {\n    let s = \"<b>hi</b>\";\n}\n",
+    )
+    .unwrap();
+    let html = render(vault.path(), Some("src/main.rs"), false);
+    assert!(html.contains("class=\"code-view\""), "{html}");
+    assert!(html.contains("textarea class=\"code-input\""));
+    assert!(html.contains("data-line=\"1\""));
+    assert!(
+        html.contains("<span class=\"gutter\">3</span>"),
+        "line numbers"
+    );
+    assert!(html.contains("class=\"hl-keyword\""), "coloured");
+    assert!(html.contains("&#60;b&#62;hi"), "code is text, never markup");
+    assert!(html.contains("code-line current"), "the caret's line");
+    assert!(html.contains(">Rust</span>"));
+    assert!(html.contains("Ln 1, Col 1"));
+}
+
+#[test]
+fn a_binary_file_still_cannot_be_shown() {
+    let vault = example_vault();
+    fs::write(vault.path().join("blob.bin"), [0u8, 159, 146, 150]).unwrap();
+    let html = render(vault.path(), Some("blob.bin"), false);
+    assert!(!html.contains("code-view"));
+}

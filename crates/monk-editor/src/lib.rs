@@ -25,9 +25,12 @@
 //! [`monk-desktop`]: ../monk_desktop/index.html
 
 pub mod blocks;
+pub mod code;
 pub mod engine;
+pub mod find;
 pub mod fuzzy;
 pub mod highlight;
+pub mod lang;
 pub mod link;
 pub mod math;
 pub mod mermaid;

@@ -261,6 +261,25 @@ Goal: install Monk without a Rust toolchain, and close the app's
 - [ ] Replace `chrono` (unmaintained, RUSTSEC-2026-0543) with `jiff`; `deny.toml` ignores the advisory until then
 - [ ] Have counsel confirm the `LICENSE` text before the first release under it
 
+## Phase 4.6: The code editor *(in progress)*
+
+Goal: Zed-style code editing in the app, any folder as a project, language
+servers, and VS Code extensions from Open VSX used natively
+([ADR 0026](docs/adr/0026-projects.md), [ADR 0027](docs/adr/0027-code-intelligence.md),
+[docs/code-editor.md](docs/code-editor.md)).
+
+- [x] Languages (`monk-editor/src/lang.rs`): 13 tree-sitter grammars compiled in, coloured by their own highlights queries; comments, brackets, indent per language
+- [x] Code syntax on the engine: incremental parsing (`Tree::edit`), colours for a range, chunks cached by text and colours *(property test: an edited tree equals a fresh parse for valid code)*
+- [x] Code editing: auto-indent, closing pairs and type-over, comment toggle, indent by the language's unit, grow and shrink the selection along the tree, matching bracket, go to line; every command on every cursor
+- [x] Find and replace in a file: case, whole word, regex with `$1` groups; a cursor on every match; replace all as one undo step
+- [x] The engine-drawn code view: gutter, several carets and selections, only the lines in view drawn, input through the hidden textarea (`InputSync`: input methods, copy, cut, paste), clicks and drags mapped by the page's text positions *(checked in the app: typing, undo, Ctrl+D on three matches, find)*
+- [x] Code files open and save through `monk-vault` (`TEXT_EXTS`, `TEXT_NAMES`; 5 MB, UTF-8), hash-checked with history, reloaded on outside changes
+- [ ] Whole-note source mode on the code view (colours and several cursors in notes; needs Vim on `CodeEditor`)
+- [ ] Projects (ADR 0026): any folder opens, state in the data folder, `.gitignore`-aware file list loaded lazily, search across files with reviewed replace, workspace trust
+- [ ] Language servers (`monk-lsp`): diagnostics, completion with snippets, hover, signature help, go to definition, references, rename and code actions as reviewed patches, formatting, symbols, inlay hints, progress
+- [ ] Extensions from Open VSX: search, install with sha256 check, pre-release switch, update, remove; language servers by recipe (rust-analyzer first), language settings, snippets, colour themes
+- [ ] TextMate grammars from extensions (needs a TextMate engine)
+
 ## Phase 5: Sync, collaboration, publishing *(in progress)*
 
 Goal: several devices and people, still with no server we run. **Decided:**

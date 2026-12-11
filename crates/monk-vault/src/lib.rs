@@ -111,6 +111,9 @@ pub enum FileKind {
     Pdf,
     /// An image: PNG, JPEG, GIF, WebP, SVG, AVIF or BMP.
     Image,
+    /// Source code or other plain text, edited in the code editor
+    /// ([`TEXT_EXTS`], [`TEXT_NAMES`]).
+    Code,
     /// Any other file.
     Other,
 }
@@ -139,9 +142,166 @@ impl FileKind {
             Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "avif" | "bmp") => {
                 FileKind::Image
             }
+            _ if is_text_name(path) => FileKind::Code,
             _ => FileKind::Other,
         }
     }
+}
+
+/// Extensions (lowercase) of the text files the code editor opens, besides
+/// notes, `.base` views and `.canvas` boards.
+pub const TEXT_EXTS: &[&str] = &[
+    "rs",
+    "py",
+    "pyi",
+    "pyw",
+    "js",
+    "mjs",
+    "cjs",
+    "jsx",
+    "ts",
+    "mts",
+    "cts",
+    "tsx",
+    "json",
+    "jsonc",
+    "json5",
+    "toml",
+    "yaml",
+    "yml",
+    "go",
+    "mod",
+    "sum",
+    "c",
+    "h",
+    "cpp",
+    "cc",
+    "cxx",
+    "hpp",
+    "hh",
+    "hxx",
+    "ipp",
+    "cs",
+    "java",
+    "kt",
+    "kts",
+    "swift",
+    "scala",
+    "rb",
+    "php",
+    "lua",
+    "pl",
+    "r",
+    "jl",
+    "dart",
+    "ex",
+    "exs",
+    "erl",
+    "hs",
+    "ml",
+    "mli",
+    "zig",
+    "nim",
+    "v",
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "ps1",
+    "bat",
+    "cmd",
+    "html",
+    "htm",
+    "xhtml",
+    "xml",
+    "svelte",
+    "vue",
+    "css",
+    "scss",
+    "sass",
+    "less",
+    "sql",
+    "graphql",
+    "gql",
+    "proto",
+    "txt",
+    "log",
+    "csv",
+    "tsv",
+    "ini",
+    "cfg",
+    "conf",
+    "properties",
+    "env",
+    "lock",
+    "gradle",
+    "cmake",
+    "mk",
+    "dockerfile",
+    "tf",
+    "hcl",
+    "nix",
+    "rst",
+    "adoc",
+    "tex",
+    "bib",
+    "diff",
+    "patch",
+    "code-workspace",
+];
+
+/// Whole names of text files whose extension says nothing.
+pub const TEXT_NAMES: &[&str] = &[
+    "Makefile",
+    "makefile",
+    "GNUmakefile",
+    "Dockerfile",
+    "Containerfile",
+    "Justfile",
+    "justfile",
+    "Rakefile",
+    "Gemfile",
+    "Procfile",
+    "Vagrantfile",
+    "PKGBUILD",
+    "LICENSE",
+    "LICENCE",
+    "COPYING",
+    "README",
+    "CHANGELOG",
+    "AUTHORS",
+    "NOTICE",
+    "CODEOWNERS",
+    ".gitignore",
+    ".gitattributes",
+    ".gitmodules",
+    ".editorconfig",
+    ".dockerignore",
+    ".npmrc",
+    ".nvmrc",
+    ".prettierrc",
+    ".babelrc",
+    ".bashrc",
+    ".bash_profile",
+    ".zshrc",
+    ".profile",
+];
+
+/// The largest text file the code editor opens.
+pub const MAX_TEXT_BYTES: u64 = 5 * 1024 * 1024;
+
+/// Whether the file at `path` is one the code editor opens, by its name.
+pub fn is_text_name(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    if TEXT_NAMES.contains(&name) {
+        return true;
+    }
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| TEXT_EXTS.iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
 impl Vault {
