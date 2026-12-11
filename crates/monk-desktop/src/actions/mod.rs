@@ -29,6 +29,7 @@ use crate::state::{Edit, Modal, NoteDoc, Panel, Status, Ui, View};
 mod chat;
 mod complete;
 mod hover;
+pub(crate) mod look;
 mod source;
 
 pub(crate) use chat::{chat_ask, chat_decide, chat_new, chat_reload, chat_review};
@@ -521,7 +522,13 @@ pub(crate) fn chord_of(e: &KeyboardEvent) -> Option<Chord> {
 /// Run command `id` (see `monk_app::commands::COMMANDS`).
 pub(crate) fn run_command(s: &Session, mut ui: Ui, id: &str) {
     ui.modal.set(Modal::None);
-    let mut show = |p: Panel| ui.panel.set(p);
+    // Showing a pane of the right panel opens the panel if it is hidden.
+    let mut show = |p: Panel| {
+        ui.panel.set(p);
+        if !ui.appearance.peek().panel.open {
+            look::toggle_side(ui, monk_app::appearance::Which::Panel);
+        }
+    };
     match id {
         "palette.open" => ui.modal.set(Modal::Palette),
         "switcher.open" => ui.modal.set(Modal::Switcher),
@@ -552,6 +559,14 @@ pub(crate) fn run_command(s: &Session, mut ui: Ui, id: &str) {
         "workspace.manage" => ui.modal.set(Modal::Workspaces),
         "graph.open" => open_in_tab(s, ui, GRAPH_TAB),
         "agent.open" => show(Panel::Agent),
+        "view.zoom_in" => look::step_zoom(ui, true),
+        "view.zoom_out" => look::step_zoom(ui, false),
+        "view.zoom_reset" => look::set_zoom(ui, 1.0),
+        "sidebar.toggle" => look::toggle_side(ui, monk_app::appearance::Which::Sidebar),
+        "panel.toggle" => look::toggle_side(ui, monk_app::appearance::Which::Panel),
+        "theme.mode" => look::cycle_mode(ui),
+        "theme.browse" => ui.modal.set(Modal::Themes),
+        "settings.appearance" => ui.modal.set(Modal::Settings(Section::Appearance)),
         "snippets.reload" => {
             reload_snippets(s, ui);
             ui.toast("CSS snippets reloaded", false);

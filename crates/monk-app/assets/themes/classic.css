@@ -1,0 +1,56 @@
+/* Classic: Monk's first look, warm paper greys with a violet accent.
+   ASCII only. */
+
+.theme-light {
+  --color-base-00: #fbfaf8;
+  --color-base-05: #f8f7f4;
+  --color-base-10: #f5f3ef;
+  --color-base-20: #f2f0ec;
+  --color-base-25: #e9e6e0;
+  --color-base-30: #dedad3;
+  --color-base-35: #d2cdc4;
+  --color-base-40: #bbb6ad;
+  --color-base-50: #9a958c;
+  --color-base-60: #858077;
+  --color-base-70: #77736c;
+  --color-base-100: #23211e;
+  --accent-h: 240;
+  --accent-s: 60%;
+  --accent-l: 60%;
+  --code-background: #f0eee9;
+  --text-highlight-bg: #fff2a8;
+  --color-red-rgb: 200, 49, 44;
+  --code-keyword: #8a3ab9;
+  --code-string: #2f7d32;
+  --code-comment: #8a867e;
+  --code-value: #b35a00;
+  --code-function: #2b5fb8;
+  --code-property: #a3460f;
+}
+
+.theme-dark {
+  --color-base-00: #1c1b1a;
+  --color-base-05: #1f1e1d;
+  --color-base-10: #21201e;
+  --color-base-20: #232220;
+  --color-base-25: #2f2d2a;
+  --color-base-30: #3a3835;
+  --color-base-35: #45423e;
+  --color-base-40: #57534e;
+  --color-base-50: #7f7b73;
+  --color-base-60: #8d8880;
+  --color-base-70: #9a958c;
+  --color-base-100: #e8e5df;
+  --accent-h: 240;
+  --accent-s: 100%;
+  --accent-l: 81%;
+  --code-background: #2a2826;
+  --text-highlight-bg: #6b5d12;
+  --color-red-rgb: 255, 122, 115;
+  --code-keyword: #c792ea;
+  --code-string: #a5d6a7;
+  --code-comment: #7f7b73;
+  --code-value: #f0a35e;
+  --code-function: #82aaff;
+  --code-property: #ffcb8b;
+}

@@ -3759,6 +3759,7 @@ dependencies = [
  "monk-memory",
  "monk-vault",
  "monk-view",
+ "reqwest",
  "serde",
  "serde_json",
  "tempfile",

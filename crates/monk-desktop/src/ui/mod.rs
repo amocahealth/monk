@@ -6,6 +6,7 @@ pub(crate) mod ai;
 pub(crate) mod canvas;
 pub(crate) mod editor;
 pub(crate) mod graph;
+pub(crate) mod icons;
 pub(crate) mod layout;
 pub(crate) mod markdown;
 pub(crate) mod palette;
@@ -14,6 +15,7 @@ pub(crate) mod panes;
 pub(crate) mod pdf;
 pub(crate) mod settings;
 pub(crate) mod system;
+pub(crate) mod themes;
 pub(crate) mod vaults;
 pub(crate) mod views;
 
@@ -57,6 +59,8 @@ pub fn App() -> Element {
             actions::refresh_lists(&s, ui);
             let start = start.and_then(|StartNote(p)| p);
             actions::restore_layout(&s, ui, start.as_deref());
+            actions::look::apply_zoom(ui);
+            bridge::keep_keys();
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
             if let Err(e) = s.app.watch(move |changes| {
                 _ = tx.send(changes);
@@ -102,30 +106,59 @@ pub fn App() -> Element {
     });
 
     // Closing the editor or a dialog removes the focused element, and the
-    // keys would then go to the page body, past the shortcuts below.
+    // keys would then go to the page body, past the shortcuts below. So
+    // does opening a dialog from the palette (its field goes away): a
+    // dialog without a field of its own is then in the window's focus,
+    // and Escape still closes it. A focused field is left alone.
     use_effect(move || {
         let editing = ui.edit.read().is_some();
-        let modal = !matches!(*ui.modal.read(), Modal::None);
-        if !editing && !modal {
+        let _ = ui.modal.read();
+        if !editing {
             bridge::refocus();
         }
     });
 
     let s_key = s.clone();
+    let (sidebar, panel) = {
+        let look = ui.appearance.read();
+        (look.sidebar.open, look.panel.open)
+    };
+    let resizing = ui.resizing.read().is_some();
     rsx! {
         div {
-            class: "app",
+            class: if resizing { "app resizing" } else { "app" },
             tabindex: "-1",
             onmounted: move |e| async move { _ = e.set_focus(true).await; },
             onkeydown: move |e| shortcut(&s_key, ui, e),
+            // Ctrl/Cmd+scroll zooms the window; the graph and the canvas
+            // take the wheel over them for their own zoom.
+            onwheel: move |e| {
+                let m = e.modifiers();
+                if m.ctrl() || m.meta() {
+                    e.prevent_default();
+                    actions::look::wheel_zoom(ui, e.delta().strip_units().y);
+                }
+            },
+            onmousemove: move |e| {
+                if resizing {
+                    actions::look::resize_move(ui, e.client_coordinates().x);
+                }
+            },
+            onmouseup: move |_| actions::look::resize_end(ui),
+            onmouseleave: move |_| actions::look::resize_end(ui),
+            ThemeStyle {}
             Snippets {}
             system::System {}
-            panels::Sidebar {}
+            if sidebar {
+                panels::Sidebar {}
+            }
             main { class: "main",
                 StatusBar {}
                 layout::Panes {}
             }
-            panels::RightPanel {}
+            if panel {
+                panels::RightPanel {}
+            }
             Modals {}
             markdown::HoverPreview {}
             Toasts {}
@@ -154,6 +187,20 @@ fn shortcut(s: &Session, mut ui: Ui, e: KeyboardEvent) {
         e.prevent_default();
         actions::run_command(s, ui, id);
     }
+}
+
+/// The theme's variables, once they differ from what the page started
+/// with (the head holds the theme chosen at launch). Before the snippets,
+/// so a snippet still wins. Inserted as text; `monk_app::theme` took only
+/// variables that load nothing.
+#[component]
+pub(crate) fn ThemeStyle() -> Element {
+    let ui = use_context::<Ui>();
+    let css = ui.theme_css.read().clone();
+    if css.is_empty() {
+        return rsx! {};
+    }
+    rsx! { style { "{css}" } }
 }
 
 /// The user's CSS snippets that are on, as a style element. Inserted as
@@ -229,33 +276,102 @@ fn EmptyState() -> Element {
     }
 }
 
-/// The open file's path and save state; on a conflict, the two ways out.
+/// The bar over the panes: the sidebar's toggle when it is hidden, where
+/// the open file is, its save state (on a conflict, the two ways out),
+/// the zoom when it is not 100%, and the right panel's toggle.
 #[component]
 fn StatusBar() -> Element {
     let s = use_context::<Session>();
     let ui = use_context::<Ui>();
-    let Some(path) = ui.view.read().path().map(str::to_owned) else {
-        return rsx! {};
+    let tab = ui.view.read().tab().map(str::to_owned);
+    let path = ui.view.read().path().map(str::to_owned);
+    let (sidebar, panel, zoom) = {
+        let look = ui.appearance.read();
+        (look.sidebar.open, look.panel.open, look.zoom)
     };
+    let keys = Hotkeys::new(&s.app.config().app.hotkeys);
+    let key = |id: &str| keys.chord(id).map(|c| c.label()).unwrap_or_default();
+    let (show_key, panel_key, reset_key) = (
+        key("sidebar.toggle"),
+        key("panel.toggle"),
+        key("view.zoom_reset"),
+    );
     let status = ui.status.read().clone();
+    let crumbs = tab.as_deref().map(breadcrumb).unwrap_or_default();
+    let last = crumbs.len().saturating_sub(1);
     let (s_reload, s_keep) = (s.clone(), s.clone());
     rsx! {
         div { class: "status",
-            span { class: "status-path", title: "{path}", "{path}" }
-            match status {
-                Status::Saved => rsx! { span { class: "status-state", "Saved" } },
-                Status::Dirty => rsx! { span { class: "status-state", "Edited" } },
-                Status::Saving => rsx! { span { class: "status-state", "Saving…" } },
-                Status::Conflict { current } => rsx! {
-                    span { class: "status-state conflict", role: "alert",
-                        if current.is_some() { "Changed on disk since you opened it." } else { "Deleted on disk." }
+            if !sidebar {
+                button {
+                    class: "icon-button",
+                    title: "Show the sidebar ({show_key})",
+                    "aria-label": "Show the sidebar",
+                    onclick: move |_| actions::look::toggle_side(ui, monk_app::appearance::Which::Sidebar),
+                    icons::Icon { name: "sidebar-left" }
+                }
+            }
+            nav { class: "status-path", "aria-label": "Where you are", title: "{tab.clone().unwrap_or_default()}",
+                for (i, c) in crumbs.into_iter().enumerate() {
+                    span { key: "{i}", class: if i == last { "crumb here" } else { "crumb" },
+                        if i > 0 {
+                            span { class: "crumb-sep", "aria-hidden": "true", "/ " }
+                        }
+                        "{c}"
                     }
-                    button { onclick: move |_| actions::reload(&s_reload, ui), "Load the disk version" }
-                    button { class: "danger", onclick: move |_| actions::overwrite(&s_keep, ui), "Keep mine" }
-                },
+                }
+            }
+            if path.is_some() {
+                match status {
+                    Status::Saved => rsx! { span { class: "status-state", "Saved" } },
+                    Status::Dirty => rsx! { span { class: "status-state", "Edited" } },
+                    Status::Saving => rsx! { span { class: "status-state", "Saving…" } },
+                    Status::Conflict { current } => rsx! {
+                        span { class: "status-state conflict", role: "alert",
+                            if current.is_some() { "Changed on disk since you opened it." } else { "Deleted on disk." }
+                        }
+                        button { onclick: move |_| actions::reload(&s_reload, ui), "Load the disk version" }
+                        button { class: "danger", onclick: move |_| actions::overwrite(&s_keep, ui), "Keep mine" }
+                    },
+                }
+            }
+            if (zoom - 1.0).abs() > 0.001 {
+                button {
+                    class: "zoom-chip",
+                    title: "Reset the zoom ({reset_key})",
+                    onclick: move |_| actions::look::set_zoom(ui, 1.0),
+                    "{monk_app::appearance::zoom_label(zoom)}"
+                }
+            }
+            button {
+                class: if panel { "icon-button on" } else { "icon-button" },
+                title: if panel { "Hide the right panel ({panel_key})" } else { "Show the right panel ({panel_key})" },
+                "aria-label": if panel { "Hide the right panel" } else { "Show the right panel" },
+                "aria-pressed": "{panel}",
+                onclick: move |_| actions::look::toggle_side(ui, monk_app::appearance::Which::Panel),
+                icons::Icon { name: "sidebar-right" }
             }
         }
     }
+}
+
+/// A tab's place, as the bar shows it: its folders, then its name
+/// without `.md`.
+pub(crate) fn breadcrumb(tab: &str) -> Vec<String> {
+    if tab == monk_app::layout::GRAPH_TAB {
+        return vec!["Graph".into()];
+    }
+    let mut parts: Vec<String> = tab
+        .split('/')
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if let Some(last) = parts.last_mut()
+        && let Some(stem) = last.strip_suffix(".md")
+    {
+        *last = stem.to_owned();
+    }
+    parts
 }
 
 #[component]
@@ -269,6 +385,7 @@ fn Modals() -> Element {
         Modal::Settings(start) => rsx! { Shade { settings::Settings { start } } },
         Modal::Palette => rsx! { palette::Palette {} },
         Modal::Workspaces => rsx! { layout::Workspaces {} },
+        Modal::Themes => rsx! { Shade { themes::ThemeStore {} } },
         Modal::Menu { x, y, block } => rsx! { BlockMenu { x, y, block } },
     }
 }

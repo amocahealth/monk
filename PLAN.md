@@ -255,6 +255,9 @@ Goal: install Monk without a Rust toolchain, and close the app's
 - [x] Download the local embedding model from Settings, Embeddings
 - [x] "Monk" by AMOCA Inc. (ADR 0024): proprietary licence, `monk_core::brand`, Settings > About, `monk --version`, `User-Agent`, a `generator` tag on published pages; bundle id `com.amoca.monk`, keychain keys moved from the old service on first read
 - [x] Workspace quality: lints for docs, `pub(crate)`, lifetimes and `unwrap`; docs build with `-D warnings`; `cargo deny` (licences, advisories, bans, sources) in CI; the CLI, Vim and desktop actions split into modules
+- [x] Marine look (ADR 0025): navy and cyan dark mode with a glow, a marine light mode, following the system; the old palette kept as Classic; every colour in the stylesheet from Obsidian-named variables
+- [x] Obsidian themes in the app (ADR 0025): the community theme store (search, dark/light filter, screenshot, live preview, install, update, remove) and a vault's `.obsidian/themes/`, applied through their variables and `data:` fonts only; mode and accent in Settings › Appearance; app-wide `appearance.toml` *(Cyber Glow installed and used from the store in the live app)*
+- [x] Notion-style zoom (Ctrl/Cmd+=, -, 0, Ctrl/Cmd+wheel; 50 to 200%, kept between runs) and layout: sidebar and right panel hide (Ctrl/Cmd+Shift+E, R) and resize, an action list with keys in the sidebar, folding folders, a top bar with the note's path
 - [ ] Replace `chrono` (unmaintained, RUSTSEC-2026-0543) with `jiff`; `deny.toml` ignores the advisory until then
 - [ ] Have counsel confirm the `LICENSE` text before the first release under it
 

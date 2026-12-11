@@ -22,7 +22,7 @@ use crate::ui::settings::SettingRow;
 type Edits = Signal<BTreeMap<String, String>>;
 
 /// Run `f` on its own thread; its result when it is done.
-fn off_thread<T: Send + 'static>(
+pub(crate) fn off_thread<T: Send + 'static>(
     f: impl FnOnce() -> T + Send + 'static,
 ) -> impl Future<Output = Option<T>> {
     let (tx, rx) = tokio::sync::oneshot::channel();

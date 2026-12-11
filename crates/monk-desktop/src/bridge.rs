@@ -1,6 +1,6 @@
 //! The only JavaScript in Monk: fire-and-forget scripts, for what Dioxus
 //! has no Rust API for (editing a textarea in place, its selection, where
-//! a click put the caret, and focus).
+//! a click put the caret, and focus, and keys pressed with focus lost).
 //! Neither returns a value: results of `eval` can be lost in Dioxus
 //! desktop 0.7. Positions are numbers and text is a JSON string literal,
 //! both formatted by Rust.
@@ -28,6 +28,26 @@ pub(crate) fn refocus() {
     document::eval(
         "setTimeout(() => { const a = document.activeElement; \
            if (!a || a === document.body) document.querySelector('.app')?.focus(); }, 0);",
+    );
+}
+
+/// Once per page: a key pressed while focus is on the page body (the
+/// focused element went away, as a button does when what it did removes
+/// it) is given to the window's root, so the shortcuts and Escape still
+/// work. Removing a focused element fires no event to catch earlier.
+pub(crate) fn keep_keys() {
+    document::eval(
+        "if (!window.monkKeys) { window.monkKeys = true; \
+           document.addEventListener('keydown', (e) => { \
+             if (e.target !== document.body) return; \
+             const root = document.querySelector('.app, .welcome'); \
+             if (!root) return; \
+             e.preventDefault(); e.stopImmediatePropagation(); \
+             root.focus({ preventScroll: true }); \
+             root.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, code: e.code, \
+               ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey, \
+               repeat: e.repeat, bubbles: true, cancelable: true })); \
+           }); }",
     );
 }
 

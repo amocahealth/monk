@@ -7,6 +7,7 @@
 //! graph in sync as the single writer while the app runs.
 
 pub mod ai;
+pub mod appearance;
 pub mod assets;
 pub mod canvas;
 mod capture;
@@ -24,6 +25,8 @@ pub mod recent;
 pub mod settings;
 pub mod sglang;
 pub mod snippets;
+pub mod theme;
+pub mod themestore;
 mod typed;
 pub mod views;
 

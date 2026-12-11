@@ -1,0 +1,72 @@
+/* Marine: Monk's default theme. Navy surfaces with a cyan accent that
+   glows when dark (after the spirit of Obsidian's Cyber Glow), and a
+   marine-blue accent on pale blue-grey when light. Written in Obsidian's
+   theme form, so it goes through the same path as a community theme.
+   ASCII only. */
+
+body {
+  --h1-weight: 700;
+  --inline-title-weight: 750;
+  --link-unresolved-opacity: 0.65;
+}
+
+.theme-light {
+  --color-base-00: #f7fafd;
+  --color-base-05: #f2f6fb;
+  --color-base-10: #edf3f9;
+  --color-base-20: #e5eef7;
+  --color-base-25: #d9e5f1;
+  --color-base-30: #cfdceb;
+  --color-base-35: #bccde0;
+  --color-base-40: #a3b8cf;
+  --color-base-50: #8197b0;
+  --color-base-60: #627a95;
+  --color-base-70: #4b6380;
+  --color-base-100: #0c1e33;
+  --accent-h: 210;
+  --accent-s: 78%;
+  --accent-l: 36%;
+  --background-modifier-hover: rgba(18, 74, 140, 0.07);
+  --code-background: #eaf1f8;
+  --h1-color: #0d3563;
+  --h2-color: #12406f;
+  --h3-color: #174a7c;
+  --text-highlight-bg: rgba(64, 170, 255, 0.25);
+  --background-modifier-cover: rgba(8, 24, 44, 0.32);
+  --graph-line: #b7c9dd;
+  --monk-glow: 0 0 0 3px hsla(210, 78%, 36%, 0.14);
+  --monk-heading-glow: none;
+}
+
+.theme-dark {
+  --color-base-00: #07111c;
+  --color-base-05: #0a1624;
+  --color-base-10: #0c1a2b;
+  --color-base-20: #0f2034;
+  --color-base-25: #13273f;
+  --color-base-30: #1a3049;
+  --color-base-35: #213b58;
+  --color-base-40: #2b4a6b;
+  --color-base-50: #4f6c8a;
+  --color-base-60: #6f8aa6;
+  --color-base-70: #93abc2;
+  --color-base-100: #e3eef8;
+  --accent-h: 198;
+  --accent-s: 70%;
+  --accent-l: 56%;
+  --text-on-accent: #04121d;
+  --background-modifier-hover: rgba(80, 180, 230, 0.08);
+  --code-background: #0b1928;
+  --h1-color: hsl(198, 75%, 66%);
+  --h2-color: #7fd0ee;
+  --h3-color: #a2d4ef;
+  --h4-color: #c3def2;
+  --text-highlight-bg: rgba(56, 190, 255, 0.24);
+  --background-modifier-cover: rgba(2, 8, 14, 0.62);
+  --graph-line: #1f3b57;
+  --canvas-dot-pattern: #17304a;
+  --scrollbar-thumb-bg: rgba(80, 170, 220, 0.18);
+  --scrollbar-active-thumb-bg: rgba(80, 170, 220, 0.32);
+  --monk-glow: 0 0 10px hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.45);
+  --monk-heading-glow: 0 0 14px hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.45);
+}

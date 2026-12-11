@@ -391,6 +391,8 @@ pub fn CanvasView() -> Element {
                 onmouseleave: move |_| finish_leave(),
                 onwheel: move |e| {
                     e.prevent_default();
+                    // The board's own zoom, not the window's (Ctrl+scroll).
+                    e.stop_propagation();
                     let p = e.client_coordinates();
                     let (ox, oy) = origin();
                     let dy = e.delta().strip_units().y;

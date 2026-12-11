@@ -149,6 +149,8 @@ pub fn GraphView() -> Element {
                     onmounted: move |e| svg.set(Some(e.data())),
                     onwheel: move |e| {
                         e.prevent_default();
+                    // The board's own zoom, not the window's (Ctrl+scroll).
+                    e.stop_propagation();
                         let dy = e.delta().strip_units().y;
                         camera.set(camera().zoomed(if dy < 0.0 { 1.15 } else { 1.0 / 1.15 }));
                     },

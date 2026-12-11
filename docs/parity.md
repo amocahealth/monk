@@ -35,7 +35,7 @@ each row below names the phase it lands in.
 | Obsidian community plugins (JavaScript) | Their API is Obsidian's app internals | Native versions of the most-used ones (table below), and a WASM plugin API (phase 6) |
 | AnyType's object store and protocol (any-sync, protobuf) | Would replace Markdown as the source of truth | Same concepts on Markdown files; import from AnyType exports |
 | Hosted services (Obsidian Sync/Publish, AnyType network) | Not local, needs accounts | Git, file-sync tools, optional peer-to-peer sync; `monk publish` writes a static site you host |
-| Theme compatibility with Obsidian CSS themes | Tied to Obsidian's DOM | Light/dark themes and CSS snippets in `.monk/snippets/` |
+| Theme compatibility with Obsidian CSS themes | Tied to Obsidian's DOM | Obsidian's community themes apply through their variables (colours, fonts, sizes); their layout rules do not ([ADR 0025](adr/0025-obsidian-themes-and-appearance.md)) |
 
 ## AnyType concepts on Markdown
 
@@ -183,7 +183,7 @@ Status: **done**, or the phase it is planned for.
 | Plugins | ✓ (JS) | none | WASM plugins, capability-scoped (read, propose patches, add views/commands), no network by default | 6 |
 | Local API | plugin | ✓ (local API + MCP) | `monk mcp` (done); loopback HTTP API with a token (6) | done / 6 |
 | URI scheme / deep links | ✓ | ✓ | `monk://open?vault=…&note=…` | 4 |
-| Themes, CSS snippets | ✓ | light/dark | Light/dark from the system; `.monk/snippets/*.css`, switched on in Settings, refused if they load anything | done |
+| Themes, CSS snippets | ✓ | light/dark | Marine and Classic built in; Obsidian's theme store in the app (variables only); system, light or dark; accent; zoom; `.monk/snippets/*.css`, refused if they load anything | done |
 | Desktop (Linux, macOS, Windows) | ✓ | ✓ | `monk-app`, Dioxus over the system webview ([app.md](app.md)) | done / 4 |
 | Mobile | ✓ | ✓ | Dioxus mobile: capture, read, edit | 6 |
 

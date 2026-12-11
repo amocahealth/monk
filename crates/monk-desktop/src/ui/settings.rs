@@ -6,12 +6,16 @@
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
+use monk_app::appearance::{ACCENTS, Which, zoom_label};
 use monk_app::settings::{self, ConfigChange, Field, Kind, Section};
+use monk_app::theme::{Hsl, Mode};
 use monk_vault::diff::DiffLine;
 
+use crate::actions;
 use crate::session::Session;
 use crate::state::{Modal, Ui};
 use crate::ui::ai::{AiSettings, EmbedSettings};
+use crate::ui::themes::ThemePreview;
 
 #[component]
 pub fn Settings(start: Section) -> Element {
@@ -46,7 +50,11 @@ pub fn Settings(start: Section) -> Element {
         .collect();
     rsx! {
         div { class: "modal-title", "Settings" }
-        p { class: "muted", "Saved in .monk/config.toml. Graph settings apply the next time the vault opens; AI settings, to the next question." }
+        if here == Section::Appearance {
+            p { class: "muted", "Saved for every vault on this computer, and applied at once." }
+        } else {
+            p { class: "muted", "Saved in .monk/config.toml. Graph settings apply the next time the vault opens; AI settings, to the next question." }
+        }
         if let Some(change) = review() {
             if change.hunks.is_empty() {
                 div { class: "muted", "Nothing changed." }
@@ -108,7 +116,7 @@ pub fn Settings(start: Section) -> Element {
                     match here {
                         Section::Ai => rsx! { AiSettings { fields: on_page, edits } },
                         Section::Embeddings => rsx! { EmbedSettings { fields: on_page, edits } },
-                        Section::Appearance => rsx! { SnippetList {} },
+                        Section::Appearance => rsx! { AppearancePage {} },
                         Section::About => rsx! { About {} },
                         _ => rsx! {
                             for f in on_page {
@@ -121,6 +129,12 @@ pub fn Settings(start: Section) -> Element {
             if let Some(p) = problem() {
                 div { class: "notice", role: "alert", "{p}" }
             }
+            if here == Section::Appearance {
+                // Appearance applies as it changes: there is nothing to review.
+                div { class: "actions",
+                    button { onclick: move |_| modal.set(Modal::None), "Done" }
+                }
+            } else {
             div { class: "actions",
                 button { onclick: move |_| modal.set(Modal::None), "Cancel" }
                 button {
@@ -136,6 +150,7 @@ pub fn Settings(start: Section) -> Element {
                     },
                     "Review changes"
                 }
+            }
             }
         }
     }
@@ -206,6 +221,136 @@ pub(crate) fn SettingRow(field: Field, edits: Signal<BTreeMap<String, String>>) 
             {input}
             div { class: "muted", "{help}" }
         }
+    }
+}
+
+/// Settings > Appearance: the theme, light or dark, the accent, the zoom
+/// and the sides, for every vault. A change applies at once and is saved
+/// to `appearance.toml` in the user's config folder (no diff to review:
+/// it is not the vault's config). Then the CSS snippets.
+#[component]
+fn AppearancePage() -> Element {
+    let ui = use_context::<Ui>();
+    let look = ui.appearance.read().clone();
+    let local = crate::ui::themes::local_themes(ui);
+    let mut modal = ui.modal;
+    let accent = look.accent.clone();
+    let zoom = look.zoom;
+    rsx! {
+        div { class: "setting-group",
+            div { class: "setting-group-title", "Theme" }
+            div { class: "theme-list", role: "radiogroup", "aria-label": "Theme",
+                for t in local {
+                    {
+                        let on = look.theme == t.id;
+                        let id = t.id.clone();
+                        rsx! {
+                            button {
+                                key: "{t.id}",
+                                class: if on { "theme-card on" } else { "theme-card" },
+                                role: "radio",
+                                "aria-checked": "{on}",
+                                onclick: move |_| actions::look::use_theme(ui, &id),
+                                ThemePreview { id: t.id.clone(), mode: look.mode }
+                                span { class: "theme-card-name", "{t.name}" }
+                            }
+                        }
+                    }
+                }
+            }
+            div { class: "presets",
+                button { class: "primary", onclick: move |_| modal.set(Modal::Themes), "Browse themes\u{2026}" }
+                span { class: "muted", "Obsidian's community themes work in Monk: their colours, fonts and corner radii." }
+            }
+        }
+        div { class: "setting-group",
+            div { class: "appearance-row",
+                span { "Mode" }
+                div { class: "segmented", role: "radiogroup", "aria-label": "Mode",
+                    for m in Mode::ALL {
+                        button {
+                            key: "{m.label()}",
+                            class: if look.mode == m { "on" } else { "" },
+                            role: "radio",
+                            "aria-checked": "{look.mode == m}",
+                            onclick: move |_| actions::look::update(ui, |a| a.mode = m),
+                            "{m.label()}"
+                        }
+                    }
+                }
+            }
+            div { class: "appearance-row",
+                span { "Accent" }
+                div { class: "swatches", role: "radiogroup", "aria-label": "Accent colour",
+                    button {
+                        class: if accent.is_empty() { "swatch theme-default on" } else { "swatch theme-default" },
+                        role: "radio",
+                        "aria-checked": "{accent.is_empty()}",
+                        title: "The theme's own",
+                        "aria-label": "The theme's own",
+                        onclick: move |_| actions::look::update(ui, |a| a.accent.clear()),
+                    }
+                    for (name, hex) in ACCENTS.iter().copied() {
+                        button {
+                            key: "{hex}",
+                            class: if accent.eq_ignore_ascii_case(hex) { "swatch on" } else { "swatch" },
+                            role: "radio",
+                            "aria-checked": "{accent.eq_ignore_ascii_case(hex)}",
+                            style: "background: {hex}",
+                            title: "{name}",
+                            "aria-label": "{name}",
+                            onclick: move |_| actions::look::update(ui, |a| a.accent = hex.to_owned()),
+                        }
+                    }
+                    input {
+                        class: "swatch-input",
+                        r#type: "text",
+                        placeholder: "#rrggbb",
+                        "aria-label": "Your own accent colour, as #rrggbb",
+                        initial_value: "{accent}",
+                        oninput: move |e| {
+                            let v = e.value().trim().to_owned();
+                            if v.is_empty() || Hsl::from_hex(&v).is_some() {
+                                actions::look::update(ui, |a| a.accent = v);
+                            }
+                        },
+                    }
+                }
+            }
+            div { class: "appearance-row",
+                span { "Zoom" }
+                div { class: "stepper",
+                    button { title: "Zoom out", "aria-label": "Zoom out", onclick: move |_| actions::look::step_zoom(ui, false), "\u{2212}" }
+                    span { class: "stepper-value", "aria-live": "polite", "{zoom_label(zoom)}" }
+                    button { title: "Zoom in", "aria-label": "Zoom in", onclick: move |_| actions::look::step_zoom(ui, true), "+" }
+                    button { class: "link-button", onclick: move |_| actions::look::set_zoom(ui, 1.0), "Reset" }
+                }
+                span { class: "muted", "Ctrl+= and Ctrl+\u{2212} zoom, Ctrl+0 resets, or hold Ctrl and scroll." }
+            }
+            div { class: "appearance-row",
+                span { "Sides" }
+                div { class: "presets",
+                    label {
+                        input {
+                            r#type: "checkbox",
+                            checked: look.sidebar.open,
+                            onchange: move |_| actions::look::toggle_side(ui, Which::Sidebar),
+                        }
+                        " Left sidebar"
+                    }
+                    label {
+                        input {
+                            r#type: "checkbox",
+                            checked: look.panel.open,
+                            onchange: move |_| actions::look::toggle_side(ui, Which::Panel),
+                        }
+                        " Right panel"
+                    }
+                }
+                span { class: "muted", "Drag a side's edge to resize it." }
+            }
+        }
+        SnippetList {}
     }
 }
 

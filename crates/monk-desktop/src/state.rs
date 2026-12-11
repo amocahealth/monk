@@ -106,6 +106,8 @@ pub(crate) enum Modal {
     Palette,
     /// Save the layout under a name, or switch to a saved one.
     Workspaces,
+    /// The theme store: built-in, installed and community themes.
+    Themes,
     /// The block menu, at the pointer.
     Menu {
         x: f64,
@@ -279,6 +281,22 @@ pub(crate) struct Ui {
     /// Bumped to put the cursor in the quick-capture box (the global
     /// capture key, the tray).
     pub capture_focus: Signal<u64>,
+    /// The app-wide look (`monk_app::appearance`): theme, mode, accent,
+    /// zoom, and the sides' widths.
+    pub appearance: Signal<monk_app::appearance::Appearance>,
+    /// The user's Monk config folder, where `appearance.toml` and the
+    /// installed themes are.
+    pub config_dir: Signal<std::path::PathBuf>,
+    /// The vault's folder, for themes in its `.obsidian/themes/`.
+    pub vault_root: Signal<Option<std::path::PathBuf>>,
+    /// The theme's CSS, once it differs from what the page started with.
+    pub theme_css: Signal<String>,
+    /// Folders closed in the file tree.
+    pub collapsed: Signal<std::collections::BTreeSet<String>>,
+    /// A side being resized: which, where the drag started, its width then.
+    pub resizing: Signal<Option<(monk_app::appearance::Which, f64, u32)>>,
+    /// When the last Ctrl+scroll zoom step happened.
+    pub zoomed_at: Signal<Option<Instant>>,
     /// The window's root component: background tasks belong to it, so they
     /// outlive the component that started them (a save after the editor
     /// closed) and never outlive the signals they use.
@@ -288,6 +306,9 @@ pub(crate) struct Ui {
 impl Ui {
     /// Create the signals and share them with every component below.
     pub(crate) fn provide() -> Ui {
+        // Tests and windows name the config folder through the recent list.
+        let config_dir = try_consume_context::<crate::ui::vaults::RecentStore>()
+            .map_or_else(monk_app::recent::config_dir, |r| r.0.dir().to_path_buf());
         let ui = Ui {
             files: use_signal(Vec::new),
             notes: use_signal(Vec::new),
@@ -311,6 +332,15 @@ impl Ui {
             chat: use_signal(monk_app::chat::ChatLog::default),
             chat_handle: use_signal(|| None),
             capture_focus: use_signal(|| 0),
+            appearance: use_signal(|| monk_app::appearance::Appearance::load(&config_dir)),
+            config_dir: use_signal(|| config_dir.clone()),
+            vault_root: use_signal(|| {
+                try_consume_context::<crate::session::Session>().map(|s| s.app.root().to_path_buf())
+            }),
+            theme_css: use_signal(String::new),
+            collapsed: use_signal(Default::default),
+            resizing: use_signal(|| None),
+            zoomed_at: use_signal(|| None),
             scope: current_scope_id(),
         };
         use_context_provider(|| ui)

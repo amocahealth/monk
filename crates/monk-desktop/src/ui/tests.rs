@@ -53,6 +53,12 @@ fn Harness(
             Some("settings") => m.set(Modal::Settings(monk_app::settings::Section::General)),
             Some("palette") => m.set(Modal::Palette),
             Some("workspaces") => m.set(Modal::Workspaces),
+            Some("themes") => m.set(Modal::Themes),
+            Some(other) if other.starts_with("collapse:") => {
+                // `collapse:<folder>`: that folder closed in the file tree.
+                let mut c = ui.collapsed;
+                c.write().insert(other["collapse:".len()..].to_owned());
+            }
             Some(other) if other.starts_with("settings:") => {
                 // `settings:<n>`: settings open at section n.
                 let n: usize = other["settings:".len()..].parse().unwrap();
@@ -936,4 +942,118 @@ fn the_agent_panel_asks_and_offers_the_mcp_queue() {
     .unwrap();
     let html = render_with(vault.path(), None, false, Some(&modal), &recent);
     assert!(html.contains("1 write queued by MCP clients."), "the queue");
+}
+
+/// The bar over the panes, alone, with the appearance in `recent`'s folder.
+#[component]
+fn BarHarness() -> Element {
+    let _ui = Ui::provide();
+    rsx! { StatusBar {} }
+}
+
+fn bar(vault: &Path, recent: &Recent) -> String {
+    let session = Session::open(vault).unwrap();
+    let mut dom = VirtualDom::new(BarHarness)
+        .with_root_context(session)
+        .with_root_context(vaults::RecentStore(recent.clone()));
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn the_bar_offers_the_sides_and_shows_a_zoom() {
+    use monk_app::appearance::Appearance;
+    let vault = example_vault();
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let html = bar(vault.path(), &recent);
+    assert!(html.contains("Hide the right panel"));
+    assert!(!html.contains("Show the sidebar"), "the sidebar is open");
+    assert!(!html.contains("zoom-chip"), "at 100% no zoom shows");
+    let mut a = Appearance::default();
+    a.sidebar.open = false;
+    a.panel.open = false;
+    a.zoom = 1.25;
+    a.save(recent.dir()).unwrap();
+    let html = bar(vault.path(), &recent);
+    assert!(html.contains("Show the sidebar (Ctrl+Shift+E)"), "{html}");
+    assert!(html.contains("Show the right panel"));
+    assert!(html.contains(">125%</button>"));
+    assert_eq!(breadcrumb("Projects/Monk.md"), ["Projects", "Monk"]);
+    assert_eq!(breadcrumb(monk_app::layout::GRAPH_TAB), ["Graph"]);
+}
+
+#[test]
+fn the_sidebar_lists_actions_and_closes_folders() {
+    let vault = example_vault();
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let html = render_with(vault.path(), None, false, None, &recent);
+    for label in [
+        "Search", "Today", "New note", "Graph", "Commands", "Settings",
+    ] {
+        assert!(
+            html.contains(&format!("<span class=\"nav-label\">{label}</span>")),
+            "{label}"
+        );
+    }
+    assert!(html.contains("Ctrl+Shift+F"), "keys are shown");
+    assert!(html.contains("Hide the sidebar"));
+    assert!(html.contains("class=\"resizer\""));
+    assert!(html.contains("Dune"));
+    assert!(html.contains("aria-expanded=\"true\""));
+    let html = render_with(vault.path(), None, false, Some("collapse:Books"), &recent);
+    assert!(!html.contains(">Dune.md</span>"), "inside a closed folder");
+    assert!(html.contains("file folder closed"));
+    assert!(html.contains(">Monk.md</span>"), "other folders stay open");
+}
+
+#[test]
+fn the_appearance_page_offers_themes_mode_accent_and_zoom() {
+    use monk_app::settings::Section;
+    let vault = example_vault();
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let html = settings_at(vault.path(), Section::Appearance, &recent);
+    assert!(html.contains("Saved for every vault on this computer"));
+    assert!(html.contains(">Marine</span>") && html.contains(">Classic</span>"));
+    assert!(html.contains("theme-card on"), "the theme in use is marked");
+    assert!(html.contains("Browse themes"));
+    for m in ["System", "Light", "Dark"] {
+        assert!(html.contains(&format!(">{m}</button>")), "{m}");
+    }
+    assert!(html.contains("aria-label=\"Cyan\""));
+    assert!(html.contains(">100%</span>"));
+    assert!(html.contains("CSS snippets"), "snippets stay on the page");
+    // Each card's preview is its theme's variables, scoped to the card.
+    assert!(html.contains(".theme-preview.tp-marine"));
+    assert!(html.contains("--color-base-00: #07111c;"));
+    assert!(!html.contains("https://"));
+}
+
+#[test]
+fn the_theme_store_lists_local_and_cached_community_themes() {
+    let vault = example_vault();
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    // A theme in the vault's Obsidian folder is offered.
+    let t = vault.path().join(".obsidian/themes/Paper");
+    fs::create_dir_all(&t).unwrap();
+    fs::write(t.join("theme.css"), ".theme-light { --accent-h: 30; }").unwrap();
+    let html = render_with(vault.path(), None, false, Some("themes"), &recent);
+    assert!(html.contains(">Marine</span>") && html.contains(">Paper</span>"));
+    assert!(html.contains("In this vault"));
+    assert!(
+        html.contains("fetched from GitHub when you press Refresh"),
+        "no list yet, no fetch in tests"
+    );
+    // A cached list is shown, its text as text.
+    let themes = recent.dir().join("themes");
+    fs::create_dir_all(&themes).unwrap();
+    fs::write(
+        themes.join("community.json"),
+        r#"[{"name": "Cyber Glow", "author": "thepharaohart", "repo": "thepharaohart/Obsidian-CyberGlow", "screenshot": "Screenshot.png", "modes": ["dark", "light"]},
+            {"name": "<b>Bold</b>", "author": "x", "repo": "x/bold", "modes": ["dark"]}]"#,
+    )
+    .unwrap();
+    let html = render_with(vault.path(), None, false, Some("themes"), &recent);
+    assert!(html.contains(">Cyber Glow</span>"));
+    assert!(html.contains("&#60;b&#62;Bold&#60;/b&#62;") && !html.contains("<b>Bold</b>"));
+    assert!(!html.contains("https://"), "no remote URL on the page");
 }
