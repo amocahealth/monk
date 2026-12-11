@@ -71,6 +71,7 @@ pub(crate) enum HttpError {
 
 static CLIENT: LazyLock<reqwest::blocking::Client> = LazyLock::new(|| {
     reqwest::blocking::Client::builder()
+        .user_agent(monk_core::brand::user_agent())
         .connect_timeout(Duration::from_millis(500))
         .timeout(Duration::from_secs(600))
         .build()

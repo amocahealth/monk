@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Monk by AMOCA Inc. Copyright (c) 2026 AMOCA Inc. All rights reserved.
+#
 # Build Monk's package for this machine (docs/development.md, "Packaging"):
 #
 #   Linux (Ubuntu/Debian amd64)  target/debian/monk_<version>-1_amd64.deb   (scripts/package-deb.sh)

@@ -30,7 +30,7 @@ is missing, say that the graph tests were skipped; don't report them as passing.
 
 | Crate | Job |
 |---|---|
-| `monk-core` | `Note`, `NoteId`, `Link`, `Config` (`.monk/config.toml`). Plain data |
+| `monk-core` | `Note`, `NoteId`, `Link`, `Config` (`.monk/config.toml`), `brand` (product, AMOCA Inc., `com.amoca.monk`, `user_agent()`; ADR 0024). Plain data |
 | `monk-vault` | Scan, parse (frontmatter, tags, links), resolve links, watch for changes, `.base` views, history. Writes only through `edit` (reviewed, hash-checked patches and file moves) |
 | `monk-graph` | `Relate` client (a `relate query` process, or HTTP to a running `relate serve`: `serve.rs`, [ADR 0014](docs/adr/0014-relate-transport.md)), `schema.rs`, `sync_vault`, `index_vault` (scan + sync + lock retry), `queries`, `map` (subgraphs for views), `semantic` (chunks, vector search, link suggestions) |
 | `monk-view` | Render map subgraphs: `map.html` template (offline, CSP-locked), Mermaid mindmap, JSON, and node positions computed in Rust (`layout.rs`) for the app's graph view |

@@ -7,6 +7,11 @@ monk [--vault PATH] <COMMAND>
 `--vault` (or `MONK_VAULT`) picks the vault. Without it, Monk walks up from the
 current directory to the nearest folder that contains `.monk/`.
 
+`monk --version` prints the version, then "Monk by AMOCA Inc." and the
+copyright line; `monk --help` ends with the copyright line. HTTP requests
+Monk makes (the Claude API, model downloads, Neo4j, `relate serve`) send
+`User-Agent: Monk/<version> (AMOCA Inc.)`.
+
 ## `monk init [PATH]`
 
 Makes `PATH` (default `.`) a vault. It creates `.monk/config.toml` and
@@ -345,6 +350,8 @@ it loads nothing from elsewhere.
   `assets/`; `.base` and `.canvas` files are not published.
 - Every page carries a Content-Security-Policy that allows only the site's
   own files; remote images in notes become links.
+- Every page names its maker in a `<meta name="generator" content="Monk by
+  AMOCA Inc.">` tag; nothing about Monk is shown on the page.
 - The output (default `[publish] out`, `.monk/site/`) must be under `.monk/`
   or outside the vault, and is replaced on each run. Monk refuses a non-empty
   folder it did not make (it leaves a `.monk-site` marker in its own).

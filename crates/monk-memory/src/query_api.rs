@@ -28,6 +28,7 @@ impl QueryApi {
     pub fn new(env: &Neo4jEnv, timeout: Duration) -> Result<QueryApi, MemoryError> {
         let url = format!("{}/db/{}/query/v2", env.query_api_origin()?, env.database);
         let client = reqwest::blocking::Client::builder()
+            .user_agent(monk_core::brand::user_agent())
             .timeout(timeout)
             .build()
             .map_err(|e| MemoryError::Http {

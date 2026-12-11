@@ -153,4 +153,6 @@ fn export_is_one_self_contained_page() {
     );
     assert!(!page.contains("<script") && !page.contains("<link"));
     assert!(!page.contains("password"));
+    // ADR 0024: the credit is a generator tag, never visible text.
+    assert!(page.contains("<meta name=\"generator\" content=\"Monk by AMOCA Inc.\">"));
 }

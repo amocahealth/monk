@@ -399,6 +399,7 @@ pub fn export_note(vault: &Vault, notes: &[Note], id: &NoteId) -> Result<String,
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <meta http-equiv=\"Content-Security-Policy\" content=\"{EXPORT_CSP}\">\n\
+         <meta name=\"generator\" content=\"{GENERATOR}\">\n\
          <title>{title}</title>\n<style>\n{STYLE}</style>\n</head>\n<body class=\"export\">\n\
          <main>\n{article}</main>\n</body>\n</html>\n"
     ))
@@ -422,6 +423,9 @@ fn article(note: &Note, nodes: &[Node], links: &mut SiteLinks<'_>) -> String {
     w.out
 }
 
+/// Every page says what made it, in a `generator` tag only (ADR 0024).
+const GENERATOR: &str = monk_core::brand::BYLINE;
+
 /// A page of the site.
 fn page(site: &str, title: &str, body: &str, scripts: &str) -> String {
     let site = escape(site);
@@ -430,6 +434,7 @@ fn page(site: &str, title: &str, body: &str, scripts: &str) -> String {
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <meta http-equiv=\"Content-Security-Policy\" content=\"{SITE_CSP}\">\n\
+         <meta name=\"generator\" content=\"{GENERATOR}\">\n\
          <title>{title} · {site}</title>\n<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n\
          <header class=\"site\"><a class=\"home\" href=\"index.html\">{site}</a>\
          <nav><a href=\"search.html\">Search</a><a href=\"graph.html\">Graph</a></nav></header>\n\

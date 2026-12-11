@@ -21,6 +21,7 @@ mod watch;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
@@ -41,6 +42,12 @@ use print::{print_base, print_hunks, print_outcome, print_patches, slug, when};
 use setup::{doctor, init, open_vault};
 use watch::watch;
 
+/// `monk --version`: the version, then who makes Monk.
+static LONG_VERSION: LazyLock<String> = LazyLock::new(|| {
+    use monk_core::brand::{BYLINE, COPYRIGHT, VERSION};
+    format!("{VERSION}\n{BYLINE}\n{COPYRIGHT}")
+});
+
 /// How often an index retries when another process holds the graph store.
 const LOCK_RETRIES: u32 = 3;
 
@@ -48,7 +55,10 @@ const LOCK_RETRIES: u32 = 3;
 #[command(
     name = "monk",
     version,
-    about = "A local-first, AI-assisted second brain"
+    long_version = LONG_VERSION.as_str(),
+    author = monk_core::brand::COMPANY,
+    about = "A local-first, AI-assisted second brain",
+    after_help = monk_core::brand::COPYRIGHT,
 )]
 struct Cli {
     /// Vault root. Defaults to the nearest ancestor of the current directory

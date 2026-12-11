@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Monk by AMOCA Inc. Copyright (c) 2026 AMOCA Inc. All rights reserved.
+#
 # Build Monk's .deb for Ubuntu and Debian on amd64: monk-app, monk, a
 # bundled relate (docs/adr/0017-distribution-and-the-relate-dependency.md),
 # the desktop entry and icons. See docs/development.md, "Packaging".

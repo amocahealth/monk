@@ -258,6 +258,16 @@ mod tests {
     }
 
     #[test]
+    fn templates_name_their_generator() {
+        let tag = format!(
+            "<meta name=\"generator\" content=\"{}\">",
+            monk_core::brand::BYLINE
+        );
+        assert!(TEMPLATE.contains(&tag));
+        assert!(CANVAS_TEMPLATE.contains(&tag));
+    }
+
+    #[test]
     fn mermaid_is_a_tree_with_safe_text() {
         assert_eq!(
             mermaid(&sample(), "Vault"),

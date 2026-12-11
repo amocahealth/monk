@@ -1,5 +1,7 @@
 # Monk
 
+*by AMOCA Inc.*
+
 **A local-first second brain with a real graph database and an AI agent that asks before it writes.**
 
 Monk is an alternative to Obsidian and AnyType, written in Rust. Your notes stay
@@ -226,4 +228,11 @@ isn't installed.
 
 ## License
 
-Public domain ([Unlicense](LICENSE)).
+Copyright (c) 2026 AMOCA Inc. All rights reserved. Monk is proprietary
+software: see [LICENSE](LICENSE). Third-party crates keep their own licenses,
+checked by `cargo deny check licenses` ([deny.toml](deny.toml)); the bundled
+Relate engine is Apache 2.0 ([ADR 0017](docs/adr/0017-distribution-and-the-relate-dependency.md)).
+
+---
+
+Monk is made by AMOCA Inc.

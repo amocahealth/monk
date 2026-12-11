@@ -29,6 +29,8 @@ pub enum Section {
     Git,
     /// CSS snippets; no config keys of its own.
     Appearance,
+    /// Who makes Monk, this version and its licence; read-only.
+    About,
 }
 
 impl Section {
@@ -41,6 +43,7 @@ impl Section {
         Section::Embeddings,
         Section::Git,
         Section::Appearance,
+        Section::About,
     ];
 
     /// The page's name in the view.
@@ -53,8 +56,24 @@ impl Section {
             Section::Embeddings => "Embeddings",
             Section::Git => "Git",
             Section::Appearance => "Appearance",
+            Section::About => "About",
         }
     }
+}
+
+/// The About page's rows, label then value (docs/adr/0024).
+#[must_use]
+pub fn about() -> Vec<(&'static str, String)> {
+    use monk_core::brand;
+    vec![
+        ("Product", brand::PRODUCT.to_owned()),
+        ("Version", brand::VERSION.to_owned()),
+        ("Made by", brand::COMPANY.to_owned()),
+        ("Copyright", brand::COPYRIGHT.to_owned()),
+        ("Licence", brand::LICENSE.to_owned()),
+        ("Id", brand::BUNDLE_ID.to_owned()),
+        ("Source", brand::HOMEPAGE.to_owned()),
+    ]
 }
 
 /// A key the settings view shows.
@@ -534,14 +553,25 @@ mod tests {
         assert_eq!(get("agent.effort").value, "high");
         assert_eq!(get("agent.provider").value, "anthropic");
         assert_eq!(get("agent.allow_remote").kind, Kind::Bool);
-        // Every section but Appearance has keys; every key has a section.
+        // Every section but Appearance and About has keys; every key has
+        // a section.
         for sec in Section::ALL {
             assert_eq!(
                 in_section(*sec).count() == 0,
-                *sec == Section::Appearance,
+                matches!(sec, Section::Appearance | Section::About),
                 "{sec:?}"
             );
         }
+    }
+
+    #[test]
+    fn about_names_monk_and_amoca() {
+        let rows = about();
+        let get = |k: &str| rows.iter().find(|r| r.0 == k).map(|r| r.1.as_str());
+        assert_eq!(get("Product"), Some("Monk"));
+        assert_eq!(get("Made by"), Some("AMOCA Inc."));
+        assert_eq!(get("Version"), Some(env!("CARGO_PKG_VERSION")));
+        assert_eq!(get("Id"), Some("com.amoca.monk"));
     }
 
     #[test]

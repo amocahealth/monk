@@ -58,6 +58,7 @@ impl Client {
             })
             .unwrap_or_else(|| DEFAULT_BASE_URL.to_owned());
         let http = reqwest::blocking::Client::builder()
+            .user_agent(monk_core::brand::user_agent())
             // A streamed answer can run for many minutes: no overall timeout.
             .timeout(None)
             .connect_timeout(Duration::from_secs(30))

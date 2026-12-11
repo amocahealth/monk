@@ -609,6 +609,10 @@ pre.diff { font-size: 0.8em; max-height: 40vh; overflow: auto; }
 .settings-nav { display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line); padding-right: 8px; }
 .settings-nav button { text-align: left; border: none; background: none; padding: 5px 8px; border-radius: var(--radius); cursor: pointer; color: inherit; font: inherit; }
 .settings-nav button:hover { background: var(--accent-soft); }
+.about { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.about div { display: grid; grid-template-columns: 110px 1fr; gap: 8px; }
+.about dt { color: var(--muted); }
+.about dd { margin: 0; user-select: text; }
 .settings-nav button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .settings .snippets { margin-top: 0; border-top: none; padding-top: 0; }
 .setting-group { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
