@@ -1,6 +1,9 @@
 //! Chunks, semantic search and link suggestions against a real `relate`
 //! (skipped without it), with the built-in hashed embedder.
 
+// Test helpers unwrap like the tests do (clippy.toml covers only #[test] fns).
+#![allow(clippy::unwrap_used)]
+
 use std::fs;
 use std::process::Command;
 

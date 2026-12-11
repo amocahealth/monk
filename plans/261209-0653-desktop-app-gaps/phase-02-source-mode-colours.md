@@ -1,13 +1,19 @@
 ---
 phase: 2
 title: "Syntax colours in source mode"
-status: pending
+status: superseded
 priority: P3
 effort: "2d"
 dependencies: []
 ---
 
 # Phase 2: Syntax colours in source mode
+
+> **Superseded (2026-12-11)** by [ADR 0023](../../docs/adr/0023-rust-editor-engine.md):
+> the editor engine (`monk_editor::engine`) colours Markdown with
+> tree-sitter and draws its own lines, so the transparent-textarea overlay
+> below is not built. What is left is the engine-drawn view (PLAN.md,
+> phase 4.5).
 
 ## Goal
 

@@ -13,12 +13,15 @@ use crate::credentials::Source;
 use crate::sse::{self, Events, Message};
 use crate::{AgentError, Credentials};
 
+/// The `anthropic-version` header sent with every request.
 pub const API_VERSION: &str = "2026-10-21";
+/// The Claude API.
 pub const DEFAULT_BASE_URL: &str = monk_core::config::ANTHROPIC_API;
 
 /// A model the server offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelInfo {
+    /// The id to put in a request's `model`.
     pub id: String,
     /// `Claude Opus 5.5`; local servers often have none.
     pub display_name: Option<String>,
@@ -35,6 +38,7 @@ pub fn connect(cfg: &AgentConfig) -> Result<(Client, Source), AgentError> {
     Ok((Client::new(creds, Some(url))?, source))
 }
 
+/// A Messages API client with credentials, retries and backoff.
 pub struct Client {
     http: reqwest::blocking::Client,
     base: String,
@@ -54,6 +58,7 @@ impl Client {
             })
             .unwrap_or_else(|| DEFAULT_BASE_URL.to_owned());
         let http = reqwest::blocking::Client::builder()
+            .user_agent(monk_core::brand::user_agent())
             // A streamed answer can run for many minutes: no overall timeout.
             .timeout(None)
             .connect_timeout(Duration::from_secs(30))

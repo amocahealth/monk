@@ -3,6 +3,9 @@
 //! 2026.x, against Neo4j itself. Never point it at a database you care
 //! about: the test writes and then deletes its own nodes.
 
+// Test helpers unwrap like the tests do (clippy.toml covers only #[test] fns).
+#![allow(clippy::unwrap_used)]
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -2,6 +2,9 @@
 //! eras, and the review of what it queued. Needs `relate` (skipped
 //! without it).
 
+// Test helpers unwrap like the tests do (clippy.toml covers only #[test] fns).
+#![allow(clippy::unwrap_used)]
+
 use std::fs;
 use std::io::Cursor;
 use std::path::Path;

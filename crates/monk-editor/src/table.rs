@@ -9,12 +9,17 @@
 use crate::Change;
 use crate::blocks::Block;
 
+/// A column's alignment, from the delimiter row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Align {
+    /// `---`.
     #[default]
     None,
+    /// `:---`.
     Left,
+    /// `:---:`.
     Center,
+    /// `---:`.
     Right,
 }
 
@@ -39,10 +44,14 @@ impl Align {
     }
 }
 
+/// A table block as a grid of cells.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Table {
+    /// The header cells.
     pub header: Vec<String>,
+    /// Each column's alignment.
     pub align: Vec<Align>,
+    /// The body rows, each as wide as the header.
     pub rows: Vec<Vec<String>>,
     /// The text the table was read from, returned while nothing changed.
     source: String,
@@ -56,7 +65,9 @@ pub struct Table {
 /// A cell: `row` `None` is the header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cell {
+    /// Body row, from 0; `None` for the header.
     pub row: Option<usize>,
+    /// Column, from 0.
     pub col: usize,
 }
 
@@ -90,14 +101,17 @@ impl Table {
         })
     }
 
+    /// The number of columns.
     pub fn columns(&self) -> usize {
         self.header.len()
     }
 
+    /// Whether a grid operation changed the table since it was read.
     pub fn is_changed(&self) -> bool {
         self.changed
     }
 
+    /// A cell's Markdown source; `None` outside the table.
     pub fn cell(&self, at: Cell) -> Option<&str> {
         match at.row {
             None => self.header.get(at.col),
@@ -133,6 +147,7 @@ impl Table {
         self.changed = true;
     }
 
+    /// Remove row `at`. False when there is no such row.
     pub fn remove_row(&mut self, at: usize) -> bool {
         if at >= self.rows.len() {
             return false;
@@ -201,6 +216,7 @@ impl Table {
         }
     }
 
+    /// Set column `col`'s alignment. False when there is no such column.
     pub fn set_align(&mut self, col: usize, align: Align) -> bool {
         match self.align.get_mut(col) {
             Some(a) => {

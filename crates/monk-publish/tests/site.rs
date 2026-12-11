@@ -1,3 +1,8 @@
+//! Building a site from a vault and exporting single notes.
+
+// Test helpers unwrap like the tests do (clippy.toml covers only #[test] fns).
+#![allow(clippy::unwrap_used)]
+
 use std::fs;
 use std::path::Path;
 
@@ -148,4 +153,6 @@ fn export_is_one_self_contained_page() {
     );
     assert!(!page.contains("<script") && !page.contains("<link"));
     assert!(!page.contains("password"));
+    // ADR 0024: the credit is a generator tag, never visible text.
+    assert!(page.contains("<meta name=\"generator\" content=\"Monk by AMOCA Inc.\">"));
 }

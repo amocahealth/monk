@@ -6,8 +6,11 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.101"
-license = "Unlicense"
+# Monk is proprietary software of AMOCA Inc. (LICENSE, docs/adr/0024).
+authors = ["AMOCA Inc."]
+license = "LicenseRef-Proprietary"
 repository = "https://github.com/amocahealth/monk-note"
+publish = false
 
 [workspace.dependencies]
 monk-core = { path = "crates/monk-core" }
@@ -42,6 +45,14 @@ syntect = { version = "5.3", default-features = false, features = ["default-synt
 math-core = "0.9"
 roxmltree = "0.21"
 mermaid-rs-renderer = { version = "0.3", default-features = false }
+# The editor engine (docs/adr/0023-rust-editor-engine.md): a rope for the
+# text, tree-sitter for Markdown syntax, grapheme boundaries for the caret.
+# Ropey without `unicode_lines`: only `\n` breaks a line, as everywhere else.
+ropey = { version = "1.6", default-features = false, features = ["simd"] }
+tree-sitter = "0.27"
+tree-sitter-md = "0.5.4"
+unicode-segmentation = "1.12"
+proptest = "1.7"
 dioxus = { version = "0.7", features = ["desktop"] }
 dioxus-ssr = "0.7"
 # The version dioxus-desktop uses, for its `HotKey` type.
@@ -63,9 +74,17 @@ url = "2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+# Library code says why a value is there (`expect`) or handles its absence;
+# tests may unwrap (clippy.toml).
+unwrap_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
 
 # Cargo's own lints (1.100): dependencies no target uses.
 [workspace.lints.cargo]

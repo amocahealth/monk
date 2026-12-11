@@ -35,6 +35,7 @@ pub struct TypeDef {
     pub name: String,
     /// Vault-relative path of the definition.
     pub path: String,
+    /// Icon name, as written (`book`).
     pub icon: Option<String>,
     /// Folder new notes of this type go to.
     pub folder: Option<String>,
@@ -44,17 +45,23 @@ pub struct TypeDef {
     pub properties: Vec<PropDef>,
 }
 
+/// A property a type declares.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PropDef {
+    /// The property's key.
     pub name: String,
+    /// Its value type; `None` when the file gives none or one Monk does not
+    /// know.
     #[serde(rename = "type")]
     pub ty: Option<PropType>,
+    /// Whether every note of the type must fill it.
     pub required: bool,
     /// A `link` property holding a list of links.
     pub multiple: bool,
 }
 
 impl TypeDef {
+    /// The declared property named `key` (any case).
     pub fn property(&self, key: &str) -> Option<&PropDef> {
         self.properties
             .iter()
@@ -87,6 +94,7 @@ pub struct CheckIssue {
     pub path: String,
     /// The property, when the issue is about one.
     pub key: Option<String>,
+    /// What is wrong, in words.
     pub problem: String,
 }
 

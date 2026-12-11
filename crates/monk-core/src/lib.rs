@@ -4,8 +4,11 @@
 //! config file. The vault crate produces these types, the graph crate stores
 //! them, and the agent reads them.
 
+pub mod brand;
+/// The per-vault config file, `.monk/config.toml`.
 pub mod config;
 pub mod net;
+/// Notes, their links, tasks and blocks.
 pub mod note;
 pub mod process;
 pub mod property;

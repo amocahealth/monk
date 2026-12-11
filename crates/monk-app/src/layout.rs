@@ -26,6 +26,7 @@ pub enum Direction {
     Down,
 }
 
+/// A pane: its tabs and which one is shown.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Pane {
@@ -38,11 +39,13 @@ pub struct Pane {
 }
 
 impl Pane {
+    /// The shown tab's path, if the pane has any tabs.
     pub fn current(&self) -> Option<&str> {
         self.tabs.get(self.active).map(String::as_str)
     }
 }
 
+/// The editor area: its panes, which one is active, and how they are split.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Layout {
@@ -50,6 +53,7 @@ pub struct Layout {
     pub panes: Vec<Pane>,
     /// The pane keys and commands act on, an index in `panes`.
     pub active: usize,
+    /// How the panes are laid out.
     pub direction: Direction,
 }
 
@@ -206,6 +210,7 @@ impl Layout {
         self.active = (self.active + 1) % self.panes.len();
     }
 
+    /// Stack or unstack the active pane's tabs.
     pub fn toggle_stacked(&mut self) {
         let pane = self.pane();
         pane.stacked = !pane.stacked;

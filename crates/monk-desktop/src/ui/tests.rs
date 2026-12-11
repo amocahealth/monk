@@ -896,6 +896,18 @@ fn css_snippets_are_listed_and_the_ones_on_styled_in() {
 }
 
 #[test]
+fn settings_about_credits_amoca() {
+    let vault = example_vault();
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let html = settings_at(vault.path(), monk_app::settings::Section::About, &recent);
+    assert!(
+        html.contains("<dt>Made by</dt><dd>AMOCA Inc.</dd>"),
+        "{html}"
+    );
+    assert!(html.contains("Copyright (c) 2026 AMOCA Inc. All rights reserved."));
+}
+
+#[test]
 fn the_agent_panel_asks_and_offers_the_mcp_queue() {
     let vault = example_vault();
     let agent = crate::state::Panel::ALL

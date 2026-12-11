@@ -136,7 +136,7 @@ fn tray(ui: Ui) -> Option<TrayIcon> {
 }
 
 /// The window, shown and in front.
-pub fn raise() {
+pub(crate) fn raise() {
     let w = window();
     w.set_visible(true);
     w.set_minimized(false);

@@ -9,12 +9,18 @@ use std::path::Path;
 
 use crate::MemoryError;
 
+/// Where Neo4j is and how to sign in. `Debug` hides the password.
 #[derive(Clone)]
 pub struct Neo4jEnv {
+    /// `NEO4J_URI`: a `bolt://`, `neo4j://` or `http(s)://` address.
     pub uri: String,
+    /// `NEO4J_HTTP_URI`: the Query API's origin, when it is not on the default port.
     pub http_uri: Option<String>,
+    /// `NEO4J_USERNAME`, `neo4j` if unset.
     pub username: String,
+    /// `NEO4J_PASSWORD`.
     pub password: String,
+    /// `NEO4J_DATABASE`, `neo4j` if unset.
     pub database: String,
 }
 

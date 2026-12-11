@@ -238,16 +238,25 @@ Goal: install Monk without a Rust toolchain, and close the app's
 
 - [ ] App bundles for Linux, macOS and Windows (ADR 0017: packages bundle `relate`; no AppImage) *(partial: `scripts/package.sh` builds the Ubuntu/Debian `.deb` (checked), and `Monk.app`/`.dmg` and a Windows installer from one cargo-packager config, not yet built on a Mac or Windows machine)*
 - [ ] `monk://` registered by the bundle on every platform, and a link handed to a window that is already open *(partial: the `.deb` registers it, the `.app` and Windows installer declare it (not yet opened on a Mac or Windows machine), macOS open-URL events are routed, and a second `monk-app` hands its link to the open window)*
+- [x] Arch Linux and CachyOS package from a checkout (`scripts/package-arch.sh`, `--cachyos` for x86-64-v3/v4) *(built and checked on CachyOS x86-64-v3; bundles `relate` only when one is found)*
 - [ ] Release workflow: a tag builds every bundle with checksums into a draft release; macOS and Windows build on CI *(partial: `release.yml` and the macOS/Windows jobs in `ci.yml` are written, not yet run on GitHub)*
 - [ ] Global capture key on Wayland through the XDG GlobalShortcuts portal
-- [ ] Syntax colours in whole-note source mode
+- [ ] Syntax colours in whole-note source mode *(partial: the editor engine colours Markdown with tree-sitter (ADR 0023); the view that draws its `display` chunks in source mode is next, and needs a run of the GUI)*
+- [x] Editor engine (ADR 0023): rope, several cursors, grouped undo, tree-sitter Markdown in regions, display chunks, hidden-textarea input sync; checked edits; property tests over every command and CRLF/Unicode text
+- [x] Source mode undo and redo on the engine (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y), surviving the textarea being drawn again; Vim on the engine (`vim::drive`: `u` is the engine's undo, `cw` and what it typed are one step)
+- [ ] Several cursors in source mode (the engine has them; waits for the engine-drawn view)
+- [ ] Editor engine follow-ups: incremental parsing inside a region (`Tree::edit`), Vim on the rope instead of a copy per key, display-width columns for CJK, formatting toggles, auto-pairs, find and replace
 - [ ] Several vaults in one window (**decision first:** ADR 0020)
-- [x] Settings as pages (General, Editor, Graph, AI, Embeddings, Git, Appearance), still saved as one reviewed diff
+- [x] Settings as pages (General, Editor, Graph, AI, Embeddings, Git, Appearance, About), still saved as one reviewed diff
 - [x] AI settings (LM Studio-style): model server cards, address presets, **Test connection** listing the server's models (`GET /v1/models`) to pick from, effort and limits; a saved change applies to the next question without reopening the vault; the agent panel shows the model and server
 - [x] Local model servers (ADR 0021): `[agent] provider = "local"` runs the agent on LM Studio or Ollama through their Anthropic-compatible `/v1/messages`, loopback only unless `allow_remote` *(tested against a mock server; not yet against a running LM Studio or Ollama)*
 - [x] API keys typed in the app go to the OS keychain (`keyring`), after the environment and before `ant`; `monk doctor` shows the server and where its credentials come from
 - [x] SGLang engine (ADR 0022): `[agent] provider = "sglang"` and `[sglang]`; the AI page checks the install, starts and stops the user's SGLang (Linux GPU only), shows loading, ready or why it stopped, and its log; the tool-call parser is picked from the model name; the server and its workers stop with the window; `[sglang] autostart` *(tested with a fake server that forks; not yet on a GPU)*
 - [x] Download the local embedding model from Settings, Embeddings
+- [x] "Monk" by AMOCA Inc. (ADR 0024): proprietary licence, `monk_core::brand`, Settings > About, `monk --version`, `User-Agent`, a `generator` tag on published pages; bundle id `com.amoca.monk`, keychain keys moved from the old service on first read
+- [x] Workspace quality: lints for docs, `pub(crate)`, lifetimes and `unwrap`; docs build with `-D warnings`; `cargo deny` (licences, advisories, bans, sources) in CI; the CLI, Vim and desktop actions split into modules
+- [ ] Replace `chrono` (unmaintained, RUSTSEC-2026-0543) with `jiff`; `deny.toml` ignores the advisory until then
+- [ ] Have counsel confirm the `LICENSE` text before the first release under it
 
 ## Phase 5: Sync, collaboration, publishing *(in progress)*
 

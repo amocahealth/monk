@@ -13,7 +13,7 @@ use crate::session::Session;
 use crate::state::Ui;
 
 /// What a value shows as in a cell.
-pub fn cell(v: Option<&Value>) -> String {
+pub(crate) fn cell(v: Option<&Value>) -> String {
     match v {
         None | Some(Value::Null) => String::new(),
         Some(Value::String(s)) => s.clone(),
@@ -30,7 +30,7 @@ pub fn cell(v: Option<&Value>) -> String {
 /// A view's result as a component prop: equal only to itself, so a new
 /// result always draws again.
 #[derive(Clone)]
-pub struct Shown(std::rc::Rc<BaseResult>);
+pub(crate) struct Shown(std::rc::Rc<BaseResult>);
 
 impl PartialEq for Shown {
     fn eq(&self, other: &Shown) -> bool {
@@ -39,7 +39,7 @@ impl PartialEq for Shown {
 }
 
 /// The body of the view `r` ran.
-pub fn base_body(r: &BaseResult, s: &Session, ui: Ui) -> Element {
+pub(crate) fn base_body(r: &BaseResult, s: &Session, ui: Ui) -> Element {
     let kind = r.views.get(r.view).map_or("table", |v| v.kind.as_str());
     match kind {
         "cards" => cards(r, s, ui),

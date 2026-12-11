@@ -2,6 +2,9 @@
 //! it runs, read-only handles keep using the process, and a file left by a
 //! dead server never stops a write. Skipped when `relate` is not installed.
 
+// Test helpers unwrap like the tests do (clippy.toml covers only #[test] fns).
+#![allow(clippy::unwrap_used)]
+
 use std::fs;
 use std::path::Path;
 use std::process::Command;

@@ -11,6 +11,7 @@ use monk_core::AgentConfig;
 
 use crate::{AgentError, keychain};
 
+/// How requests authenticate. `Debug` hides the secret.
 #[derive(Clone)]
 pub enum Credentials {
     /// Sent as `x-api-key`.
@@ -24,15 +25,20 @@ pub enum Credentials {
 /// Where credentials came from, for the settings page and `monk doctor`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
+    /// `ANTHROPIC_API_KEY`.
     EnvApiKey,
+    /// `ANTHROPIC_AUTH_TOKEN`.
     EnvAuthToken,
+    /// A key saved in the system keychain.
     Keychain,
+    /// The `ant auth login` profile.
     Ant,
     /// A local server with no key saved.
     Nothing,
 }
 
 impl Source {
+    /// Where the credentials came from, in words.
     pub fn describe(self) -> &'static str {
         match self {
             Source::EnvApiKey => "ANTHROPIC_API_KEY",

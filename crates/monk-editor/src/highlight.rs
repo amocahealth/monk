@@ -10,18 +10,58 @@ use syntect::easy::ScopeRangeIterator;
 use syntect::parsing::{ParseState, Scope, ScopeStack, SyntaxSet};
 use syntect::util::LinesWithEndings;
 
+/// A token's class, from its grammar scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Class {
+    /// Keywords and storage types and modifiers.
     Keyword,
+    /// String literals.
     String,
+    /// Comments.
     Comment,
+    /// Numeric literals.
     Number,
+    /// Function names, defined or called.
     Function,
+    /// Type, class and other entity names.
     Type,
+    /// Other constants, and language variables such as `self`.
     Constant,
+    /// Operators.
     Operator,
+    /// Punctuation.
     Punctuation,
+    /// Anything else.
     Plain,
+    // Markdown, for the source editor (`crate::engine::syntax`).
+    /// A heading's text.
+    Heading,
+    /// `**strong**` text.
+    Strong,
+    /// `*emphasised*` text.
+    Emphasis,
+    /// `~~struck~~` text.
+    Strike,
+    /// A link's text, or a `[[wikilink]]`.
+    Link,
+    /// A link's destination, or a bare URL.
+    Url,
+    /// A fenced or indented code block's text.
+    Code,
+    /// An inline `code span`.
+    CodeSpan,
+    /// Syntax marks: `#`, `-`, `>`, `**`, fences, brackets.
+    Marker,
+    /// A block quote's text.
+    Quote,
+    /// The YAML or TOML frontmatter block.
+    Frontmatter,
+    /// A `#tag`.
+    Tag,
+    /// `==highlighted==`.
+    Mark,
+    /// `$inline$` or `$$display$$` math.
+    Math,
 }
 
 impl Class {
@@ -38,6 +78,20 @@ impl Class {
             Class::Operator => "hl-operator",
             Class::Punctuation => "hl-punct",
             Class::Plain => "hl-plain",
+            Class::Heading => "md-heading",
+            Class::Strong => "md-strong",
+            Class::Emphasis => "md-em",
+            Class::Strike => "md-strike",
+            Class::Link => "md-link",
+            Class::Url => "md-url",
+            Class::Code => "md-code",
+            Class::CodeSpan => "md-code-span",
+            Class::Marker => "md-marker",
+            Class::Quote => "md-quote",
+            Class::Frontmatter => "md-frontmatter",
+            Class::Tag => "md-tag",
+            Class::Mark => "md-mark",
+            Class::Math => "md-math",
         }
     }
 }

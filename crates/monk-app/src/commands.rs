@@ -7,9 +7,12 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+/// One action the window offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Command {
+    /// Stable id, used in `[app.hotkeys]`: `pane.outline`.
     pub id: &'static str,
+    /// What the palette shows.
     pub name: &'static str,
     /// `Mod` is Ctrl, or Cmd on macOS. Empty: no default key.
     pub keys: &'static str,
@@ -66,6 +69,7 @@ pub const COMMANDS: &[Command] = &[
     c("agent.open", "Ask the agent", "Mod+Shift+A"),
 ];
 
+/// The command with id `id`.
 pub fn find(id: &str) -> Option<&'static Command> {
     COMMANDS.iter().find(|c| c.id == id)
 }
@@ -76,8 +80,11 @@ pub fn find(id: &str) -> Option<&'static Command> {
 pub struct Chord {
     /// Ctrl, or Cmd on macOS.
     pub primary: bool,
+    /// Shift is held.
     pub shift: bool,
+    /// Alt (Option on macOS) is held.
     pub alt: bool,
+    /// The key itself, lower-case.
     pub key: String,
 }
 
@@ -218,8 +225,11 @@ pub fn global_hotkey(text: &str) -> Result<Option<String>, String> {
 /// A chord two commands wanted, and who got it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Conflict {
+    /// The chord, as [`Chord::label`] writes it.
     pub chord: String,
+    /// The command that kept it.
     pub kept: &'static str,
+    /// The command left without it.
     pub dropped: &'static str,
 }
 
@@ -230,10 +240,12 @@ pub struct Hotkeys {
     by_command: BTreeMap<&'static str, Chord>,
     /// `[app.hotkeys]` entries that name no command or no valid chord.
     pub invalid: Vec<String>,
+    /// Chords two commands wanted.
     pub conflicts: Vec<Conflict>,
 }
 
 impl Hotkeys {
+    /// The default keys with `overrides` (command id to chord, empty to unbind) applied. Bad entries go to `invalid`, clashes to `conflicts`.
     pub fn new(overrides: &BTreeMap<String, String>) -> Hotkeys {
         let mut keys = Hotkeys::default();
         for (id, chord) in overrides {

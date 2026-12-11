@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use crate::{App, AppError, slash_path};
 
+/// Where a capture went.
 #[derive(Debug, Clone, Serialize)]
 pub struct CaptureOutcome {
     /// The note the text went into.

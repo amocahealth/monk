@@ -46,6 +46,7 @@
 
 use crate::{GraphError, Params, Relate};
 
+/// The constraints and indexes of the harness graph, as Cypher.
 pub const STATEMENTS: &[&str] = &[
     "CREATE CONSTRAINT note_id IF NOT EXISTS FOR (n:Note) REQUIRE n.id IS UNIQUE",
     "CREATE CONSTRAINT tag_name IF NOT EXISTS FOR (t:Tag) REQUIRE t.name IS UNIQUE",

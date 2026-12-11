@@ -36,6 +36,7 @@ claim the change was made.";
 /// Tools a client may only propose.
 const WRITES: &[&str] = &["propose_edit", "create_note", "remember"];
 
+/// `monk mcp`: an MCP server over stdio, serving the agent's tools. Writes are queued for review, never applied.
 pub struct Server {
     tools: Tools,
     /// Runs before every tool call, to bring the graph up to date.
@@ -46,6 +47,7 @@ pub struct Server {
 }
 
 impl Server {
+    /// A server for `tools`. `refresh` runs before every tool call.
     pub fn new(tools: Tools, refresh: Box<dyn FnMut(&mut Tools)>) -> Server {
         Server {
             tools,

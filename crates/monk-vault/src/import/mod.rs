@@ -21,10 +21,14 @@ use serde_json::Value;
 use crate::edit::FileOp;
 use crate::{Vault, frontmatter};
 
+/// The app an export comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
+    /// A Notion "Markdown & CSV" export.
     Notion,
+    /// A Logseq graph folder.
     Logseq,
+    /// An AnyType Markdown export.
     AnyType,
 }
 
@@ -39,13 +43,19 @@ impl Source {
     }
 }
 
+/// Why an import could not be planned.
 #[derive(Debug, thiserror::Error)]
 pub enum ImportError {
+    /// Reading the export failed.
     #[error("cannot read {path}: {source}")]
     Io {
+        /// The file.
         path: PathBuf,
+        /// What went wrong.
         source: std::io::Error,
     },
+    /// The export is not what the source writes: not a folder, or missing its
+    /// expected layout.
     #[error("{0}")]
     Invalid(String),
 }
@@ -55,12 +65,16 @@ pub enum ImportError {
 pub struct ImportPlan {
     /// Files to create, in order; none replaces a file.
     pub ops: Vec<FileOp>,
+    /// Notes it creates.
     pub notes: usize,
+    /// Attachments and other files it creates.
     pub files: usize,
     /// Note types written to `.monk/types/`.
     pub types: Vec<String>,
     /// `(path, why)` for what is left out.
     pub skipped: Vec<(String, String)>,
+    /// What was imported but may not look the same, such as frontmatter kept
+    /// as text.
     pub warnings: Vec<String>,
 }
 
@@ -234,7 +248,7 @@ pub(crate) fn unique(path: String, taken: &mut HashSet<String>) -> String {
 }
 
 static MD_LINK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(!?)\[([^\]\n]*)\]\(([^)\n]+)\)").unwrap());
+    LazyLock::new(|| Regex::new(r"(!?)\[([^\]\n]*)\]\(([^)\n]+)\)").expect("valid regex"));
 
 /// Markdown links between the export's files, re-pointed: `from` is the
 /// source path of the file holding them, `moved` maps source paths to
@@ -244,7 +258,7 @@ pub(crate) fn rewrite_links(text: &str, from: &str, moved: &HashMap<String, Stri
     let lower: HashMap<String, &String> =
         moved.iter().map(|(k, v)| (k.to_lowercase(), v)).collect();
     MD_LINK
-        .replace_all(text, |c: &regex::Captures| {
+        .replace_all(text, |c: &regex::Captures<'_>| {
             let (bang, label, raw) = (&c[1], &c[2], c[3].trim());
             let raw = raw.split_once(" \"").map_or(raw, |(t, _)| t);
             let raw = raw.trim_start_matches('<').trim_end_matches('>');

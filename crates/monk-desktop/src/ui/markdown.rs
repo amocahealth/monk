@@ -21,7 +21,7 @@ use crate::ui::panels;
 
 /// What rendering needs besides the tree.
 #[derive(Clone)]
-pub struct Cx {
+pub(crate) struct Cx {
     pub s: Session,
     pub ui: Ui,
     /// Lower-cased names a `[[link]]` can use (titles, file names, aliases,
@@ -50,11 +50,11 @@ impl PartialEq for Cx {
 impl Cx {
     /// Whether this is the open note itself, as the editor draws it: the
     /// only text whose task boxes write back to it.
-    pub fn live(&self) -> bool {
+    pub(crate) fn live(&self) -> bool {
         self.depth == 0 && self.this.is_none()
     }
 
-    pub fn new(s: Session, ui: Ui) -> Cx {
+    pub(crate) fn new(s: Session, ui: Ui) -> Cx {
         let known = ui
             .notes
             .read()
@@ -88,7 +88,7 @@ impl Cx {
     }
 }
 
-pub fn nodes(list: &[Node], cx: &Cx) -> Element {
+pub(crate) fn nodes(list: &[Node], cx: &Cx) -> Element {
     rsx! {
         {list.iter().map(|n| node(n, cx))}
     }
@@ -237,7 +237,7 @@ fn item(i: &Item, cx: &Cx) -> Element {
     }
 }
 
-pub fn inlines(list: &[Inline], cx: &Cx) -> Element {
+pub(crate) fn inlines(list: &[Inline], cx: &Cx) -> Element {
     rsx! {
         {list.iter().map(|i| inline(i, cx))}
     }

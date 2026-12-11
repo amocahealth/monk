@@ -2,6 +2,9 @@
 //! fixtures shaped like the documented stream. No network, no key. The
 //! approval tests also drive a real `relate` (skipped without it).
 
+// Test helpers unwrap like the tests do (clippy.toml covers only #[test] fns).
+#![allow(clippy::unwrap_used)]
+
 use std::collections::VecDeque;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};

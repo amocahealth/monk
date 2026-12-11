@@ -1,6 +1,9 @@
 //! The app core against a temporary vault. The graph is optional: these
 //! tests pass with or without `relate` on PATH.
 
+// Test helpers unwrap like the tests do (clippy.toml covers only #[test] fns).
+#![allow(clippy::unwrap_used)]
+
 use std::fs;
 use std::sync::Arc;
 use std::time::{Duration, Instant};

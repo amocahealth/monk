@@ -11,6 +11,7 @@ use monk_vault::percent_decode;
 
 use crate::recent::Recent;
 
+/// What a `monk://open` link asks to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeepLink {
     /// The vault's folder, from the recent list.
@@ -19,16 +20,22 @@ pub struct DeepLink {
     pub note: Option<String>,
 }
 
+/// Why a link cannot be followed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LinkError {
+    /// The URL does not start with `monk://`.
     #[error("not a monk:// link")]
     NotMonk,
+    /// The link asks for something other than `open`.
     #[error("monk://{0} is not something Monk can do (try monk://open)")]
     Action(String),
+    /// The link has no `vault=`.
     #[error("the link names no vault (vault=...)")]
     NoVault,
+    /// The vault is not in the recent list, or its folder is gone.
     #[error("{0:?} is not a vault you have opened in Monk; open it once first")]
     UnknownVault(String),
+    /// The note is not a file inside the vault, or names a hidden folder.
     #[error("{0:?} is not a note in the vault")]
     BadNote(String),
 }

@@ -85,6 +85,7 @@ fn excerpt(body: &str) -> String {
     out
 }
 
+/// What [`html`] puts on the page besides the graph.
 #[derive(Debug, Clone, Default)]
 pub struct HtmlOptions {
     /// Page heading, e.g. the center note's title or the vault name.
@@ -254,6 +255,16 @@ mod tests {
             ],
             truncated: false,
         }
+    }
+
+    #[test]
+    fn templates_name_their_generator() {
+        let tag = format!(
+            "<meta name=\"generator\" content=\"{}\">",
+            monk_core::brand::BYLINE
+        );
+        assert!(TEMPLATE.contains(&tag));
+        assert!(CANVAS_TEMPLATE.contains(&tag));
     }
 
     #[test]

@@ -30,7 +30,7 @@ is missing, say that the graph tests were skipped; don't report them as passing.
 
 | Crate | Job |
 |---|---|
-| `monk-core` | `Note`, `NoteId`, `Link`, `Config` (`.monk/config.toml`). Plain data |
+| `monk-core` | `Note`, `NoteId`, `Link`, `Config` (`.monk/config.toml`), `brand` (product, AMOCA Inc., `com.amoca.monk`, `user_agent()`; ADR 0024). Plain data |
 | `monk-vault` | Scan, parse (frontmatter, tags, links), resolve links, watch for changes, `.base` views, history. Writes only through `edit` (reviewed, hash-checked patches and file moves) |
 | `monk-graph` | `Relate` client (a `relate query` process, or HTTP to a running `relate serve`: `serve.rs`, [ADR 0014](docs/adr/0014-relate-transport.md)), `schema.rs`, `sync_vault`, `index_vault` (scan + sync + lock retry), `queries`, `map` (subgraphs for views), `semantic` (chunks, vector search, link suggestions) |
 | `monk-view` | Render map subgraphs: `map.html` template (offline, CSP-locked), Mermaid mindmap, JSON, and node positions computed in Rust (`layout.rs`) for the app's graph view |
@@ -41,7 +41,7 @@ is missing, say that the graph tests were skipped; don't report them as passing.
 | `monk-memory` | Long-term memory: promote notes into Neo4j (`relate push` from a staging store), recall read-only over the HTTP Query API ([docs/memory.md](docs/memory.md)) |
 | `monk-cli` | The `monk` binary. Argument parsing and printing only |
 | `monk-app` | The desktop app's core, no GUI: vault state, saves, `.base` views, capture, watching, graph sync (owns a `relate serve`), `init_vault`, recent vaults, `monk://` deep links (and `handoff` to an open window), settings (paged by section; `ai.rs` for the AI page: connection test, keys, embedding download), the SGLang server it starts and stops (`sglang.rs`, ADR 0022), embeds and hover previews, typed property fields, the media asset server (`assets.rs`, behind the `monkfile:` protocol), base view edits, tabs and splits (`layout.rs`), the graph view's query, canvas edits |
-| `monk-editor` | The editor model, no GUI: blocks, moves, live-preview rendering, slash menu, fuzzy matching, the table grid, Vim keys, and the bundled renderers (`highlight.rs`, `math.rs`, `mermaid.rs`; ADR 0014) |
+| `monk-editor` | The editor model, no GUI: blocks, moves, live-preview rendering, slash menu, fuzzy matching, the table grid, Vim keys, the editor engine (`engine/`: rope, cursors, undo, tree-sitter Markdown, display chunks; ADR 0023) and source mode on it (`source.rs`), and the bundled renderers (`highlight.rs`, `math.rs`, `mermaid.rs`; ADR 0014) |
 | `monk-desktop` | The `monk-app` binary: Dioxus components that draw state and forward events ([docs/app.md](docs/app.md)) |
 
 ## Rules

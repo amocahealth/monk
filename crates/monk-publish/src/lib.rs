@@ -45,15 +45,21 @@ const INDEX_CHARS: usize = 5000;
 static COMMENT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)%%.*?(?:%%|\z)").expect("valid regex"));
 
+/// Why a site, export or bundle could not be made.
 #[derive(Debug, thiserror::Error)]
 pub enum PublishError {
+    /// Opening or scanning a vault failed.
     #[error(transparent)]
     Vault(#[from] VaultError),
+    /// Reading a vault file failed.
     #[error(transparent)]
     Edit(#[from] EditError),
+    /// A file or folder could not be written.
     #[error("cannot write {path}: {source}")]
     Io {
+        /// The file or folder.
         path: PathBuf,
+        /// The I/O error.
         source: std::io::Error,
     },
     /// Nothing was written, and why.
@@ -61,6 +67,7 @@ pub enum PublishError {
     Refused(String),
 }
 
+/// How [`build_site`] builds a site.
 #[derive(Debug, Clone, Default)]
 pub struct SiteOptions {
     /// Site title, shown on every page.
@@ -74,7 +81,9 @@ pub struct SiteOptions {
 /// One published note.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageInfo {
+    /// The note.
     pub id: NoteId,
+    /// The note's title.
     pub title: String,
     /// Relative URL, e.g. `projects-monk.html`.
     pub url: String,
@@ -85,6 +94,7 @@ pub struct PageInfo {
 pub struct Site {
     /// Site-relative path -> content.
     pub files: BTreeMap<String, Vec<u8>>,
+    /// The published notes.
     pub pages: Vec<PageInfo>,
     /// Attachments copied (vault paths).
     pub assets: Vec<String>,
@@ -389,6 +399,7 @@ pub fn export_note(vault: &Vault, notes: &[Note], id: &NoteId) -> Result<String,
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <meta http-equiv=\"Content-Security-Policy\" content=\"{EXPORT_CSP}\">\n\
+         <meta name=\"generator\" content=\"{GENERATOR}\">\n\
          <title>{title}</title>\n<style>\n{STYLE}</style>\n</head>\n<body class=\"export\">\n\
          <main>\n{article}</main>\n</body>\n</html>\n"
     ))
@@ -412,6 +423,9 @@ fn article(note: &Note, nodes: &[Node], links: &mut SiteLinks<'_>) -> String {
     w.out
 }
 
+/// Every page says what made it, in a `generator` tag only (ADR 0024).
+const GENERATOR: &str = monk_core::brand::BYLINE;
+
 /// A page of the site.
 fn page(site: &str, title: &str, body: &str, scripts: &str) -> String {
     let site = escape(site);
@@ -420,6 +434,7 @@ fn page(site: &str, title: &str, body: &str, scripts: &str) -> String {
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <meta http-equiv=\"Content-Security-Policy\" content=\"{SITE_CSP}\">\n\
+         <meta name=\"generator\" content=\"{GENERATOR}\">\n\
          <title>{title} · {site}</title>\n<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n\
          <header class=\"site\"><a class=\"home\" href=\"index.html\">{site}</a>\
          <nav><a href=\"search.html\">Search</a><a href=\"graph.html\">Graph</a></nav></header>\n\

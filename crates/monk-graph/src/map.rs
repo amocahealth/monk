@@ -10,31 +10,43 @@ use serde_json::Value;
 
 use crate::{GraphError, Relate, Row, params};
 
+/// What a map node stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NodeKind {
+    /// A note in the vault.
     Note,
+    /// A link target with no note.
     Missing,
+    /// A tag (only when [`MapOptions::tags`] is set).
     Tag,
 }
 
+/// A node of a map.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MapNode {
+    /// Unique across kinds: a note id, `?name` or `#name`.
     pub key: String,
+    /// Text to show: a note's title, a missing note's name, `#tag`.
     pub label: String,
+    /// Note, missing note or tag.
     pub kind: NodeKind,
     /// Vault-relative file path (notes only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// The note's tags (empty for other kinds).
     pub tags: Vec<String>,
     /// Hops from the center (0 = center); `None` in whole-vault maps.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub depth: Option<u32>,
 }
 
+/// An edge of a map, between node keys.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 pub struct MapEdge {
+    /// Key of the linking note.
     pub from: String,
+    /// Key of the target note, missing note or tag.
     pub to: String,
     /// `link`, `embed` or `tag`.
     pub kind: String,
@@ -47,11 +59,13 @@ pub struct Subgraph {
     pub center: Option<String>,
     /// Nodes in discovery order (center first, then by depth).
     pub nodes: Vec<MapNode>,
+    /// Edges between nodes of the map.
     pub edges: Vec<MapEdge>,
     /// True if `limit` cut nodes off.
     pub truncated: bool,
 }
 
+/// How much of the graph a map takes.
 #[derive(Debug, Clone)]
 pub struct MapOptions {
     /// Hops from the center (ignored for whole-vault maps).
@@ -90,6 +104,7 @@ pub struct MapFilter {
 }
 
 impl MapFilter {
+    /// Whether no field is set, so every note passes.
     pub fn is_empty(&self) -> bool {
         self.tags.is_empty() && self.folders.is_empty() && self.query.is_none()
     }

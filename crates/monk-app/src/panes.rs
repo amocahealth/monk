@@ -22,6 +22,7 @@ pub struct Outgoing {
     pub target: String,
     /// The note or file it reaches; `None` when nothing has that name.
     pub path: Option<String>,
+    /// It is an embed (`![[...]]`).
     pub embed: bool,
     /// The frontmatter property it is the value of.
     pub via: Option<String>,
@@ -241,6 +242,7 @@ impl App {
         Some(l)
     }
 
+    /// Forget the saved workspace `name`.
     pub fn delete_named_layout(&self, name: &str) -> Result<(), AppError> {
         let mut w = self.workspace();
         if w.saved.remove(name).is_some() {

@@ -9,14 +9,18 @@ use monk_vault::{ScanIssue, Vault, VaultError};
 
 use crate::{GraphError, Relate, SyncReport, sync_vault_with};
 
+/// Why indexing failed.
 #[derive(Debug, thiserror::Error)]
 pub enum IndexError {
+    /// Scanning the vault failed.
     #[error(transparent)]
     Vault(#[from] VaultError),
+    /// Writing the graph failed (after any retries).
     #[error(transparent)]
     Graph(#[from] GraphError),
 }
 
+/// What [`index_vault`] scanned and wrote.
 #[derive(Debug)]
 pub struct IndexOutcome {
     /// The scan that was synced, sorted by id.
@@ -26,6 +30,7 @@ pub struct IndexOutcome {
     /// `.canvas` files that could not be parsed, with the reason; they
     /// were left out of the graph.
     pub bad_canvases: Vec<(String, String)>,
+    /// What the sync changed in the graph.
     pub report: SyncReport,
     /// Working memory replayed from the agent's logs into a graph that had
     /// lost it (docs/adr/0013).

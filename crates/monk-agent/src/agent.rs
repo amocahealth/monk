@@ -30,12 +30,15 @@ How to work:
 /// A transcript in `.monk/agent/sessions/<id>.jsonl`: the session's
 /// header, then every message.
 pub struct Session {
+    /// The session's node in the harness graph.
     pub row: SessionRow,
+    /// The conversation so far, as sent to the API.
     pub messages: Vec<Value>,
     path: PathBuf,
 }
 
 impl Session {
+    /// The transcript file.
     pub fn path(&self) -> &std::path::Path {
         &self.path
     }
@@ -47,17 +50,22 @@ pub enum Ending {
     /// Claude answered.
     Answered,
     /// A safety classifier declined; the turn was dropped from the session.
-    Refused { category: Option<String> },
+    Refused {
+        /// The refusal's category, when the API gave one.
+        category: Option<String>,
+    },
     /// The answer hit `max_tokens`.
     Truncated,
     /// `max_steps` model calls without a final answer.
     OutOfSteps,
 }
 
+/// One question's outcome.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Turn {
     /// The final answer's text (empty when refused).
     pub text: String,
+    /// How the question ended.
     pub ending: Ending,
     /// Proposals made, and whether each was carried out.
     pub proposals: Vec<(String, String, bool)>,
@@ -65,10 +73,13 @@ pub struct Turn {
 
 /// What the agent shows while it works, beyond the streamed text.
 pub trait Display: Events {
+    /// A tool call is starting.
     fn tool(&mut self, _name: &str, _input: &Value) {}
+    /// A tool call finished; `ok` is false if it failed.
     fn tool_done(&mut self, _name: &str, _ok: bool) {}
 }
 
+/// The agent: a model client, the tools, and someone to approve writes.
 pub struct Agent {
     client: Client,
     config: AgentConfig,
@@ -79,6 +90,7 @@ pub struct Agent {
 }
 
 impl Agent {
+    /// An agent that records sessions and approved memory in `graph`.
     pub fn new(
         client: Client,
         config: AgentConfig,

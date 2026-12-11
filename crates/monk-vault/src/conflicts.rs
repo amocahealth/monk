@@ -58,7 +58,9 @@ pub enum Keep {
 /// What resolving one copy writes: apply the patches, then the ops in order.
 #[derive(Debug, Default)]
 pub struct Resolution {
+    /// Edits to the original note, applied first.
     pub patches: Vec<Patch>,
+    /// File moves, writes and trashes, applied in order after the patches.
     pub ops: Vec<FileOp>,
 }
 

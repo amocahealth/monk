@@ -2,12 +2,14 @@
 //! join the current one until it reaches about `max_chars` characters. Code
 //! blocks stay whole. The same body always gives the same chunks.
 
+/// A piece of a note body, embedded as one vector.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chunk {
     /// Position in the note, from 0.
     pub ordinal: usize,
     /// The nearest heading above the chunk ("" before the first).
     pub heading: String,
+    /// The chunk's Markdown.
     pub text: String,
     /// The chunk's first line in the body, from 1 (add the body's first
     /// file line, less one, for a line in the file).

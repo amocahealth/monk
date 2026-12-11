@@ -6,6 +6,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+authors.workspace = true
+publish.workspace = true
 
 [dependencies]
 pulldown-cmark.workspace = true
@@ -13,6 +15,14 @@ syntect.workspace = true
 math-core.workspace = true
 roxmltree.workspace = true
 mermaid-rs-renderer.workspace = true
+ropey.workspace = true
+tree-sitter.workspace = true
+tree-sitter-md.workspace = true
+unicode-segmentation.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
 
 [lints]
 workspace = true

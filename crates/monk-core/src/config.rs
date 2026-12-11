@@ -8,21 +8,31 @@ use crate::MONK_DIR;
 /// File name of the per-vault config, inside [`MONK_DIR`].
 pub const CONFIG_FILE: &str = "config.toml";
 
+/// Why the config file could not be loaded or saved.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
+    /// The file exists but could not be read.
     #[error("cannot read {path}: {source}")]
     Read {
+        /// The config file.
         path: PathBuf,
+        /// The I/O error.
         source: std::io::Error,
     },
+    /// The file is not valid TOML, or has an unknown or mistyped key.
     #[error("invalid config {path}: {source}")]
     Parse {
+        /// The config file.
         path: PathBuf,
+        /// The TOML error.
         source: toml::de::Error,
     },
+    /// The file or its folder could not be written.
     #[error("cannot write {path}: {source}")]
     Write {
+        /// The config file.
         path: PathBuf,
+        /// The I/O error.
         source: std::io::Error,
     },
 }
@@ -34,20 +44,33 @@ pub enum ConfigError {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    /// `[graph]`: the Relate store.
     pub graph: GraphConfig,
+    /// `[neo4j]`: the long-term memory database.
     pub neo4j: Neo4jConfig,
+    /// `[memory]`: what may be promoted to long-term memory.
     pub memory: MemoryConfig,
+    /// `[agent]`: the agent's model server and limits.
     pub agent: AgentConfig,
     /// How Monk launches SGLang when `[agent] provider = "sglang"`.
     pub sglang: SglangConfig,
+    /// `[embed]`: embeddings for semantic search.
     pub embed: EmbedConfig,
+    /// `[app]`: the desktop app and quick capture.
     pub app: AppConfig,
+    /// `[history]`: snapshots of replaced versions.
     pub history: HistoryConfig,
+    /// `[git]`: built-in git.
     pub git: GitConfig,
+    /// `[publish]`: the static site.
     pub publish: PublishConfig,
+    /// `[vault]`: the vault's files.
     pub vault: VaultConfig,
+    /// `[periodic]`: daily, weekly and monthly notes.
     pub periodic: PeriodicConfig,
+    /// `[tasks]`: `monk done`.
     pub tasks: TasksConfig,
+    /// `[zettel]`: unique notes (`monk new --zettel`).
     pub zettel: ZettelConfig,
     /// Saved read-only Cypher queries by name, e.g. for `monk map --query`.
     /// A query used as a map scope returns note ids in a column `id`.
@@ -96,12 +119,15 @@ pub struct VaultConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PeriodicConfig {
+    /// File name of a daily note (`YYYY-MM-DD`).
     pub daily_format: String,
     /// Folder of weekly notes; empty: the daily folder.
     pub weekly_folder: PathBuf,
+    /// File name of a weekly note (`gggg-[W]ww`).
     pub weekly_format: String,
     /// Folder of monthly notes; empty: the daily folder.
     pub monthly_folder: PathBuf,
+    /// File name of a monthly note (`YYYY-MM`).
     pub monthly_format: String,
 }
 
@@ -279,7 +305,9 @@ impl Default for GraphConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Neo4jConfig {
+    /// Use long-term memory. Off by default.
     pub enabled: bool,
+    /// The dotenv file with the connection settings.
     pub env_file: PathBuf,
 }
 
@@ -515,11 +543,14 @@ pub struct AppConfig {
     pub snippets: Vec<String>,
 }
 
+/// Where quick capture puts what it captures (`[app] capture`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CaptureMode {
+    /// Each capture is a new note in `[app] inbox`.
     #[default]
     Note,
+    /// Captures go into today's daily note.
     Daily,
 }
 
@@ -540,6 +571,7 @@ impl Default for AppConfig {
 }
 
 impl Config {
+    /// Path of the config file of the vault at `vault_root`.
     pub fn path_in(vault_root: &Path) -> PathBuf {
         vault_root.join(MONK_DIR).join(CONFIG_FILE)
     }
@@ -554,6 +586,7 @@ impl Config {
         }
     }
 
+    /// Write the config to the vault, creating `.monk/` if needed.
     pub fn save(&self, vault_root: &Path) -> Result<(), ConfigError> {
         let path = Self::path_in(vault_root);
         let text = toml::to_string_pretty(self).expect("config always serializes");
@@ -571,6 +604,7 @@ impl Config {
         vault_root.join(&self.graph.path)
     }
 
+    /// Absolute path of the Neo4j dotenv file for this vault.
     pub fn neo4j_env_path(&self, vault_root: &Path) -> PathBuf {
         vault_root.join(&self.neo4j.env_file)
     }

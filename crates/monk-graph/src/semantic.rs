@@ -16,12 +16,14 @@ use crate::{GraphError, Relate, Row, params};
 /// The vector index over `Chunk.embedding`.
 pub const CHUNK_INDEX: &str = "chunk_embedding";
 
+/// What [`sync_chunks`] did.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct ChunkReport {
     /// Chunks embedded in this run (new or changed).
     pub embedded: usize,
     /// Chunks left as they were.
     pub kept: usize,
+    /// Chunks deleted: their note or text is gone.
     pub removed: usize,
     /// True when the model changed and every chunk was rebuilt.
     pub rebuilt: bool,
@@ -159,11 +161,17 @@ pub fn sync_chunks(
 /// A note found by meaning, with the chunk that matched best.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hit {
+    /// The note's id.
     pub id: String,
+    /// The note's vault-relative path.
     pub path: String,
+    /// The note's title.
     pub title: String,
+    /// The nearest heading above the chunk (`""` before the first).
     pub heading: String,
+    /// The chunk's text.
     pub text: String,
+    /// The chunk's first line in the file, from 1.
     pub line: usize,
     /// Rebounded cosine similarity, 0..1 (0.5 is unrelated).
     pub score: f64,
@@ -221,12 +229,19 @@ pub fn search(
 /// Two notes alike enough to link, not yet linked.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Suggestion {
+    /// Id of the note the link would go from.
     pub from: String,
+    /// Its title.
     pub from_title: String,
+    /// Its vault-relative path.
     pub from_path: String,
+    /// Id of the note the link would go to.
     pub to: String,
+    /// Its title.
     pub to_title: String,
+    /// Its vault-relative path.
     pub to_path: String,
+    /// Rebounded cosine similarity of the notes' mean chunk vectors, 0..1.
     pub score: f64,
     /// Its number in the last listing, from 1. It keeps naming this pair
     /// until links are suggested again, whatever is settled meanwhile.

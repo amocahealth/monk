@@ -1,0 +1,66 @@
+# Monk by AMOCA Inc. Copyright (c) 2026 AMOCA Inc. All rights reserved.
+#
+# Arch Linux and CachyOS package, built from this checkout by
+# scripts/package-arch.sh (docs/development.md, "Packaging"). Not for the
+# AUR: there is no source tarball, makepkg builds the working tree.
+#
+#   MONK_ROOT   the repository root (set by the script)
+#   MONK_MARCH  the CPU baseline: x86-64 for Arch (default), x86-64-v3 or
+#               x86-64-v4 for CachyOS's optimised repositories
+#   MONK_RELATE 1 when target/release/bundled/relate is staged (ADR 0017)
+
+_root=${MONK_ROOT:?set MONK_ROOT to the repository root, or run scripts/package-arch.sh}
+pkgname=monk
+# The workspace version, so the package never disagrees with `monk --version`.
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/Cargo.toml" | head -n1)
+pkgrel=1
+_march=${MONK_MARCH:-x86-64}
+pkgdesc="A local-first second brain over a folder of Markdown notes, by AMOCA Inc. ($_march)"
+arch=('x86_64')
+url='https://github.com/amocahealth/monk-note'
+license=('LicenseRef-Proprietary')
+depends=('gcc-libs' 'glibc' 'gtk3' 'webkit2gtk-4.1' 'xdotool' 'hicolor-icon-theme')
+makedepends=('cargo')
+optdepends=(
+  'libayatana-appindicator: tray icon'
+  'git: built-in git sync'
+  'relate: the graph engine, when the package does not bundle one'
+)
+# The workspace's release profile already uses thin LTO; makepkg's own
+# LTO flags and debug package are not wanted.
+options=('!lto' '!debug')
+
+build() {
+  cd "$_root"
+  # CachyOS sets target-cpu=native; a package must run on its baseline.
+  export RUSTFLAGS="-C opt-level=3 -C target-cpu=$_march"
+  export CARGO_TARGET_DIR="$_root/target/arch-$_march"
+  cargo build --release --locked -p monk-cli -p monk-desktop
+}
+
+check() {
+  cd "$_root"
+  "$_root/target/arch-$_march/release/monk" --version | grep -q 'AMOCA Inc.'
+}
+
+package() {
+  cd "$_root"
+  local out="$_root/target/arch-$_march/release"
+  local pk=crates/monk-desktop/packaging
+  install -Dm755 "$out/monk" "$pkgdir/usr/bin/monk"
+  install -Dm755 "$out/monk-app" "$pkgdir/usr/bin/monk-app"
+  if [ "${MONK_RELATE:-0}" = 1 ]; then
+    install -Dm755 target/release/bundled/relate "$pkgdir/usr/lib/monk/relate"
+    install -Dm644 target/release/bundled/relate-NOTICE "$pkgdir/usr/share/doc/monk/relate-NOTICE"
+    install -Dm644 "$pk/licenses/Apache-2.0.txt" "$pkgdir/usr/share/licenses/monk/relate-LICENSE"
+  fi
+  install -Dm644 "$pk/linux/monk.desktop" "$pkgdir/usr/share/applications/monk.desktop"
+  install -Dm644 "$pk/icons/monk.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/monk.svg"
+  local size
+  for size in 16 24 32 48 64 128 256 512; do
+    install -Dm644 "$pk/icons/hicolor/${size}x${size}/apps/monk.png" \
+      "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/monk.png"
+  done
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/monk/LICENSE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/monk/README.md"
+}

@@ -14,7 +14,7 @@ use monk_core::MONK_DIR;
 /// vault is refused instead of fighting over the store. The OS releases the
 /// lock when the file closes, even after a crash.
 #[derive(Debug)]
-pub struct VaultLock {
+pub(crate) struct VaultLock {
     _file: File,
 }
 
@@ -23,7 +23,7 @@ const LOCK_PATIENCE: Duration = Duration::from_millis(500);
 
 /// Why a vault did not open.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum OpenError {
+pub(crate) enum OpenError {
     /// Another window has it open (it holds `.monk/app.lock`).
     InUse(String),
     Failed(String),
@@ -38,7 +38,7 @@ impl std::fmt::Display for OpenError {
 }
 
 impl VaultLock {
-    pub fn acquire(root: &Path) -> Result<VaultLock, OpenError> {
+    pub(crate) fn acquire(root: &Path) -> Result<VaultLock, OpenError> {
         let path = root.join(MONK_DIR).join("app.lock");
         let file = OpenOptions::new()
             .create(true)
@@ -75,7 +75,7 @@ impl VaultLock {
 
 /// Cheap to clone; every clone shares the same core and lock.
 #[derive(Clone)]
-pub struct Session {
+pub(crate) struct Session {
     pub app: Arc<App>,
     pub name: String,
     _lock: Arc<VaultLock>,
@@ -88,7 +88,7 @@ impl PartialEq for Session {
 }
 
 impl Session {
-    pub fn open(root: &Path) -> Result<Session, OpenError> {
+    pub(crate) fn open(root: &Path) -> Result<Session, OpenError> {
         if !root.join(MONK_DIR).is_dir() {
             return Err(OpenError::Failed(format!(
                 "{} is not a Monk vault (run `monk init {}` first)",

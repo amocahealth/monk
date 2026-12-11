@@ -109,6 +109,7 @@ pub fn Settings(start: Section) -> Element {
                         Section::Ai => rsx! { AiSettings { fields: on_page, edits } },
                         Section::Embeddings => rsx! { EmbedSettings { fields: on_page, edits } },
                         Section::Appearance => rsx! { SnippetList {} },
+                        Section::About => rsx! { About {} },
                         _ => rsx! {
                             for f in on_page {
                                 SettingRow { key: "{f.setting.key}", field: f.clone(), edits }
@@ -134,6 +135,21 @@ pub fn Settings(start: Section) -> Element {
                         }
                     },
                     "Review changes"
+                }
+            }
+        }
+    }
+}
+
+/// Settings > About: the product, this version and who makes it.
+#[component]
+fn About() -> Element {
+    rsx! {
+        dl { class: "about",
+            for (label, value) in settings::about() {
+                div { key: "{label}",
+                    dt { "{label}" }
+                    dd { "{value}" }
                 }
             }
         }

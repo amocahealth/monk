@@ -9,11 +9,16 @@ use serde_json::{Value, json};
 
 use crate::{GraphError, Relate, params, schema};
 
+/// What a sync changed in the graph.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SyncReport {
+    /// Notes new to the graph.
     pub added: usize,
+    /// Notes written again: their file changed, or the graph was rebuilt.
     pub updated: usize,
+    /// Notes left as they were.
     pub unchanged: usize,
+    /// Notes deleted from the graph: their file is gone.
     pub removed: usize,
     /// `(old id, new id)` for notes whose file moved or was renamed. They
     /// are not counted in `added` or `removed`.
@@ -21,8 +26,11 @@ pub struct SyncReport {
     /// New ids of the renames in `renamed` whose content also changed
     /// (matched by similarity, not by hash).
     pub edited_renames: Vec<String>,
+    /// Links in the vault that reach a note or an attachment.
     pub links: usize,
+    /// Links in the vault that reach nothing.
     pub missing_links: usize,
+    /// Tags on notes, counted once per note.
     pub tags: usize,
     /// The graph was written by another version of Monk's indexing (or is
     /// new), so every note and edge was rewritten.

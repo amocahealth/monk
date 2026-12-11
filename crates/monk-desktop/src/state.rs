@@ -13,7 +13,7 @@ use monk_vault::FileEntry;
 use monk_vault::base::BaseResult;
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct NoteDoc {
+pub(crate) struct NoteDoc {
     pub path: String,
     pub text: String,
     pub hash: String,
@@ -21,7 +21,7 @@ pub struct NoteDoc {
 
 /// What the main pane shows.
 #[derive(Debug, Clone, Default)]
-pub enum View {
+pub(crate) enum View {
     #[default]
     Empty,
     Note(NoteDoc),
@@ -49,14 +49,14 @@ pub enum View {
 
 impl View {
     /// What the layout's tab for this view holds.
-    pub fn tab(&self) -> Option<&str> {
+    pub(crate) fn tab(&self) -> Option<&str> {
         match self {
             View::Graph => Some(monk_app::layout::GRAPH_TAB),
             other => other.path(),
         }
     }
 
-    pub fn path(&self) -> Option<&str> {
+    pub(crate) fn path(&self) -> Option<&str> {
         match self {
             View::Empty | View::Graph => None,
             View::Note(n) => Some(&n.path),
@@ -70,7 +70,7 @@ impl View {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub enum Status {
+pub(crate) enum Status {
     #[default]
     Saved,
     Dirty,
@@ -83,17 +83,17 @@ pub enum Status {
 }
 
 #[derive(Debug, Clone)]
-pub struct Toast {
+pub(crate) struct Toast {
     pub id: u64,
     pub text: String,
     pub error: bool,
     pub until: Instant,
 }
 
-pub const TOAST_TIME: Duration = Duration::from_secs(5);
+pub(crate) const TOAST_TIME: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Default)]
-pub enum Modal {
+pub(crate) enum Modal {
     #[default]
     None,
     Switcher,
@@ -115,7 +115,7 @@ pub enum Modal {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Panel {
+pub(crate) enum Panel {
     #[default]
     Backlinks,
     Outgoing,
@@ -129,7 +129,7 @@ pub enum Panel {
 }
 
 impl Panel {
-    pub const ALL: [(Panel, &'static str); 9] = [
+    pub(crate) const ALL: [(Panel, &'static str); 9] = [
         (Panel::Backlinks, "Backlinks"),
         (Panel::Outgoing, "Links"),
         (Panel::Mentions, "Mentions"),
@@ -147,7 +147,7 @@ impl Panel {
 /// region changes while editing), the ones after it shifted by the
 /// region's growth.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Edit {
+pub(crate) struct Edit {
     pub from: usize,
     pub to: usize,
     orig_to: usize,
@@ -164,7 +164,7 @@ pub struct Edit {
 }
 
 impl Edit {
-    pub fn new(text: &str, from: usize, to: usize) -> Edit {
+    pub(crate) fn new(text: &str, from: usize, to: usize) -> Edit {
         let blocks = blocks_of(text);
         Edit {
             from,
@@ -184,7 +184,7 @@ impl Edit {
         }
     }
 
-    pub fn after(&self) -> Vec<Block> {
+    pub(crate) fn after(&self) -> Vec<Block> {
         let grown = self.to as isize - self.orig_to as isize;
         self.after
             .iter()
@@ -198,14 +198,14 @@ impl Edit {
 }
 
 #[derive(Debug, Clone)]
-pub enum CompletionKind {
+pub(crate) enum CompletionKind {
     Slash(SlashTrigger),
     Link { open: usize },
     Tag { start: usize },
 }
 
 #[derive(Debug, Clone)]
-pub enum CompletionAction {
+pub(crate) enum CompletionAction {
     Slash(&'static SlashItem),
     Template(String),
     Link(String),
@@ -213,7 +213,7 @@ pub enum CompletionAction {
 }
 
 #[derive(Debug, Clone)]
-pub struct CompletionItem {
+pub(crate) struct CompletionItem {
     pub label: String,
     pub detail: String,
     pub action: CompletionAction,
@@ -221,7 +221,7 @@ pub struct CompletionItem {
 
 /// An open `/`, `[[` or `#` menu under the editing textarea.
 #[derive(Debug, Clone)]
-pub struct Completion {
+pub(crate) struct Completion {
     pub kind: CompletionKind,
     pub cursor: usize,
     pub items: Vec<CompletionItem>,
@@ -232,14 +232,14 @@ pub struct Completion {
 /// `mut` copy to write.
 /// A hovered link: its target and the pointer's position.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Hover {
+pub(crate) struct Hover {
     pub target: String,
     pub x: f64,
     pub y: f64,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub struct Ui {
+pub(crate) struct Ui {
     pub files: Signal<Vec<FileEntry>>,
     pub notes: Signal<Vec<NoteMeta>>,
     pub view: Signal<View>,
@@ -255,10 +255,9 @@ pub struct Ui {
     pub completion: Signal<Option<Completion>>,
     /// Whole-note source mode: one textarea instead of blocks (Ctrl+E).
     pub source: Signal<bool>,
-    /// The Vim keys' state in source mode, and the caret they work from
-    /// (a byte offset in the note).
-    pub vim: Signal<monk_editor::vim::Vim>,
-    pub caret: Signal<usize>,
+    /// Source mode's model (undo history, Vim keys) for the note at the
+    /// path beside it; made again when the shown note is another one.
+    pub source_doc: Signal<Option<(String, monk_editor::source::Source)>>,
     /// Bumped when the source textarea must start over (mode toggled, the
     /// note reloaded from disk): it is uncontrolled.
     pub source_gen: Signal<u64>,
@@ -288,7 +287,7 @@ pub struct Ui {
 
 impl Ui {
     /// Create the signals and share them with every component below.
-    pub fn provide() -> Ui {
+    pub(crate) fn provide() -> Ui {
         let ui = Ui {
             files: use_signal(Vec::new),
             notes: use_signal(Vec::new),
@@ -302,8 +301,7 @@ impl Ui {
             edit: use_signal(|| None),
             completion: use_signal(|| None),
             source: use_signal(|| false),
-            vim: use_signal(monk_editor::vim::Vim::new),
-            caret: use_signal(|| 0),
+            source_doc: use_signal(|| None),
             source_gen: use_signal(|| 0),
             hover: use_signal(|| None),
             hover_gen: use_signal(|| 0),
@@ -319,11 +317,11 @@ impl Ui {
     }
 
     /// Run `task` in the window's root scope (see [`Ui::scope`]).
-    pub fn spawn(self, task: impl Future<Output = ()> + 'static) {
+    pub(crate) fn spawn(self, task: impl Future<Output = ()> + 'static) {
         Runtime::current().spawn(self.scope, task);
     }
 
-    pub fn toast(mut self, text: impl Into<String>, error: bool) {
+    pub(crate) fn toast(mut self, text: impl Into<String>, error: bool) {
         let mut toasts = self.toasts.write();
         let id = toasts.back().map_or(0, |t| t.id + 1);
         toasts.push_back(Toast {
@@ -334,12 +332,12 @@ impl Ui {
         });
     }
 
-    pub fn error(self, text: impl Into<String>) {
+    pub(crate) fn error(self, text: impl Into<String>) {
         self.toast(text, true);
     }
 
     /// The open note's text, if a note is open.
-    pub fn note(&self) -> Option<NoteDoc> {
+    pub(crate) fn note(&self) -> Option<NoteDoc> {
         match &*self.view.peek() {
             View::Note(n) => Some(n.clone()),
             _ => None,

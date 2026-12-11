@@ -34,9 +34,12 @@ pub fn select<'a>(notes: &'a [Note], folder: Option<&str>, tag: Option<&str>) ->
         .collect()
 }
 
+/// What [`bundle`] copied, and the links that do not survive the copy.
 #[derive(Debug, Default)]
 pub struct BundleReport {
+    /// Notes copied.
     pub notes: usize,
+    /// Attachments copied.
     pub files: usize,
     /// `(note, link)`: links to notes left out of the bundle.
     pub outside: Vec<(String, String)>,

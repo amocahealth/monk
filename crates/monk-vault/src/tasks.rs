@@ -11,15 +11,17 @@ use regex::Regex;
 use crate::Patch;
 
 static TASK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[(.)\](?:\s+(.*?))?\s*$").unwrap()
+    Regex::new(r"^(?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[(.)\](?:\s+(.*?))?\s*$").expect("valid regex")
 });
-static EMOJI_DATE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(📅|⏳|🛫|✅)\x{FE0F}?\s*(\d{4}-\d{2}-\d{2})").unwrap());
+static EMOJI_DATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(📅|⏳|🛫|✅)\x{FE0F}?\s*(\d{4}-\d{2}-\d{2})").expect("valid regex")
+});
 static FIELD_DATE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[\[(]?\b(due|scheduled|start|completion)::\s*(\d{4}-\d{2}-\d{2})[\])]?").unwrap()
+    Regex::new(r"[\[(]?\b(due|scheduled|start|completion)::\s*(\d{4}-\d{2}-\d{2})[\])]?")
+        .expect("valid regex")
 });
 static BLOCK_ID: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?:^|\s)\^([A-Za-z0-9-]+)$").unwrap());
+    LazyLock::new(|| Regex::new(r"(?:^|\s)\^([A-Za-z0-9-]+)$").expect("valid regex"));
 
 /// The tasks in a note's full text (frontmatter included, so line numbers
 /// are the file's), skipping fenced code.
@@ -105,6 +107,7 @@ pub struct TaskQuery {
     /// `status:todo`, `status:done`, … ; `open` (the default) is anything
     /// not done or cancelled, `all` is everything.
     pub status: Option<String>,
+    /// `due:...`: which due dates to keep.
     pub due: Option<DueFilter>,
     /// `path:Projects` keeps tasks in notes under that path.
     pub path: Option<String>,
@@ -112,10 +115,14 @@ pub struct TaskQuery {
     pub words: Vec<String>,
 }
 
+/// A `due:` filter. Dates are `YYYY-MM-DD`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DueFilter {
+    /// `due:DATE`: due that day.
     On(String),
+    /// `due:before:DATE`: due before that day.
     Before(String),
+    /// `due:after:DATE`: due after that day.
     After(String),
     /// `due:none`
     None,
@@ -182,6 +189,7 @@ impl TaskQuery {
         Ok(out)
     }
 
+    /// Whether `task`, in `note`, passes every filter.
     pub fn matches(&self, note: &Note, task: &Task) -> bool {
         let status_ok = match self.status.as_deref().unwrap_or("open") {
             "open" => !task.status.is_closed(),

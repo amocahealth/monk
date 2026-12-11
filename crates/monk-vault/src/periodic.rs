@@ -17,14 +17,20 @@ use serde_json::Value;
 
 use crate::template;
 
+/// The core Daily notes plugin's settings, relative to the vault root.
 pub const DAILY_NOTES_JSON: &str = ".obsidian/daily-notes.json";
+/// The Periodic Notes plugin's settings, relative to the vault root.
 pub const PERIODIC_NOTES_JSON: &str = ".obsidian/plugins/periodic-notes/data.json";
 
+/// The span a periodic note covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Period {
+    /// A daily note.
     Day,
+    /// A weekly note.
     Week,
+    /// A monthly note.
     Month,
 }
 
@@ -51,10 +57,14 @@ pub struct PeriodSettings {
     pub source: &'static str,
 }
 
+/// Where each period's notes go.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Periodic {
+    /// Daily notes.
     pub day: PeriodSettings,
+    /// Weekly notes.
     pub week: PeriodSettings,
+    /// Monthly notes.
     pub month: PeriodSettings,
 }
 
@@ -179,6 +189,7 @@ impl Periodic {
         out
     }
 
+    /// The settings for `period`.
     pub fn get(&self, period: Period) -> &PeriodSettings {
         match period {
             Period::Day => &self.day,

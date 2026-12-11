@@ -14,6 +14,10 @@
 //! - [`slash`]: the `/` menu, `[[` and `#` completion triggers.
 //! - [`fuzzy`]: scoring for the quick switcher.
 //! - [`link`], [`path`]: small helpers.
+//! - [`engine`]: the source editor: a rope, any number of cursors, undo,
+//!   Markdown syntax with tree-sitter, and the lines the view draws.
+//! - [`source`]: whole-note source mode over a textarea, with the engine
+//!   as its model (undo, Vim).
 //!
 //! All offsets are byte offsets into the note's text, always on `char`
 //! boundaries.
@@ -21,6 +25,7 @@
 //! [`monk-desktop`]: ../monk_desktop/index.html
 
 pub mod blocks;
+pub mod engine;
 pub mod fuzzy;
 pub mod highlight;
 pub mod link;
@@ -29,6 +34,7 @@ pub mod mermaid;
 pub mod path;
 pub mod render;
 pub mod slash;
+pub mod source;
 pub mod table;
 pub mod vim;
 
@@ -40,12 +46,16 @@ pub use link::LinkRef;
 /// One replacement in a text: bytes `from..to` become `insert`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Change {
+    /// Start of the replaced range.
     pub from: usize,
+    /// End of the replaced range (exclusive); `from` for a pure insert.
     pub to: usize,
+    /// The new text.
     pub insert: String,
 }
 
 impl Change {
+    /// Replace bytes `from..to` with `insert`.
     pub fn new(from: usize, to: usize, insert: impl Into<String>) -> Change {
         Change {
             from,

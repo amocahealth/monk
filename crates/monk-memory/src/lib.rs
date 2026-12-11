@@ -2,7 +2,7 @@
 //! one or more vaults, promoted into a local Neo4j with their provenance,
 //! and recalled read-only across vaults.
 //!
-//! - [`env`]: where Neo4j is and who may talk to it (loopback only unless
+//! - [`env`](mod@env): where Neo4j is and who may talk to it (loopback only unless
 //!   `[memory] allow_remote`).
 //! - [`QueryApi`]: Neo4j's HTTP Query API v2, the transport `relate push`
 //!   uses too.

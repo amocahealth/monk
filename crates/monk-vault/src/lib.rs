@@ -47,10 +47,13 @@ pub use watch::{Batch, Debounce, VaultWatcher, WatchError};
 /// Directories never scanned: Monk's own state, other apps' state, VCS.
 const SKIP_DIRS: &[&str] = &[MONK_DIR, ".obsidian", ".git", ".trash", "node_modules"];
 
+/// Why a vault could not be opened or walked.
 #[derive(Debug, thiserror::Error)]
 pub enum VaultError {
+    /// The root is missing or not a folder.
     #[error("vault root {0} is not a directory")]
     NotADirectory(PathBuf),
+    /// Walking the vault's folders failed.
     #[error("cannot walk vault: {0}")]
     Walk(#[from] walkdir::Error),
 }
@@ -58,19 +61,25 @@ pub enum VaultError {
 /// A file that could not be read; the scan continues without it.
 #[derive(Debug)]
 pub struct ScanIssue {
+    /// Full path of the file.
     pub path: PathBuf,
+    /// Why it could not be read.
     pub error: std::io::Error,
 }
 
+/// What [`Vault::scan`] found.
 #[derive(Debug, Default)]
 pub struct Scan {
+    /// Every readable note, sorted by id.
     pub notes: Vec<Note>,
+    /// Notes that could not be read.
     pub issues: Vec<ScanIssue>,
     /// Every other file (attachments, `.base`, `.canvas`, …), vault paths
     /// sorted, hidden files left out.
     pub files: Vec<String>,
 }
 
+/// A vault on disk: a folder of Markdown notes and their files.
 pub struct Vault {
     root: PathBuf,
     history: history::History,
@@ -90,23 +99,33 @@ pub const SAVE_INTERVAL_SECS: u64 = 300;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FileKind {
+    /// A folder.
     Folder,
+    /// A Markdown note (`.md`).
     Note,
+    /// A database view (`.base`).
     Base,
+    /// A board (`.canvas`).
     Canvas,
+    /// A PDF.
     Pdf,
+    /// An image: PNG, JPEG, GIF, WebP, SVG, AVIF or BMP.
     Image,
+    /// Any other file.
     Other,
 }
 
+/// A folder or file in the vault's file tree.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct FileEntry {
     /// Vault-relative, `/`-separated.
     pub path: String,
+    /// What it is.
     pub kind: FileKind,
 }
 
 impl FileKind {
+    /// The kind of a file, from its extension (any case). Never `Folder`.
     pub fn of(path: &Path) -> FileKind {
         let ext = path
             .extension()
@@ -126,6 +145,8 @@ impl FileKind {
 }
 
 impl Vault {
+    /// Open the vault at `root`. Reads nothing yet; fails if `root` is not a
+    /// folder.
     pub fn open(root: impl Into<PathBuf>) -> Result<Self, VaultError> {
         let root = root.into();
         if !root.is_dir() {
@@ -146,6 +167,7 @@ impl Vault {
         self
     }
 
+    /// The vault's root folder.
     pub fn root(&self) -> &Path {
         &self.root
     }

@@ -20,7 +20,19 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-All three must pass before a commit. CI will run the same commands.
+All three must pass before a commit. CI will run the same commands, with
+`--locked`, plus two more:
+
+```bash
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
+cargo deny check        # licences, advisories, bans, sources (deny.toml)
+```
+
+The workspace lints (`Cargo.toml`, `[workspace.lints]`) ask for a doc comment
+on every public item, `pub(crate)` for what no other crate uses, `<'_>` on
+elided lifetimes, and no `unwrap()` outside tests: say why a value is there
+with `expect("...")`, or handle its absence. A new dependency's licence must
+be on `deny.toml`'s allow list.
 
 Tests in `crates/monk-graph/tests/` drive a real `relate` binary in a temp
 directory. Without `relate` on `PATH` they print `skipping:` and pass. CI must
@@ -161,6 +173,16 @@ it are Linux ones):
 cargo packager --release -p monk-desktop --formats app --out-dir /tmp/pk
 find /tmp/pk/Monk.app
 ```
+
+On Arch Linux and CachyOS, `scripts/package-arch.sh` runs `makepkg` on
+`crates/monk-desktop/packaging/arch/PKGBUILD`, which builds this working
+tree (not a tarball, so it is not an AUR package) into
+`target/arch/monk-<version>-1-x86_64.pkg.tar.zst`. It sets its own
+`RUSTFLAGS`, because CachyOS's `makepkg.conf` asks for
+`target-cpu=native`: `x86-64` by default, or the best of `x86-64-v3`/`v4`
+the CPU runs with `--cachyos` (`MONK_MARCH` overrides). Each baseline
+builds in its own `target/arch-<march>/`. The package's `check()` runs
+`monk --version`. Inspect it with `pacman -Qip` and `pacman -Qlp`.
 
 Check a package without installing it:
 

@@ -16,13 +16,18 @@ use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::SKIP_DIRS;
 
+/// Why watching failed.
 #[derive(Debug, thiserror::Error)]
 pub enum WatchError {
+    /// The watcher could not start on the vault.
     #[error("cannot watch {path}: {source}")]
     Start {
+        /// The vault root.
         path: PathBuf,
+        /// What went wrong.
         source: notify::Error,
     },
+    /// The platform's watcher reported an error while running.
     #[error("file watcher failed: {0}")]
     Notify(#[from] notify::Error),
 }
@@ -56,6 +61,7 @@ pub struct Batch {
     pub rescan: bool,
 }
 
+/// A running watch on one vault's notes. Stops when dropped.
 pub struct VaultWatcher {
     // Dropping the watcher stops the events; keep it alive with the receiver.
     _watcher: RecommendedWatcher,

@@ -20,10 +20,12 @@ use super::{
     rewrite_links, under, unique, walk, wiki, with_props,
 };
 
-static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(.*?) ?[0-9a-f]{32}(_all)?$").unwrap());
+static ID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(.*?) ?[0-9a-f]{32}(_all)?$").expect("valid regex"));
 static RELATION: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(.+?) \(([^()]+\.md)\)$").unwrap());
-static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^-?\d+(\.\d+)?$").unwrap());
+    LazyLock::new(|| Regex::new(r"^(.+?) \(([^()]+\.md)\)$").expect("valid regex"));
+static NUMBER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^-?\d+(\.\d+)?$").expect("valid regex"));
 
 /// A name without Notion's id.
 fn clean(segment: &str) -> String {

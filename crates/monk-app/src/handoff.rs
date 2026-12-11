@@ -31,6 +31,7 @@ pub struct Handoff {
 }
 
 impl Handoff {
+    /// Hand-off folders under `dir`.
     pub fn new(dir: impl Into<PathBuf>) -> Handoff {
         Handoff { dir: dir.into() }
     }

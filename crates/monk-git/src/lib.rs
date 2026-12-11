@@ -40,15 +40,29 @@ const EXCLUDES: &[&str] = &[
 /// Identity for commits when the user has none configured.
 const FALLBACK_IDENTITY: [&str; 4] = ["-c", "user.name=Monk", "-c", "user.email=monk@localhost"];
 
+/// Why a git operation failed.
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
+    /// The `git` program could not be started.
     #[error("cannot run {bin}: {source} (install git, or set [git] bin)")]
-    Spawn { bin: String, source: std::io::Error },
+    Spawn {
+        /// The program, as configured.
+        bin: String,
+        /// The I/O error.
+        source: std::io::Error,
+    },
+    /// git ran and exited with an error.
     #[error("git {args} failed: {stderr}")]
-    Failed { args: String, stderr: String },
+    Failed {
+        /// The first two arguments given to git, e.g. `rev-parse HEAD`.
+        args: String,
+        /// What git printed on stderr, or its exit status.
+        stderr: String,
+    },
     /// The operation cannot go ahead as things are; nothing was written.
     #[error("{0}")]
     Refused(String),
+    /// Writing a pulled file into the vault failed.
     #[error(transparent)]
     Edit(#[from] EditError),
 }
@@ -56,10 +70,13 @@ pub enum GitError {
 /// One commit, newest first in [`Git::log`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Commit {
+    /// The full commit hash.
     pub id: String,
     /// Seconds since the Unix epoch.
     pub at: i64,
+    /// The author's name.
     pub author: String,
+    /// The first line of the message.
     pub subject: String,
 }
 
@@ -70,7 +87,9 @@ pub struct Status {
     pub branch: Option<String>,
     /// Upstream branch, e.g. `origin/main`.
     pub upstream: Option<String>,
+    /// Commits on the branch that the upstream lacks.
     pub ahead: u32,
+    /// Commits on the upstream that the branch lacks.
     pub behind: u32,
     /// Uncommitted changes: two-letter porcelain code and path.
     pub changes: Vec<(String, String)>,
@@ -90,17 +109,20 @@ pub enum PullKind {
 /// One incoming file.
 #[derive(Debug, Clone)]
 pub struct Incoming {
+    /// Vault-relative path.
     pub path: String,
     /// `A` added, `M` modified, `D` deleted.
     pub status: char,
     /// Lines added and removed; `None` for binary files.
     pub lines: Option<(u32, u32)>,
+    /// The write that brings it in.
     pub op: FileOp,
 }
 
 /// A file both sides changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullConflict {
+    /// Vault-relative path.
     pub path: String,
     /// Where the upstream's version goes, if it has one and the local
     /// version is kept.
@@ -112,12 +134,18 @@ pub struct PullConflict {
 /// A reviewed pull: nothing is written until [`Git::apply_pull`].
 #[derive(Debug, Clone)]
 pub struct PullPlan {
+    /// Up to date, fast-forward or merge.
     pub kind: PullKind,
     /// Upstream branch, e.g. `origin/main`.
     pub upstream: String,
+    /// HEAD when the pull was planned; applying refuses if it moved.
     pub head: String,
+    /// The upstream's commit when the pull was planned; applying refuses
+    /// if it moved.
     pub theirs: String,
+    /// Files the upstream changed that only it changed.
     pub incoming: Vec<Incoming>,
+    /// Files both sides changed.
     pub conflicts: Vec<PullConflict>,
     /// Writes for the conflicts (conflict copies, restored files).
     pub conflict_ops: Vec<FileOp>,
@@ -126,6 +154,7 @@ pub struct PullPlan {
 /// What [`Git::apply_pull`] did.
 #[derive(Debug, Clone, Default)]
 pub struct PullOutcome {
+    /// Files written.
     pub written: usize,
     /// Files not written, and why. When any is here, no merge was recorded.
     pub skipped: Vec<(String, String)>,
@@ -141,6 +170,7 @@ pub struct Git {
 }
 
 impl Git {
+    /// Run `bin` (a name on `PATH` or a path) in the vault at `root`.
     pub fn new(root: impl Into<PathBuf>, bin: impl Into<PathBuf>) -> Self {
         Git {
             root: root.into(),
@@ -148,6 +178,7 @@ impl Git {
         }
     }
 
+    /// The vault root.
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -190,7 +221,7 @@ impl Git {
         Ok(created)
     }
 
-    /// Add [`EXCLUDES`] to `.git/info/exclude`.
+    /// Add `EXCLUDES` to `.git/info/exclude`.
     pub fn ensure_excludes(&self) -> Result<(), GitError> {
         let rel = self.text(&["rev-parse", "--git-path", "info/exclude"])?;
         let path = self.root.join(rel.trim());

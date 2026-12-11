@@ -2,6 +2,9 @@
 //! whatever happens to the vault. Random edits against a real `relate`
 //! (skipped when it is not installed).
 
+// Test helpers unwrap like the tests do (clippy.toml covers only #[test] fns).
+#![allow(clippy::unwrap_used)]
+
 use std::fs;
 use std::path::Path;
 use std::process::Command;

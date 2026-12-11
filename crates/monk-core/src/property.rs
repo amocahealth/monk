@@ -11,14 +11,21 @@ use serde_json::Value;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PropType {
+    /// A string.
     Text,
+    /// A number.
     Number,
+    /// `true` or `false`.
     Checkbox,
+    /// `YYYY-MM-DD`.
     Date,
+    /// `YYYY-MM-DDTHH:MM:SS`.
     Datetime,
     /// A list of text values (Obsidian's "List").
     Multitext,
+    /// The `tags` list.
     Tags,
+    /// The `aliases` list.
     Aliases,
     /// Monk's: a `[[wikilink]]`, or a list of them. Obsidian stores these
     /// as `text` or `multitext`.
@@ -26,6 +33,7 @@ pub enum PropType {
 }
 
 impl PropType {
+    /// Every type.
     pub const ALL: [PropType; 9] = [
         PropType::Text,
         PropType::Number,
@@ -38,6 +46,7 @@ impl PropType {
         PropType::Link,
     ];
 
+    /// The type's name, as `types.json` writes it.
     pub fn as_str(self) -> &'static str {
         match self {
             PropType::Text => "text",
@@ -93,9 +102,12 @@ pub enum TypeSource {
 /// One frontmatter property, read as its type.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Property {
+    /// The frontmatter key.
     pub key: String,
+    /// The value type.
     #[serde(rename = "type")]
     pub ty: PropType,
+    /// Where `ty` came from.
     pub source: TypeSource,
     /// The value as `ty`: a string (text, link target as written, ISO
     /// `YYYY-MM-DD` date or `YYYY-MM-DDTHH:MM:SS` datetime), a number, a

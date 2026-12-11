@@ -32,6 +32,24 @@ the build libraries below, and a `relate` to bundle: the one on `PATH`, or
 set `RELATE_BIN`. A package depends on the libraries of the Ubuntu release
 it was built on, so build on the oldest release you will install it on.
 
+## Install on Arch Linux and CachyOS
+
+Build the package from a checkout and install it with pacman:
+
+```bash
+sudo pacman -S --needed base-devel xdotool webkit2gtk-4.1 gtk3
+scripts/package-arch.sh --cachyos     # or with no flag for plain Arch (x86-64)
+sudo pacman -U target/arch/monk-*.pkg.tar.zst
+```
+
+`--cachyos` builds for the best CPU baseline this machine runs
+(x86-64-v3 or v4), like CachyOS's optimised repositories; the plain build
+runs on any x86-64. The package installs `monk-app`, `monk`, the desktop
+entry (with `monk://` links) and icons. It bundles `relate` in
+`/usr/lib/monk/` when one is on `PATH` or named by `RELATE_BIN`; without
+one, install Relate so `monk index` and the graph view work. Remove it with
+`sudo pacman -R monk`; your vaults are untouched.
+
 ## Install on macOS and Windows
 
 A release carries `Monk_<version>_aarch64.dmg` (Apple silicon) and
@@ -95,7 +113,8 @@ a vault off the list and leaves the folder alone.
 **Settings** (Ctrl/Cmd+, or the sidebar button) edits the commonly changed
 keys of `.monk/config.toml`, a page per section: General (attachment and
 daily-note folders, capture), Editor (Vim keys, templates, tasks,
-history), Graph, AI, Embeddings, Git and Appearance (CSS snippets). Each
+history), Graph, AI, Embeddings, Git, Appearance (CSS snippets) and About
+(the version, AMOCA Inc.'s copyright and the licence; read-only). Each
 value is checked against its type and allowed values. Edits on several
 pages are saved together: **Review changes** shows the change as a diff of
 the file, and **Save** writes it, but only if the file has not changed
@@ -114,8 +133,11 @@ in the agent panel) sets up the agent ([agent.md](agent.md#model-servers)):
   its models without saving anything and lists them to pick from. If the
   server does not answer, the page says what to do, such as start LM
   Studio's server.
-- **API key**: **Save key** keeps it in the system keychain, never in the
-  vault, for every vault. **Remove key** forgets it. For the Claude API,
+- **API key**: **Save key** keeps it in the system keychain (service
+  `com.amoca.monk`), never in the vault, for every vault. A key saved by an
+  older build under the service `monk` is moved there the first time it is
+  read ([ADR 0024](adr/0024-product-identity-and-license.md)). **Remove key**
+  forgets it. For the Claude API,
   `ANTHROPIC_API_KEY` still comes first and `ant auth login` comes after.
   Most local servers need no key.
 - **Limits**: effort (Claude only), answer length, steps per question,
@@ -234,10 +256,15 @@ source. Block ids (`^id`) are hidden, as in Obsidian.
 to open it.
 
 **Source mode** (Ctrl/Cmd+E, or *Source* beside the title) shows the whole
-note as one text box, saved like any edit. With `[app] vim = true` (or Vim
-keys in Settings), it has Vim's Normal, Insert and Visual modes: counts;
-`h j k l w b e 0 ^ $ gg G`; `d c y` with a motion or doubled; `x X r p P J`;
-`i a I A o O`; `v V`; `u` and `.`. Ctrl/Cmd chords stay the app's.
+note as one text box, saved like any edit. Ctrl/Cmd+Z undoes and
+Ctrl/Cmd+Shift+Z (or Ctrl/Cmd+Y) redoes: typing in one place is one step
+(a pause, a click or five seconds of typing starts the next), and the
+history lasts while the note stays open in source mode. With
+`[app] vim = true` (or Vim keys in Settings), it has Vim's Normal, Insert
+and Visual modes: counts; `h j k l w b e 0 ^ $ gg G`; `d c y` with a motion
+or doubled; `x X r p P J`; `i a I A o O`; `v V`; `u` and `.`. A change and
+what Insert mode typed after it (`cw` and the new word) undo as one step.
+Other Ctrl/Cmd chords stay the app's.
 
 ## Saving
 
@@ -443,12 +470,15 @@ These are tracked in [PLAN.md](../PLAN.md), phase 4.5:
 
 - several vaults in one window (each vault opens a window of its own);
 - a global capture key on Wayland (bind `monk capture` to a desktop shortcut instead);
-- syntax colours inside source mode (code blocks are coloured in live preview).
+- syntax colours and several cursors inside source mode (code blocks are
+  coloured in live preview). The editor engine behind source mode already
+  colours Markdown and keeps several cursors ([ADR 0023](adr/0023-rust-editor-engine.md));
+  the view that draws them is next.
 
 ## Code
 
 | Crate | Job |
 |---|---|
 | `monk-app` | Vault state behind the window: scan, saves, views (cell edits, board moves), capture, watching, graph sync, the recent-vault list, deep links and their hand-off to an open window, settings, embeds, typed property fields, the media asset server, tabs and splits, the graph view's query and layout, canvas edits |
-| `monk-editor` | The editor model: blocks, moves, turn into, live-preview rendering, slash menu, triggers, fuzzy matching, tables, Vim keys, and the bundled renderers (syntect highlighting, math-core MathML, mermaid-rs-renderer SVG). No GUI |
-| `monk-desktop` | The `monk-app` binary: Dioxus components (`ui/`), signals (`state.rs`), actions on them (`actions.rs`), and `bridge.rs`, which holds the app's only two lines of JavaScript |
+| `monk-editor` | The editor model: blocks, moves, turn into, live-preview rendering, slash menu, triggers, fuzzy matching, tables, Vim keys, the editor engine (`engine/`: rope, cursors, undo, tree-sitter Markdown) and source mode on it (`source.rs`), and the bundled renderers (syntect highlighting, math-core MathML, mermaid-rs-renderer SVG). No GUI |
+| `monk-desktop` | The `monk-app` binary: Dioxus components (`ui/`), signals (`state.rs`), actions on them (`actions.rs`), and `bridge.rs`, which holds the app's only JavaScript (four fire-and-forget calls) |

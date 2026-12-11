@@ -2,7 +2,7 @@
 Type=Application
 Name=Monk
 GenericName=Notes
-Comment=A local-first second brain over a folder of Markdown notes
+Comment=A local-first second brain over a folder of Markdown notes, by AMOCA Inc.
 Exec=monk-app %u
 Icon=monk
 Terminal=false

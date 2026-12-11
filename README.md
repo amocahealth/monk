@@ -1,5 +1,7 @@
 # Monk
 
+*by AMOCA Inc.*
+
 **A local-first second brain with a real graph database and an AI agent that asks before it writes.**
 
 Monk is an alternative to Obsidian and AnyType, written in Rust. Your notes stay
@@ -71,7 +73,16 @@ scripts/package.sh
 sudo apt install ./target/debian/monk_*_amd64.deb
 ```
 
-**From source, anywhere:** Rust 1.88+ and the [`relate`](https://relatedb.ai)
+On Arch Linux or CachyOS, `scripts/package-arch.sh` builds a pacman package
+(`--cachyos` for an x86-64-v3/v4 build;
+[docs/app.md](docs/app.md#install-on-arch-linux-and-cachyos)):
+
+```bash
+scripts/package-arch.sh --cachyos
+sudo pacman -U target/arch/monk-*.pkg.tar.zst
+```
+
+**From source, anywhere:** Rust 1.101+ and the [`relate`](https://relatedb.ai)
 CLI on your `PATH`.
 
 ```bash
@@ -226,4 +237,11 @@ isn't installed.
 
 ## License
 
-Public domain ([Unlicense](LICENSE)).
+Copyright (c) 2026 AMOCA Inc. All rights reserved. Monk is proprietary
+software: see [LICENSE](LICENSE). Third-party crates keep their own licenses,
+checked by `cargo deny check licenses` ([deny.toml](deny.toml)); the bundled
+Relate engine is Apache 2.0 ([ADR 0017](docs/adr/0017-distribution-and-the-relate-dependency.md)).
+
+---
+
+Monk is made by AMOCA Inc.

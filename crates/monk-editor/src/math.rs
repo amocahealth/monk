@@ -7,13 +7,19 @@ use std::sync::OnceLock;
 
 use math_core::{LatexToMathML, MathCoreConfig, MathDisplay};
 
+/// A node of a MathML Core tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MathNode {
+    /// An allowlisted element.
     Element {
+        /// The element name (`mi`, `mfrac`, ...).
         tag: &'static str,
+        /// Its allowlisted attributes: name and value.
         attrs: Vec<(&'static str, String)>,
+        /// Child nodes, in order.
         children: Vec<MathNode>,
     },
+    /// Text, drawn as a text node.
     Text(String),
 }
 
@@ -104,7 +110,7 @@ pub fn to_mathml(tex: &str, display: bool) -> Result<MathNode, String> {
     }
 }
 
-fn tree(node: roxmltree::Node) -> Option<MathNode> {
+fn tree(node: roxmltree::Node<'_, '_>) -> Option<MathNode> {
     if node.is_text() {
         return node.text().map(|t| MathNode::Text(t.to_owned()));
     }

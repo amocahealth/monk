@@ -7,15 +7,20 @@ use monk_core::{Link, Note, NoteId};
 /// Where a link points once resolved against the whole vault.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
+    /// The note it reaches.
     Note(NoteId),
     /// No note matches. Kept so the graph can show "wanted" notes.
     Missing(String),
 }
 
+/// A link and where it points.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedLink<'a> {
+    /// The note the link is in.
     pub from: &'a NoteId,
+    /// The link as parsed.
     pub link: &'a Link,
+    /// Where it points.
     pub target: Target,
 }
 
@@ -64,6 +69,7 @@ pub fn name_keys<'a>(id: &str, aliases: impl IntoIterator<Item = &'a String>) ->
 }
 
 impl<'a> Resolver<'a> {
+    /// Build the tables for `notes`.
     pub fn new(notes: &'a [Note]) -> Self {
         let mut r = Resolver {
             by_id: HashMap::new(),
@@ -92,6 +98,8 @@ impl<'a> Resolver<'a> {
         r
     }
 
+    /// Where `target` (a link's target as written) points. A miss keeps the
+    /// target, trimmed.
     pub fn resolve(&self, target: &str) -> Target {
         let key = link_key(target);
         let key = key.as_str();
@@ -149,6 +157,7 @@ pub struct FileIndex {
 }
 
 impl FileIndex {
+    /// Index these vault paths.
     pub fn new(paths: impl Iterator<Item = String>) -> Self {
         let mut index = FileIndex {
             by_path: HashMap::new(),
@@ -171,6 +180,7 @@ impl FileIndex {
         index
     }
 
+    /// The vault path `target` reaches, by exact path or by name.
     pub fn resolve(&self, target: &str) -> Option<&str> {
         let key = target.trim().trim_start_matches('/').to_lowercase();
         self.by_path

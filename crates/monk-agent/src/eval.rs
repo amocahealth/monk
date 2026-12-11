@@ -14,17 +14,22 @@ use serde::{Deserialize, Serialize};
 /// The questions over `examples/vault`, built in.
 pub const BUILTIN: &str = include_str!("../evals/questions.json");
 
+/// A set of eval questions.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct EvalSet {
     /// The vault the questions are about.
     #[serde(default)]
     pub vault: String,
+    /// The questions.
     pub cases: Vec<Case>,
 }
 
+/// One question and what a good answer contains.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Case {
+    /// A short name for the case.
     pub id: String,
+    /// What is asked.
     pub question: String,
     /// Vault paths a good answer cites (any one is enough to pass).
     pub cite: Vec<String>,
@@ -34,14 +39,18 @@ pub struct Case {
 }
 
 impl EvalSet {
+    /// Parses an eval set from its JSON.
     pub fn parse(json: &str) -> Result<EvalSet, serde_json::Error> {
         serde_json::from_str(json)
     }
 }
 
+/// How one answer did.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Score {
+    /// The case's id.
     pub id: String,
+    /// Whether every required term is there and, if the case expects any citation, at least one is.
     pub passed: bool,
     /// Expected notes the answer cited.
     pub cited: Vec<String>,
@@ -56,7 +65,8 @@ pub struct Score {
     pub error: Option<String>,
 }
 
-static WIKILINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\[([^\]|#^]+)").unwrap());
+static WIKILINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[\[([^\]|#^]+)").expect("valid regex"));
 
 /// The vault paths an answer cites: its wikilinks, resolved as the vault
 /// resolves them, and any note path it spells out.
@@ -109,6 +119,7 @@ fn mentions(answer_lower: &str, term: &str) -> bool {
     )
 }
 
+/// Scores `answer` to `case`: which expected notes it cites (resolved against `notes`) and which terms it mentions.
 pub fn score(case: &Case, answer: &str, notes: &[Note]) -> Score {
     let cites = citations(answer, notes);
     let (cited, uncited): (Vec<String>, Vec<String>) =

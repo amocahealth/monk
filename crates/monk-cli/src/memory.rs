@@ -13,7 +13,7 @@ use monk_vault::Vault;
 use serde_json::{Map, Value};
 
 /// The scope flags of `monk promote`.
-pub struct ScopeArgs {
+pub(crate) struct ScopeArgs {
     pub scope: Option<String>,
     pub tags: Vec<String>,
     pub folders: Vec<String>,
@@ -48,7 +48,12 @@ fn vault_name(root: &Path, cfg: &Config) -> String {
         .unwrap_or_else(|| "vault".into())
 }
 
-pub fn promote_cmd(root: &Path, relate: &Relate, args: ScopeArgs, apply: bool) -> Result<()> {
+pub(crate) fn promote_cmd(
+    root: &Path,
+    relate: &Relate,
+    args: ScopeArgs,
+    apply: bool,
+) -> Result<()> {
     let cfg = Config::load(root)?;
     let mut scope = match &args.scope {
         None => ScopeConfig::default(),
@@ -182,7 +187,7 @@ fn summarize(report: &Value) -> String {
     lines.concat()
 }
 
-pub fn recall_cmd(
+pub(crate) fn recall_cmd(
     root: &Path,
     cypher: &str,
     params: &[String],
@@ -216,7 +221,7 @@ pub fn recall_cmd(
     Ok(())
 }
 
-pub fn status_cmd(root: &Path) -> Result<()> {
+pub(crate) fn status_cmd(root: &Path) -> Result<()> {
     let cfg = Config::load(root)?;
     let (env, api) = connect(root, &cfg, Duration::from_secs(10))?;
     api.health()?;
@@ -248,7 +253,7 @@ pub fn status_cmd(root: &Path) -> Result<()> {
 }
 
 /// `monk doctor`'s Neo4j line: reachable, and the credentials work.
-pub fn doctor_line(root: &Path, cfg: &Config) -> (bool, String) {
+pub(crate) fn doctor_line(root: &Path, cfg: &Config) -> (bool, String) {
     match connect(root, cfg, Duration::from_secs(5)) {
         Ok((env, api)) => {
             let origin = env.query_api_origin().unwrap_or_default();

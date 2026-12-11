@@ -7,7 +7,9 @@ use crate::{MemoryError, QueryApi, Rows};
 /// What a recall returns: at most `limit` rows, and whether there were more.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Recalled {
+    /// The rows kept.
     pub rows: Rows,
+    /// Whether rows past `limit` were dropped.
     pub truncated: bool,
 }
 

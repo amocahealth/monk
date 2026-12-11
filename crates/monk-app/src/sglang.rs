@@ -68,6 +68,7 @@ pub fn guess_tool_parser(model: &str) -> Option<&'static str> {
 /// How to start the server.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Launch {
+    /// The Python to run, from `[sglang] python`.
     pub python: PathBuf,
     /// After the program: `-m sglang.launch_server --model-path ...`.
     pub args: Vec<String>,
@@ -235,9 +236,15 @@ fn gpus() -> Result<String, String> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum State {
     /// Started; loading the model (downloading it first, the first time).
-    Loading { since: Instant },
+    Loading {
+        /// When it was started.
+        since: Instant,
+    },
     /// `/v1/models` answers.
-    Ready { since: Instant },
+    Ready {
+        /// When it first answered.
+        since: Instant,
+    },
     /// It stopped; why, from its last log lines.
     Exited(String),
 }
@@ -357,10 +364,12 @@ exit $code"#,
         });
     }
 
+    /// The base URL the agent uses.
     pub fn url(&self) -> &str {
         &self.url
     }
 
+    /// Where the server is now.
     pub fn state(&self) -> State {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -461,8 +470,11 @@ fn why_exited(code: Option<i32>, log: &[String]) -> String {
 /// What the settings page shows about the server.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Status {
+    /// The base URL.
     pub url: String,
+    /// Where the server is.
     pub state: State,
+    /// Its last log lines.
     pub logs: Vec<String>,
 }
 

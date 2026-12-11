@@ -13,12 +13,12 @@ use crate::state::{Modal, Ui};
 
 /// Why no vault opened, shown on the welcome screen.
 #[derive(Clone, Debug, PartialEq)]
-pub struct WelcomeNote(pub Option<String>);
+pub(crate) struct WelcomeNote(pub Option<String>);
 
 /// The recent-vaults list this window reads and writes (the user's, or a
 /// test's).
 #[derive(Clone, Debug)]
-pub struct RecentStore(pub Recent);
+pub(crate) struct RecentStore(pub Recent);
 
 /// The window of no vault: what Monk is, the recent vaults, and a folder
 /// to open or turn into a vault.

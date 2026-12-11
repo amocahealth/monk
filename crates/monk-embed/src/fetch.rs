@@ -18,6 +18,7 @@ pub fn fetch(dir: &Path, progress: &mut dyn FnMut(&str, u64)) -> Result<usize, E
     };
     fs::create_dir_all(dir).map_err(io(dir))?;
     let client = reqwest::blocking::Client::builder()
+        .user_agent(monk_core::brand::user_agent())
         .timeout(Duration::from_secs(600))
         .build()
         .map_err(|e| EmbedError::Download(e.to_string()))?;

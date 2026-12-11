@@ -15,6 +15,7 @@ use crate::{App, AppError};
 /// The longest a graph view's queries may run.
 const TIME_LIMIT: &str = "20s";
 
+/// What the graph view shows: which notes, around which note, and how many.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GraphQuery {
     /// Empty: every note. Otherwise a statement returning note ids as
@@ -23,6 +24,7 @@ pub struct GraphQuery {
     /// The note (a vault path) to center on, `depth` links out; `None`:
     /// the best-connected notes of the vault.
     pub center: Option<String>,
+    /// How many links out from `center` to go.
     pub depth: u32,
     /// Tags as nodes too.
     pub tags: bool,

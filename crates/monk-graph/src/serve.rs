@@ -24,9 +24,13 @@ use crate::{GraphError, Params, Row};
 /// What a running server publishes for clients.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Discovery {
+    /// The server's process (on Unix, the shell that runs it).
     pub pid: u32,
+    /// The HTTP port on `127.0.0.1`.
     pub port: u16,
+    /// The user name to send.
     pub user: String,
+    /// The random password to send.
     pub password: String,
 }
 
@@ -67,6 +71,7 @@ pub(crate) enum HttpError {
 
 static CLIENT: LazyLock<reqwest::blocking::Client> = LazyLock::new(|| {
     reqwest::blocking::Client::builder()
+        .user_agent(monk_core::brand::user_agent())
         .connect_timeout(Duration::from_millis(500))
         .timeout(Duration::from_secs(600))
         .build()
@@ -297,6 +302,7 @@ impl Server {
         }))
     }
 
+    /// What this server published for clients.
     pub fn discovery(&self) -> &Discovery {
         &self.discovery
     }

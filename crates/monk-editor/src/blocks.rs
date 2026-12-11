@@ -10,27 +10,39 @@ use crate::{Change, minimal_change};
 /// What kind of Markdown element a block is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BlockType {
+    /// A heading, with its level (1 to 6).
     Heading(u8),
+    /// A paragraph.
     Paragraph,
+    /// One top-level list item, with what is nested under it.
     ListItem,
+    /// A block quote or callout.
     Quote,
+    /// A fenced or indented code block.
     Code,
+    /// A GFM table.
     Table,
+    /// A horizontal rule.
     Rule,
+    /// An HTML block, or a top-level `$$` math block.
     Html,
+    /// A footnote definition (`[^1]: ...`).
     Footnote,
 }
 
+/// One block of a note: a range of whole lines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Block {
     /// Start of the block's first line.
     pub from: usize,
     /// End of the block's last line (before its newline).
     pub to: usize,
+    /// What element it is.
     pub kind: BlockType,
 }
 
 impl Block {
+    /// The block's source in `text`, the note it came from.
     pub fn text<'t>(&self, text: &'t str) -> &'t str {
         &text[self.from..self.to]
     }
@@ -133,7 +145,9 @@ fn line_end(text: &str, pos: usize) -> usize {
 /// starts afterwards.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Moved {
+    /// The edit that moves the block.
     pub change: Change,
+    /// Where the block starts once `change` is applied.
     pub new_from: usize,
 }
 
@@ -213,7 +227,7 @@ fn last_line_is_list_item(text: &str) -> bool {
 
 /// Length of a list marker plus the whitespace after it (`- `, `12. `), if
 /// `line` starts with one.
-fn list_marker_len(line: &str) -> Option<usize> {
+pub(crate) fn list_marker_len(line: &str) -> Option<usize> {
     let mut chars = line.char_indices().peekable();
     let marker_end = match chars.next()? {
         (_, '-' | '*' | '+') => 1,
@@ -276,18 +290,28 @@ pub fn toggle_task(text: &str, bracket: usize) -> Option<Change> {
 /// What "Turn into" can make of a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockKind {
+    /// Plain text, markers removed.
     Paragraph,
+    /// `# ` heading; lines are joined.
     H1,
+    /// `## ` heading; lines are joined.
     H2,
+    /// `### ` heading; lines are joined.
     H3,
+    /// `- ` on each non-blank line.
     Bullet,
+    /// `1. `, `2. `, ... on each non-blank line.
     Numbered,
+    /// `- [ ] ` on each non-blank line.
     Todo,
+    /// `> ` on each line.
     Quote,
+    /// A fenced code block.
     Code,
 }
 
 impl BlockKind {
+    /// Every kind with its menu label, in menu order.
     pub const ALL: [(BlockKind, &str); 9] = [
         (BlockKind::Paragraph, "text"),
         (BlockKind::H1, "heading 1"),

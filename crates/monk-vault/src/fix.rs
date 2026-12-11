@@ -21,13 +21,18 @@ use crate::{Resolver, Target, Vault};
 /// A note that could not be planned for, and why. Nothing is written to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FixSkip {
+    /// Vault path of the note.
     pub path: String,
+    /// Why it was skipped.
     pub reason: String,
 }
 
+/// The link fixes for a vault: patches to review, and notes left alone.
 #[derive(Debug, Default)]
 pub struct FixPlan {
+    /// One patch per note with links to fix.
     pub patches: Vec<Patch>,
+    /// Notes that could not be planned for.
     pub skipped: Vec<FixSkip>,
 }
 
@@ -147,8 +152,9 @@ pub(crate) enum Form {
 
 /// A Markdown link whose path is not a note: `<path>` (group 1) or a bare,
 /// percent-encoded path (group 2), either with an optional `#fragment`.
-static ASSET_LINK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\[[^\]\n]*\]\((?:<([^<>\n]+)>|([^)\s<>]+))\)").unwrap());
+static ASSET_LINK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\[[^\]\n]*\]\((?:<([^<>\n]+)>|([^)\s<>]+))\)").expect("valid regex")
+});
 
 /// Rewrite link targets in a note's full text, leaving every other byte
 /// alone. `new_target(target, form)` returns the replacement, or `None` to
@@ -216,7 +222,8 @@ fn rewrite_line(
 
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     for cap in WIKILINK.captures_iter(line) {
-        let (whole, target) = (cap.get(0).unwrap(), cap.get(2).unwrap());
+        let whole = cap.get_match();
+        let Some(target) = cap.get(2) else { continue };
         // `[[Note\|alias]]` in a table: keep the backslash, change the name.
         let (name, heading) = unescape_pipe(
             target.as_str(),
@@ -246,7 +253,7 @@ fn rewrite_line(
     }
     if markdown_links {
         for cap in MD_LINK.captures_iter(line) {
-            let whole = cap.get(0).unwrap();
+            let whole = cap.get_match();
             let link = md_link(&cap);
             let raw = if link.angle {
                 link.target.as_str().to_owned()
@@ -293,9 +300,12 @@ fn rewrite_line(
     }
     if markdown_links {
         for cap in ASSET_LINK.captures_iter(line) {
-            let (written, angle) = match cap.get(1) {
-                Some(m) => (m, true),
-                None => (cap.get(2).unwrap(), false),
+            let Some((written, angle)) = cap
+                .get(1)
+                .map(|m| (m, true))
+                .or_else(|| cap.get(2).map(|m| (m, false)))
+            else {
+                continue;
             };
             let path_len = written.as_str().find('#').unwrap_or(written.len());
             let range = written.start()..written.start() + path_len;
@@ -305,7 +315,7 @@ fn rewrite_line(
             } else {
                 percent_decode(raw)
             };
-            if in_code(&cap.get(0).unwrap().range()) || is_external(&raw) || !is_attachment(&raw) {
+            if in_code(&cap.get_match().range()) || is_external(&raw) || !is_attachment(&raw) {
                 continue;
             }
             let (prefix, rest) = match raw.strip_prefix("./") {

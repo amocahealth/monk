@@ -9,6 +9,7 @@ use monk_core::{Config, Note};
 use serde::Serialize;
 use serde_json::Value;
 
+/// Obsidian's app settings, relative to the vault root.
 pub const OBSIDIAN_APP_JSON: &str = ".obsidian/app.json";
 
 /// Where new attachments go.
@@ -40,6 +41,8 @@ impl AttachmentFolder {
         )
     }
 
+    /// From a setting in Obsidian's form: empty or `/` is the root, `./` the
+    /// note's folder, `./sub` a folder inside it, anything else one folder.
     pub fn parse(setting: &str) -> AttachmentFolder {
         let s = setting.trim();
         match s {
@@ -83,7 +86,9 @@ impl AttachmentFolder {
 /// An attachment and the notes that link or embed it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Attachment {
+    /// Vault path of the file.
     pub path: String,
+    /// Vault paths of the notes that use it; empty if none do.
     pub used_by: Vec<String>,
 }
 
