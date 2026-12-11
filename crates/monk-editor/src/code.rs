@@ -7,11 +7,13 @@
 use std::ops::Range;
 
 use crate::Change;
-use crate::engine::display::{self, Cache, Chunk, Options};
+use crate::complete::Popup;
+use crate::engine::display::{self, Cache, Chunk, Mark, Options};
 use crate::engine::input::{Effect, InputSync, Reset};
-use crate::engine::{Click, Command, Editor, Edits, Motion, Selection};
+use crate::engine::{Assoc, Click, Command, Editor, Edits, Motion, Selection};
 use crate::find::{self, Query};
 use crate::lang::{self, Lang};
+use crate::snippet;
 
 /// Pixels per line in the view: lines have a fixed height, so the
 /// window of lines in view follows from the scroll position.
@@ -77,6 +79,28 @@ pub enum Action {
     },
     /// Ask for a line to go to.
     GoToLine,
+    /// Ask the language server for completions (Ctrl+Space).
+    Complete,
+    /// Insert the selected completion (Enter or Tab while the list is
+    /// open).
+    Accept,
+    /// Show what is under the caret (Ctrl+K Ctrl+I).
+    Hover,
+    /// Go to the definition (F12).
+    Definition,
+    /// List the references (Shift+F12).
+    References,
+    /// Rename the symbol (F2).
+    Rename,
+    /// Format the file (Shift+Alt+F).
+    Format,
+    /// Offer code actions (Ctrl+.).
+    CodeActions,
+    /// The caret went to the next (or previous) problem (F8): show it.
+    NextProblem {
+        /// Backwards.
+        back: bool,
+    },
 }
 
 /// The editor's own keys, VS Code and Zed style. `None`: not ours (the
@@ -135,6 +159,13 @@ pub fn action_for(k: &KeyPress) -> Option<Action> {
         (true, false, "h") => Some(Action::Find { replace: true }),
         (false, false, "f3") => Some(Action::FindNext { back: k.shift }),
         (true, false, "g") => Some(Action::GoToLine),
+        (true, false, " " | "space") => Some(Action::Complete),
+        (false, false, "f12") if k.shift => Some(Action::References),
+        (false, false, "f12") => Some(Action::Definition),
+        (false, false, "f2") => Some(Action::Rename),
+        (false, true, "f") if k.shift => Some(Action::Format),
+        (true, false, ".") => Some(Action::CodeActions),
+        (false, false, "f8") => Some(Action::NextProblem { back: k.shift }),
         _ => None,
     }
 }
@@ -172,6 +203,14 @@ pub struct Step {
     pub ui: Option<Action>,
 }
 
+/// A snippet being filled in: its remaining tab stops, as byte ranges
+/// that follow the edits made since.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SnippetSession {
+    stops: Vec<Vec<(usize, usize)>>,
+    at: usize,
+}
+
 /// One file in the code editor.
 #[derive(Debug)]
 pub struct CodeEditor {
@@ -181,6 +220,11 @@ pub struct CodeEditor {
     window: Range<usize>,
     /// The find bar, when open.
     pub find: Option<FindState>,
+    /// The completion list, when open.
+    pub completion: Option<Popup>,
+    problems: Vec<(usize, usize, Mark)>,
+    snippet: Option<SnippetSession>,
+    chord: bool,
 }
 
 impl CodeEditor {
@@ -197,6 +241,10 @@ impl CodeEditor {
             cache: Cache::default(),
             window: 0..80,
             find: None,
+            completion: None,
+            problems: Vec::new(),
+            snippet: None,
+            chord: false,
         }
     }
 
@@ -265,7 +313,236 @@ impl CodeEditor {
             window: Some(self.window.clone()),
             ..Options::default()
         };
-        display::chunks(&self.ed, &opts, &mut self.cache).0
+        let mut chunks = display::chunks(&self.ed, &opts, &mut self.cache).0;
+        display::mark_problems(&mut chunks, self.ed.buffer(), &self.problems);
+        chunks
+    }
+
+    /// The problems a language server reported, as byte ranges (they move
+    /// with the text on the host's side).
+    pub fn set_problems(&mut self, mut problems: Vec<(usize, usize, Mark)>) {
+        let len = self.ed.buffer().len();
+        for p in &mut problems {
+            p.0 = p.0.min(len);
+            p.1 = p.1.clamp(p.0, len);
+        }
+        problems.sort_unstable();
+        self.problems = problems;
+    }
+
+    /// The byte offset of the primary caret.
+    pub fn caret_offset(&self) -> usize {
+        self.ed.selections().primary().head
+    }
+
+    /// The primary selection, as bytes `from..to`.
+    pub fn selection(&self) -> (usize, usize) {
+        let p = self.ed.selections().primary();
+        (p.from(), p.to())
+    }
+
+    /// The word under the primary caret, as bytes (empty at a non-word
+    /// place).
+    pub fn word_at_caret(&self) -> (usize, usize) {
+        let buf = self.ed.buffer();
+        let at = self.caret_offset();
+        let line = buf.line_of(at);
+        let start = buf.line_start(line);
+        let text = buf.slice(start, buf.line_end(line));
+        let rel = at - start;
+        let word = |c: char| c.is_alphanumeric() || c == '_';
+        let a = text[..rel]
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| word(*c))
+            .last()
+            .map_or(rel, |(i, _)| i);
+        let b = text[rel..]
+            .char_indices()
+            .find(|(_, c)| !word(*c))
+            .map_or(text.len(), |(i, _)| rel + i);
+        (start + a, start + b)
+    }
+
+    /// The text of bytes `from..to`.
+    pub fn slice(&self, from: usize, to: usize) -> String {
+        let buf = self.ed.buffer();
+        buf.slice(buf.clamp(from), buf.clamp(to))
+    }
+
+    /// The character just before the caret, if any.
+    pub fn char_before_caret(&self) -> Option<char> {
+        let at = self.caret_offset();
+        let buf = self.ed.buffer();
+        let line_start = buf.line_start(buf.line_of(at));
+        buf.slice(line_start, at).chars().next_back()
+    }
+
+    /// Open the completion list over `popup`; `None` closes it.
+    pub fn show_completion(&mut self, popup: Option<Popup>) {
+        self.completion = popup.filter(|p| !p.is_empty());
+    }
+
+    /// After typing, the list follows the word: filtered by what is
+    /// typed since its anchor, or closed when the caret left the word.
+    /// Whether it is still open.
+    pub fn refilter_completion(&mut self) -> bool {
+        let at = self.caret_offset();
+        let Some(anchor) = self.completion.as_ref().map(|p| p.anchor) else {
+            return false;
+        };
+        let typed = (at >= anchor && self.cursors() == 1)
+            .then(|| self.slice(anchor, at))
+            .filter(|t| t.chars().all(|c| c.is_alphanumeric() || c == '_'));
+        match typed {
+            Some(q) => {
+                if let Some(p) = self.completion.as_mut() {
+                    p.filter(&q);
+                }
+                if self.completion.as_ref().is_some_and(Popup::is_empty) {
+                    self.completion = None;
+                }
+            }
+            None => self.completion = None,
+        }
+        self.completion.is_some()
+    }
+
+    /// Insert a completion: bytes `from` to the caret (and `tail` bytes
+    /// after it) become `insert` (a snippet when `snippet`), and `extra`
+    /// edits elsewhere (an import) go in with it, as one undo step. A
+    /// snippet's first tab stop is selected (a cursor at each place it
+    /// appears); Tab goes on to the next.
+    pub fn complete(
+        &mut self,
+        from: usize,
+        tail: usize,
+        insert: &str,
+        snippet: bool,
+        extra: Vec<Change>,
+        now_ms: u64,
+    ) -> Step {
+        self.completion = None;
+        self.snippet = None;
+        let buf = self.ed.buffer();
+        let at = self.caret_offset();
+        let line = buf.line_of(at);
+        let from = buf.clamp(from.min(at)).max(buf.line_start(line));
+        let to = buf.clamp((at + tail).min(buf.line_end(line)));
+        // Lines after the first keep the caret line's indent.
+        let ls = buf.line_start(line);
+        let indent: String = buf
+            .slice(ls, buf.line_end(line))
+            .chars()
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .collect();
+        let src = insert.replace('\n', &format!("\n{indent}"));
+        let parsed = if snippet {
+            snippet::parse(&src)
+        } else {
+            snippet::Snippet {
+                text: src,
+                stops: Vec::new(),
+            }
+        };
+        let mut changes: Vec<Change> = extra
+            .into_iter()
+            .filter(|c| c.to <= from || c.from >= to)
+            .collect();
+        changes.push(Change::new(from, to, parsed.text.clone()));
+        self.input.caret_moved();
+        let before = self.ed.selections().clone();
+        let mut start = from;
+        let edits = self
+            .ed
+            .edit(
+                changes,
+                crate::engine::EditKind::Other,
+                now_ms,
+                |cs, buf| {
+                    start = cs.map_pos(from, Assoc::Before);
+                    before.map(cs, buf)
+                },
+            )
+            .unwrap_or_default();
+        let stops: Vec<Vec<(usize, usize)>> = parsed
+            .stops
+            .iter()
+            .map(|ranges| {
+                ranges
+                    .iter()
+                    .map(|r| (start + r.start, start + r.end))
+                    .collect()
+            })
+            .collect();
+        let first = stops
+            .first()
+            .cloned()
+            .unwrap_or_else(|| vec![(start + parsed.text.len(), start + parsed.text.len())]);
+        self.ed.set_selections(
+            first.iter().map(|&(a, b)| Selection::new(a, b)).collect(),
+            0,
+        );
+        let step = self.sync(Step {
+            edits,
+            reveal: true,
+            handled: true,
+            ..Step::default()
+        });
+        if stops.len() > 1 {
+            self.snippet = Some(SnippetSession { stops, at: 0 });
+        }
+        step
+    }
+
+    /// Go to the next (or previous) tab stop of the snippet being filled
+    /// in. False when there is none.
+    fn snippet_step(&mut self, forward: bool) -> bool {
+        let Some(sn) = self.snippet.as_mut() else {
+            return false;
+        };
+        let next = if forward {
+            sn.at + 1
+        } else if sn.at == 0 {
+            return true;
+        } else {
+            sn.at - 1
+        };
+        let Some(ranges) = sn.stops.get(next).cloned() else {
+            self.snippet = None;
+            return false;
+        };
+        sn.at = next;
+        if next + 1 == sn.stops.len() {
+            self.snippet = None;
+        }
+        self.input.caret_moved();
+        self.ed.set_selections(
+            ranges.iter().map(|&(a, b)| Selection::new(a, b)).collect(),
+            0,
+        );
+        true
+    }
+
+    /// Move the caret to the next (or previous) problem, wrapping around.
+    /// Whether there was one.
+    pub fn next_problem(&mut self, back: bool) -> bool {
+        let at = self.caret_offset();
+        let starts: Vec<usize> = self.problems.iter().map(|p| p.0).collect();
+        let target = if back {
+            starts
+                .iter()
+                .rev()
+                .find(|&&s| s < at)
+                .or(starts.last())
+                .copied()
+        } else {
+            starts.iter().find(|&&s| s > at).or(starts.first()).copied()
+        };
+        let Some(t) = target else { return false };
+        self.input.caret_moved();
+        self.ed.set_selections(vec![Selection::caret(t)], 0);
+        true
     }
 
     /// Where the primary caret is, in pixels from the top of the text, to
@@ -277,6 +554,18 @@ impl CodeEditor {
     /// After a command: the textarea mirrors the selected text (so the
     /// webview's own copy and cut work), or takes typing at the caret.
     fn sync(&mut self, mut step: Step) -> Step {
+        if let Some(sn) = self.snippet.as_mut() {
+            for cs in &step.edits {
+                for ranges in &mut sn.stops {
+                    for r in ranges.iter_mut() {
+                        *r = (
+                            cs.map_pos(r.0, Assoc::Before),
+                            cs.map_pos(r.1, Assoc::After),
+                        );
+                    }
+                }
+            }
+        }
         let sels = self.ed.selections().as_slice();
         let selected = sels.iter().any(|s| !s.is_empty()).then(|| {
             let buf = self.ed.buffer();
@@ -318,6 +607,60 @@ impl CodeEditor {
         if composing || self.input.composing() {
             return Step::default();
         }
+        let plain = !k.mod_key && !k.alt;
+        let handled = Step {
+            handled: true,
+            ..Step::default()
+        };
+        if self.completion.is_some() && plain {
+            match k.key.as_str() {
+                "ArrowDown" | "ArrowUp" | "PageDown" | "PageUp" if !k.shift => {
+                    let by = match k.key.as_str() {
+                        "ArrowDown" => 1,
+                        "ArrowUp" => -1,
+                        "PageDown" => 8,
+                        _ => -8,
+                    };
+                    if let Some(p) = self.completion.as_mut() {
+                        p.move_by(by);
+                    }
+                    return handled;
+                }
+                "Enter" | "Tab" if !k.shift => {
+                    return Step {
+                        ui: Some(Action::Accept),
+                        ..handled
+                    };
+                }
+                "Escape" => {
+                    self.completion = None;
+                    return handled;
+                }
+                "ArrowLeft" | "ArrowRight" | "Home" | "End" => self.completion = None,
+                _ => {}
+            }
+        }
+        if self.snippet.is_some() && plain && k.key == "Tab" {
+            if self.snippet_step(!k.shift) {
+                return self.sync(Step {
+                    reveal: true,
+                    ..handled
+                });
+            }
+        } else if self.snippet.is_some() && plain && k.key == "Escape" {
+            self.snippet = None;
+        }
+        // Ctrl+K, then Ctrl+I: what is under the caret.
+        if std::mem::take(&mut self.chord) && k.mod_key && k.key.eq_ignore_ascii_case("i") {
+            return Step {
+                ui: Some(Action::Hover),
+                ..handled
+            };
+        }
+        if k.mod_key && !k.alt && !k.shift && k.key.eq_ignore_ascii_case("k") {
+            self.chord = true;
+            return handled;
+        }
         if k.key == "Escape" && !k.mod_key && !k.alt {
             if self.find.is_some() {
                 self.find = None;
@@ -349,6 +692,11 @@ impl CodeEditor {
             Action::Undo => step.edits = self.ed.undo(),
             Action::Redo => step.edits = self.ed.redo(),
             Action::FindNext { back } => self.find_step(!back),
+            Action::NextProblem { back } => {
+                if self.next_problem(back) {
+                    step.ui = Some(Action::NextProblem { back });
+                }
+            }
             other => {
                 if let Action::Find { replace } = other {
                     self.open_find(replace);
@@ -761,5 +1109,125 @@ mod tests {
             .sum();
         assert!(drawn < 300, "only lines near the view are drawn: {drawn}");
         assert_eq!(chunks.iter().map(|c| c.len).sum::<usize>(), 1001);
+    }
+
+    #[test]
+    fn language_server_keys_ask_the_host() {
+        let mut e = CodeEditor::new("a.rs", "fn a() {}\n");
+        assert_eq!(press(&mut e, "F12").ui, Some(Action::Definition));
+        assert_eq!(press(&mut e, "Shift+F12").ui, Some(Action::References));
+        assert_eq!(press(&mut e, "F2").ui, Some(Action::Rename));
+        assert_eq!(press(&mut e, "Shift+Alt+F").ui, Some(Action::Format));
+        assert_eq!(press(&mut e, "Mod+.").ui, Some(Action::CodeActions));
+        assert_eq!(press(&mut e, "Mod+ ").ui, Some(Action::Complete));
+        // The chord: Ctrl+K, then Ctrl+I.
+        let first = press(&mut e, "Mod+k");
+        assert!(first.handled && first.ui.is_none());
+        assert_eq!(press(&mut e, "Mod+i").ui, Some(Action::Hover));
+        assert_eq!(press(&mut e, "Mod+i").ui, None, "only right after Ctrl+K");
+    }
+
+    #[test]
+    fn a_snippet_completion_selects_its_stops_in_turn() {
+        let text = "fn main() {\n    pri\n}\n";
+        let mut e = CodeEditor::new("a.rs", text);
+        let at = text.find("pri").unwrap() + 3;
+        let _ = e.click(at, 1, false, false, 0);
+        e.show_completion(Some(Popup::new(
+            vec![crate::complete::Item {
+                label: "println!".into(),
+                filter: "println!".into(),
+                ..Default::default()
+            }],
+            at - 3,
+            "pri",
+        )));
+        assert_eq!(press(&mut e, "Enter").ui, Some(Action::Accept));
+        let _ = e.complete(
+            at - 3,
+            0,
+            "println!(\"${1:text}\", ${2:x})$0",
+            true,
+            vec![Change::new(0, 0, "use std::fmt;\n")],
+            0,
+        );
+        assert_eq!(
+            e.text(),
+            "use std::fmt;\nfn main() {\n    println!(\"text\", x)\n}\n"
+        );
+        assert!(e.completion.is_none());
+        let (a, b) = e.selection();
+        assert_eq!(e.slice(a, b), "text");
+        // Typing replaces the stop; Tab goes on to the next, then the end.
+        let _ = e.input("hi", 0);
+        let _ = press(&mut e, "Tab");
+        let (a, b) = e.selection();
+        assert_eq!(e.slice(a, b), "x");
+        let _ = press(&mut e, "Tab");
+        assert_eq!(e.slice(e.caret_offset() - 1, e.caret_offset()), ")");
+        assert!(e.text().contains("println!(\"hi\", x)"));
+        let _ = press(&mut e, "Mod+z");
+        let _ = press(&mut e, "Mod+z");
+        assert_eq!(e.text(), text, "the import and the insert undo together");
+    }
+
+    #[test]
+    fn the_list_follows_typing_and_keys() {
+        let mut e = CodeEditor::new("a.rs", "x.");
+        let _ = e.click(2, 1, false, false, 0);
+        let items = ["len", "last", "push"]
+            .map(|l| crate::complete::Item {
+                label: l.into(),
+                filter: l.into(),
+                sort: l.into(),
+                ..Default::default()
+            })
+            .to_vec();
+        e.show_completion(Some(Popup::new(items, 2, "")));
+        let _ = press(&mut e, "ArrowDown");
+        assert_eq!(e.completion.as_ref().unwrap().selected_row(), 1);
+        let _ = e.input("l", 0);
+        assert!(e.refilter_completion());
+        assert_eq!(e.completion.as_ref().unwrap().query, "l");
+        let _ = e.input("l(", 0);
+        assert!(!e.refilter_completion(), "a non-word character closes it");
+    }
+
+    #[test]
+    fn problems_are_marked_and_visited() {
+        let text = "let a = 1;\nlet b = bad;\nlet c = bad;\n";
+        let mut e = CodeEditor::new("a.rs", text);
+        let one = text.find("bad").unwrap();
+        let two = text.rfind("bad").unwrap();
+        e.set_problems(vec![(one, one + 3, Mark::Error), (two, two, Mark::Warning)]);
+        let chunks = e.view();
+        let lines: Vec<&display::Line> = chunks.iter().flat_map(|c| c.lines.iter()).collect();
+        assert_eq!(lines[0].mark, None);
+        assert_eq!(lines[1].mark, Some(Mark::Error));
+        let marked: String = lines[1]
+            .segs
+            .iter()
+            .filter(|s| s.mark == Some(Mark::Error))
+            .map(|s| s.text.as_str())
+            .collect();
+        assert_eq!(marked, "bad");
+        let warned: String = lines[2]
+            .segs
+            .iter()
+            .filter(|s| s.mark.is_some())
+            .map(|s| s.text.as_str())
+            .collect();
+        assert_eq!(warned, "b", "no width: the character after");
+        assert_eq!(
+            press(&mut e, "F8").ui,
+            Some(Action::NextProblem { back: false })
+        );
+        assert_eq!(e.caret_offset(), one);
+        let _ = press(&mut e, "F8");
+        assert_eq!(e.caret_offset(), two);
+        let _ = press(&mut e, "F8");
+        assert_eq!(e.caret_offset(), one, "wraps around");
+        let _ = press(&mut e, "Shift+F8");
+        assert_eq!(e.caret_offset(), two);
     }
 }

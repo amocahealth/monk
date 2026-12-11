@@ -46,6 +46,34 @@ pub struct Seg {
     pub block: bool,
     /// Text, a caret or preedit.
     pub kind: SegKind,
+    /// Under a problem a language server reported (code files).
+    pub mark: Option<Mark>,
+}
+
+/// How bad a problem under some text is: the view draws a wavy line in
+/// its colour, and a mark in the gutter for the worst on a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Mark {
+    /// An error.
+    Error,
+    /// A warning.
+    Warning,
+    /// Information.
+    Info,
+    /// A hint.
+    Hint,
+}
+
+impl Mark {
+    /// Its CSS class.
+    pub fn css(self) -> &'static str {
+        match self {
+            Mark::Error => "error",
+            Mark::Warning => "warning",
+            Mark::Info => "info",
+            Mark::Hint => "hint",
+        }
+    }
 }
 
 /// One line of the note, without its line break.
@@ -55,6 +83,8 @@ pub struct Line {
     pub segs: Vec<Seg>,
     /// The line break after the line is selected.
     pub eol_selected: bool,
+    /// The worst problem on the line, for the gutter.
+    pub mark: Option<Mark>,
 }
 
 /// Lines drawn together: a top-level block, or part of a long one.
@@ -249,12 +279,14 @@ fn plain_lines(buf: &Buffer, runs: Vec<Run>, first: usize, end: usize) -> Vec<Li
                 selected: false,
                 block: false,
                 kind: SegKind::Text,
+                mark: None,
             });
             at = next;
         }
         lines.push(Line {
             segs,
             eol_selected: false,
+            mark: None,
         });
     }
     lines
@@ -367,6 +399,7 @@ fn decorate_line(editor: &Editor, n: usize, line: &mut Line, opts: &Options<'_>)
                     selected: false,
                     block: false,
                     kind: SegKind::Preedit,
+                    mark: None,
                 },
             );
         }
@@ -382,6 +415,79 @@ fn caret_seg(at: usize, primary: bool) -> Seg {
         selected: false,
         block: false,
         kind: SegKind::Caret { primary },
+        mark: None,
+    }
+}
+
+/// Mark the text under `problems` (byte ranges of the text, sorted by
+/// start) in the drawn chunks: their segments are cut at the problems'
+/// edges, and each line gets its worst problem. A problem with no width
+/// marks the character after it (or before it, at a line's end).
+pub fn mark_problems(chunks: &mut [Chunk], buf: &Buffer, problems: &[(usize, usize, Mark)]) {
+    if problems.is_empty() {
+        return;
+    }
+    for chunk in chunks.iter_mut().filter(|c| !c.is_placeholder()) {
+        let (from, to) = (
+            buf.line_start(chunk.first),
+            buf.line_start((chunk.first + chunk.len).min(buf.line_count())),
+        );
+        let to = if chunk.first + chunk.len >= buf.line_count() {
+            buf.len()
+        } else {
+            to
+        };
+        let inside: Vec<(usize, usize, Mark)> = problems
+            .iter()
+            .filter(|&&(a, b, _)| a <= to && b >= from)
+            .copied()
+            .collect();
+        if inside.is_empty() {
+            continue;
+        }
+        let mut lines = (*chunk.lines).clone();
+        for (i, line) in lines.iter_mut().enumerate() {
+            let n = chunk.first + i;
+            let (ls, le) = (buf.line_start(n), buf.line_end(n));
+            let mut cuts = Vec::new();
+            let mut spans = Vec::new();
+            for &(a, b, m) in &inside {
+                let (mut a, mut b) = (a.max(ls), b.min(le));
+                if a > le || b < ls || (a == b && (a > le || a < ls)) {
+                    continue;
+                }
+                if a == b {
+                    // No width: the character after, or the one before.
+                    if b < le {
+                        b = buf.next_grapheme(b).min(le);
+                    } else if a > ls {
+                        a = buf.prev_grapheme(a);
+                    }
+                }
+                line.mark = Some(line.mark.map_or(m, |old| old.min(m)));
+                if a < b {
+                    cuts.extend([a - ls, b - ls]);
+                    spans.push((a - ls, b - ls, m));
+                }
+            }
+            if spans.is_empty() {
+                continue;
+            }
+            let mut segs = split_at(&line.segs, &cuts);
+            for seg in &mut segs {
+                if seg.kind != SegKind::Text {
+                    continue;
+                }
+                let (a, b) = (seg.at, seg.at + seg.text.len());
+                seg.mark = spans
+                    .iter()
+                    .filter(|&&(f, t, _)| f <= a && b <= t && a < b)
+                    .map(|&(_, _, m)| m)
+                    .min();
+            }
+            line.segs = segs;
+        }
+        chunk.lines = Arc::new(lines);
     }
 }
 

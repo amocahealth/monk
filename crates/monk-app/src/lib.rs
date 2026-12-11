@@ -12,14 +12,19 @@ pub mod assets;
 pub mod canvas;
 mod capture;
 pub mod chat;
+pub mod code;
 pub mod commands;
 pub mod deeplink;
 pub mod embed;
 pub mod graph;
+pub mod grep;
 pub mod handoff;
 pub mod layout;
+pub mod lsp;
+pub mod mcp;
 pub mod panes;
 pub mod pdf;
+pub mod project;
 pub mod props;
 pub mod recent;
 pub mod settings;
@@ -246,6 +251,53 @@ impl App {
         Ok(app)
     }
 
+    /// Open the folder at `root` as a project (docs/adr/0026): no graph,
+    /// no agent, its state in the user's data folder, its file list
+    /// following `.gitignore`. Nothing is written into `root`.
+    pub fn open_project(root: impl Into<PathBuf>) -> Result<App, AppError> {
+        App::open_project_in(root, &project::data_dir())
+    }
+
+    /// [`App::open_project`] with its state under the data folder `data`.
+    pub fn open_project_in(root: impl Into<PathBuf>, data: &Path) -> Result<App, AppError> {
+        let root: PathBuf = root.into();
+        let state = project::state_dir_in(data, &root);
+        let vault = Vault::open_project(&root, &state)?;
+        project::prepare(&state, &root)?;
+        let scan = vault.scan()?;
+        Ok(App {
+            root,
+            vault,
+            config: Config::default(),
+            relate: None,
+            _server: None,
+            sglang: std::sync::Mutex::new(None),
+            notes: RwLock::new(scan.notes),
+            files: RwLock::new(scan.files),
+        })
+    }
+
+    /// Open `root` as a vault if it has `.monk/`, else as a project.
+    pub fn open_folder(root: impl Into<PathBuf>) -> Result<App, AppError> {
+        let root: PathBuf = root.into();
+        if project::is_vault(&root) {
+            App::open(root)
+        } else {
+            App::open_project(root)
+        }
+    }
+
+    /// Whether this folder was opened as a project rather than a vault.
+    pub fn is_project(&self) -> bool {
+        self.vault.is_project()
+    }
+
+    /// Where Monk keeps its own files for this folder: `.monk/` in a vault,
+    /// the project's folder in the data folder for a project.
+    pub fn state_dir(&self) -> &Path {
+        self.vault.state_dir()
+    }
+
     /// The vault's folder.
     pub fn root(&self) -> &Path {
         &self.root
@@ -320,7 +372,11 @@ impl App {
         self: &Arc<Self>,
         on_change: impl Fn(Changes) + Send + 'static,
     ) -> Result<(), AppError> {
-        let watcher = VaultWatcher::new(&self.root)?;
+        let watcher = if self.is_project() {
+            VaultWatcher::project(&self.root)?
+        } else {
+            VaultWatcher::new(&self.root)?
+        };
         let app = Arc::clone(self);
         thread::Builder::new()
             .name("monk-watch".into())

@@ -1,14 +1,16 @@
 //! The AI settings page, without a GUI: which server the agent talks to
-//! and where its credentials come from, a connection test that lists the
-//! server's models, API keys kept in the system keychain, and the local
-//! embedding model's download (docs/adr/0021).
+//! and where its credentials come from (or Claude Code and its own
+//! sign-in, docs/adr/0028), a connection test that lists the server's
+//! models, API keys kept in the system keychain, and the local embedding
+//! model's download (docs/adr/0021).
 //!
-//! Everything that may wait (the keychain, `ant`, the network) is meant to
-//! run off the UI thread.
+//! Everything that may wait (the keychain, `ant`, `claude`, the network)
+//! is meant to run off the UI thread.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use monk_agent::claude_code;
 use monk_agent::{AgentError, Client, Credentials, keychain};
 pub use monk_agent::{ModelInfo, Source};
 use monk_core::{AgentConfig, Config, EmbedConfig};
@@ -39,11 +41,26 @@ pub struct AiStatus {
     /// A key for this provider is in the keychain; `None` when the
     /// keychain cannot be reached.
     pub saved_key: Option<bool>,
+    /// For `claude-code` and `auto`: Claude Code's sign-in in words, or
+    /// why it cannot be used. `None` for the other providers.
+    pub claude_code: Option<Result<String, String>>,
 }
 
 impl AiStatus {
-    /// One line for the page: `Claude API at …, key from …`.
+    /// Claude Code answers: it was chosen, or `auto` found it signed in.
+    pub fn uses_claude_code(&self) -> bool {
+        matches!(self.claude_code, Some(Ok(_)))
+    }
+
+    /// One line for the page: `Claude API at …, key from …`, or Claude
+    /// Code's sign-in.
     pub fn summary(&self) -> String {
+        match &self.claude_code {
+            Some(Ok(how)) => return format!("Claude Code on this machine, signed in with {how}."),
+            // Chosen, and not usable: nothing else will answer.
+            Some(Err(why)) if self.endpoint.is_err() => return format!("{why}."),
+            _ => {}
+        }
         let server = if self.sglang {
             "SGLang"
         } else if self.local {
@@ -55,9 +72,14 @@ impl AiStatus {
             Ok(url) => format!("{server} at {url}"),
             Err(why) => return why.clone(),
         };
-        match &self.credentials {
+        let line = match &self.credentials {
             Ok(src) => format!("{at}; credentials: {}.", src.describe()),
             Err(why) => format!("{at}. {why}"),
+        };
+        match &self.claude_code {
+            // `auto` without Claude Code.
+            Some(Err(why)) => format!("{why}, so: {line}"),
+            _ => line,
         }
     }
 }
@@ -65,6 +87,13 @@ impl AiStatus {
 /// The status of `agent`. Reads the keychain and may run `ant`: call it
 /// off the UI thread.
 pub fn status(agent: &AgentConfig) -> AiStatus {
+    let code = (agent.is_claude_code() || agent.is_auto())
+        .then(|| claude_code::status().map(|s| s.sign_in));
+    status_with(agent, code)
+}
+
+/// [`status`] with Claude Code's state already known.
+fn status_with(agent: &AgentConfig, claude_code: Option<Result<String, String>>) -> AiStatus {
     let env = std::env::var("ANTHROPIC_BASE_URL").ok();
     AiStatus {
         local: agent.is_local(),
@@ -74,15 +103,25 @@ pub fn status(agent: &AgentConfig) -> AiStatus {
         credentials: Credentials::for_agent(agent)
             .map(|(_, src)| src)
             .map_err(|e| e.to_string()),
-        saved_key: keychain::get(keychain::account(&agent.provider))
+        saved_key: keychain::get(keychain::account(agent.api_provider()))
             .ok()
             .map(|k| k.is_some()),
+        claude_code,
     }
 }
 
 /// Ask `agent`'s server for its models. Nothing is saved; the answer, or
-/// what went wrong in words the page can show.
+/// what went wrong in words the page can show. Claude Code lists no
+/// models: for it (and for `auto` when it is signed in) the test is its
+/// sign-in, and the list is empty.
 pub fn test_connection(agent: &AgentConfig) -> Result<Vec<ModelInfo>, String> {
+    if agent.is_claude_code() || agent.is_auto() {
+        match claude_code::status() {
+            Ok(_) => return Ok(Vec::new()),
+            Err(why) if agent.is_claude_code() => return Err(why),
+            Err(_) => {}
+        }
+    }
     let (client, _) = monk_agent::connect(agent).map_err(|e| e.to_string())?;
     check(&client, agent)
 }
@@ -111,7 +150,7 @@ fn explain(agent: &AgentConfig, url: &str, e: &AgentError) -> String {
             "The server wants an API key: save its key below.".into()
         }
         (false, AgentError::Api { status: 401 | 403, .. }) => {
-            "The Claude API refused the credentials. Save a valid key below, or run `ant auth login`."
+            "The Claude API refused the credentials. Save a valid key below, run `ant auth login`, or sign in to Claude Code and choose it above."
                 .into()
         }
         (true, AgentError::Api { status: 404, .. }) => {
@@ -122,7 +161,25 @@ fn explain(agent: &AgentConfig, url: &str, e: &AgentError) -> String {
     }
 }
 
+/// Other agent programs a subscription may come with, found on this
+/// machine or not: shown on the page, not offered as model servers,
+/// because each writes files by itself, past Monk's review (docs/adr/0028).
+pub const OTHER_AGENTS: &[(&str, &[&str])] = &[
+    ("Antigravity CLI", &["agy"]),
+    ("Cursor CLI", &["cursor-agent"]),
+    ("Grok Build", &["grok"]),
+];
+
+/// Which of [`OTHER_AGENTS`] are installed: each name and its program.
+pub fn other_agents() -> Vec<(&'static str, Option<PathBuf>)> {
+    OTHER_AGENTS
+        .iter()
+        .map(|(name, programs)| (*name, programs.iter().find_map(|p| claude_code::find(p))))
+        .collect()
+}
+
 /// Keep `key` as `provider`'s API key in the system keychain.
+/// (`auto` keeps the Claude API's.)
 pub fn save_key(provider: &str, key: &str) -> Result<(), String> {
     keychain::set(keychain::account(provider), key).map_err(|e| e.to_string())
 }
@@ -255,6 +312,7 @@ mod tests {
         assert!(explain(&local, "u", &api(401)).contains("save its key"));
         let claude = AgentConfig::default();
         assert!(explain(&claude, "u", &api(401)).contains("ant auth login"));
+        assert!(explain(&claude, "u", &api(401)).contains("Claude Code"));
         assert!(explain(&claude, "u", &api(500)).contains("500"));
         let sglang = AgentConfig {
             provider: "sglang".into(),
@@ -262,6 +320,44 @@ mod tests {
         };
         let down = AgentError::Http("refused".into());
         assert!(explain(&sglang, "u", &down).contains("Start it below"));
+    }
+
+    #[test]
+    fn the_summary_names_claude_code_or_what_answers_instead() {
+        let code = AgentConfig {
+            provider: "claude-code".into(),
+            ..AgentConfig::default()
+        };
+        let ok = status_with(
+            &code,
+            Some(Ok("your Claude subscription (claude.ai)".into())),
+        );
+        assert!(ok.uses_claude_code());
+        assert_eq!(
+            ok.summary(),
+            "Claude Code on this machine, signed in with your Claude subscription (claude.ai)."
+        );
+        let missing = status_with(&code, Some(Err("Claude Code is not installed".into())));
+        assert!(!missing.uses_claude_code());
+        assert_eq!(missing.summary(), "Claude Code is not installed.");
+        // `auto` without Claude Code says what answers instead.
+        let auto = status_with(
+            &AgentConfig::default(),
+            Some(Err("Claude Code is not signed in".into())),
+        );
+        let s = auto.summary();
+        assert!(
+            s.starts_with(
+                "Claude Code is not signed in, so: Claude API at https://api.anthropic.com"
+            ),
+            "{s}"
+        );
+        // Other providers do not look for Claude Code.
+        let api = AgentConfig {
+            provider: "anthropic".into(),
+            ..AgentConfig::default()
+        };
+        assert!(status(&api).claude_code.is_none());
     }
 
     #[test]

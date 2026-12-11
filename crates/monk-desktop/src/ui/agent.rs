@@ -44,7 +44,11 @@ pub fn AgentPanel() -> Element {
             .unwrap_or_default()
     });
     let agent_cfg = agent_cfg();
-    let server = if agent_cfg.is_sglang() {
+    let server = if agent_cfg.is_claude_code() {
+        "Claude Code"
+    } else if agent_cfg.is_auto() {
+        "Claude Code or Claude API"
+    } else if agent_cfg.is_sglang() {
         "SGLang"
     } else if agent_cfg.is_local() {
         "local server"

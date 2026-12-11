@@ -33,14 +33,20 @@ pub fn Sidebar() -> Element {
         .next()
         .map(|c| c.to_uppercase().to_string())
         .unwrap_or_default();
-    let nav = [
+    // A project has no notes, graph or capture (docs/adr/0026).
+    let project = s.app.is_project();
+    let nav: Vec<_> = [
         ("search", "Search", "search.open"),
         ("today", "Today", "daily.open"),
         ("plus", "New note", "note.new"),
         ("graph", "Graph", "graph.open"),
         ("command", "Commands", "palette.open"),
         ("settings", "Settings", "settings.open"),
-    ];
+    ]
+    .into_iter()
+    .filter(|(_, _, id)| !project || monk_app::commands::in_project(id))
+    .collect();
+    let kind = if project { "project" } else { "vault" };
     let vault_key = key("vault.switch");
     let hide_key = key("sidebar.toggle");
     rsx! {
@@ -49,9 +55,9 @@ pub fn Sidebar() -> Element {
             div { class: "sidebar-head",
                 button {
                     class: "vault-switch",
-                    title: "{s.app.root().display()}\nSwitch vault ({vault_key})",
+                    title: "{s.app.root().display()} ({kind})\nSwitch vault or folder ({vault_key})",
                     onclick: move |_| { let mut m = ui.modal; m.set(Modal::Vaults); },
-                    span { class: "vault-badge", "aria-hidden": "true", "{initial}" }
+                    span { class: if project { "vault-badge project" } else { "vault-badge" }, "aria-hidden": "true", "{initial}" }
                     span { class: "vault-name", "{s.name}" }
                     Icon { name: "updown" }
                 }
@@ -63,7 +69,7 @@ pub fn Sidebar() -> Element {
                     Icon { name: "sidebar-left" }
                 }
             }
-            nav { class: "side-nav", "aria-label": "Vault actions",
+            nav { class: "side-nav", "aria-label": if project { "Project actions" } else { "Vault actions" },
                 for (icon, label, id) in nav {
                     {
                         let s = s.clone();
@@ -82,13 +88,15 @@ pub fn Sidebar() -> Element {
                     }
                 }
             }
-            // Dioxus honours keys only in lists: a list of one.
-            for k in [captured()] {
-                Capture { key: "{k}", focus: k > 0, on_done: move |()| captured += 1 }
+            if !project {
+                // Dioxus honours keys only in lists: a list of one.
+                for k in [captured()] {
+                    Capture { key: "{k}", focus: k > 0, on_done: move |()| captured += 1 }
+                }
+                panes::Widgets {}
             }
-            panes::Widgets {}
             div { class: "section-title", "Files" }
-            nav { class: "files", "aria-label": "Files in the vault",
+            nav { class: "files", "aria-label": if project { "Files in the project" } else { "Files in the vault" },
                 for f in files.into_iter().filter(|f| !hidden(&collapsed, &f.path)) {
                     {
                         let depth = f.path.matches('/').count();
@@ -144,11 +152,13 @@ pub fn Sidebar() -> Element {
     }
 }
 
-/// Whether `path` is inside a closed folder.
+/// Whether `path` is inside a closed folder. Looks up each folder above
+/// it, so a project with thousands of closed folders stays quick.
 fn hidden(collapsed: &std::collections::BTreeSet<String>, path: &str) -> bool {
-    collapsed.iter().any(|c| {
-        path.len() > c.len() && path.starts_with(c.as_str()) && path.as_bytes()[c.len()] == b'/'
-    })
+    !collapsed.is_empty()
+        && path
+            .match_indices('/')
+            .any(|(i, _)| collapsed.contains(&path[..i]))
 }
 
 /// The inner edge of a side: drag to resize it, double-click for its
@@ -176,14 +186,18 @@ pub(crate) fn Resizer(which: Which) -> Element {
 pub fn RightPanel() -> Element {
     let s = use_context::<Session>();
     let ui = use_context::<Ui>();
-    let panel = *ui.panel.read();
+    let project = s.app.is_project();
+    let panel = match *ui.panel.read() {
+        p if project && !p.in_project() => Panel::Search,
+        p => p,
+    };
     let mut tab = ui.panel;
     let width = ui.appearance.read().panel.width;
     rsx! {
         aside { class: "panel", style: "width: {width}px",
             Resizer { which: Which::Panel }
             div { class: "tabs panel-tabs",
-                for (p, label) in Panel::ALL {
+                for (p, label) in Panel::ALL.into_iter().filter(|(p, _)| !project || p.in_project()) {
                     button {
                         key: "{label}",
                         class: if panel == p { "tab active" } else { "tab" },
@@ -200,6 +214,8 @@ pub fn RightPanel() -> Element {
                 Panel::Tags => rsx! { panes::Tags {} },
                 Panel::Bookmarks => rsx! { panes::Bookmarks {} },
                 Panel::History => rsx! { panes::History {} },
+                Panel::Search if project || ui.grep.read().title.is_some() => rsx! { crate::ui::search::ProjectSearch {} },
+                Panel::Problems => rsx! { crate::ui::code::Problems {} },
                 Panel::Search => rsx! { Search { s: s.clone() } },
                 Panel::Agent => rsx! { crate::ui::agent::AgentPanel {} },
             }

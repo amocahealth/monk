@@ -1,6 +1,6 @@
 # 0027. Code editing: tree-sitter in Rust, language servers over LSP, extensions from Open VSX used declaratively
 
-- Status: Accepted (the code editor is in; language servers and extensions are planned in PLAN.md)
+- Status: Accepted (the code editor and language servers are in; extensions are planned in PLAN.md)
 - Date: 2026-12-12
 
 ## Context
@@ -45,8 +45,16 @@ Facts that shape the choice:
   `monk-vault` (hash-checked, atomic, history first). A file is text the
   editor opens by its name (`monk_vault::TEXT_EXTS`, `TEXT_NAMES`), up to
   5 MB and valid UTF-8.
-- **Code intelligence will come from language servers over LSP**, run as
-  child processes, only in a folder the user trusts (ADR 0026).
+- **Code intelligence comes from language servers over LSP**, run as
+  child processes, only in a folder the user trusts (ADR 0026). The client
+  is Monk's own (`monk-lsp`), on threads rather than an async runtime, with
+  the protocol's types from `lsp-types`. It offers UTF-8 positions and
+  falls back to UTF-16, and sends incremental changes when the server takes
+  them. Each server runs in its own process group so its children stop
+  with it. A server's edits (rename, code actions, its own `applyEdit`)
+  are never applied on arrival: they become file changes the user reviews,
+  saved hash-checked through `monk-vault`. Monk finds servers on `PATH` or
+  where `code.toml` says; it does not download them.
 - **Extensions will come from Open VSX, never the Visual Studio
   Marketplace, and are used declaratively.** Monk reads what an extension
   declares (its bundled language server, language settings, snippets,
@@ -59,7 +67,11 @@ Facts that shape the choice:
 ## Consequences
 
 - Code files open, colour, edit with several cursors and save today, with
-  no extension and no network.
+  no extension and no network. With a server on `PATH` and a trusted
+  folder, they also get problems, completion, hover, navigation, rename and
+  formatting.
+- A server is a program the user installed, with the user's rights. Trust
+  limits where it starts, not what it does once started.
 - Each bundled grammar adds to the binary (about 13 grammars), and its
   query decides the colours: TOML's query, for one, colours keys as types.
 - Extension features that need VS Code's API (commands, webviews, custom

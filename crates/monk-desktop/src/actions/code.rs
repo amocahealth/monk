@@ -12,13 +12,13 @@ use crate::bridge;
 use crate::session::Session;
 use crate::state::{CodeBar, Ui, View};
 
-use super::schedule_save;
 use super::source::now_ms;
+use super::{lsp, schedule_save};
 
 /// Run `f` on the model of the open code file, made first if there is
 /// none or it holds another file. If the file's text changed under it (a
 /// reload from disk), the model follows with the cursors kept.
-fn with_code<R>(mut ui: Ui, f: impl FnOnce(&mut CodeEditor) -> R) -> Option<R> {
+pub(crate) fn with_code<R>(mut ui: Ui, f: impl FnOnce(&mut CodeEditor) -> R) -> Option<R> {
     let doc = ui.note().filter(|n| n.is_code())?;
     let mut slot = ui.code.write();
     let other = slot.as_ref().is_none_or(|(path, _)| *path != doc.path);
@@ -33,8 +33,8 @@ fn with_code<R>(mut ui: Ui, f: impl FnOnce(&mut CodeEditor) -> R) -> Option<R> {
     Some(f(code))
 }
 
-/// Draw the model again: chunks and the caret's place.
-fn redraw(mut ui: Ui) {
+/// Draw the model again: chunks, the caret's place, the list under it.
+pub(crate) fn redraw(mut ui: Ui) {
     let drawn = with_code(ui, |c| {
         let (line, col) = c.caret();
         (c.view(), (line, col, c.cursors()))
@@ -43,18 +43,31 @@ fn redraw(mut ui: Ui) {
         ui.code_chunks.set(chunks);
         ui.code_caret.set(caret);
     }
+    let list = lsp::list_view(ui);
+    if *ui.code_list.peek() != list {
+        ui.code_list.set(list);
+    }
 }
 
 /// Act on a step: its edits go to the file's text (and a save is
 /// scheduled), its reset to the page, and the view is drawn again.
-fn finish(s: &Session, mut ui: Ui, step: Step) {
+pub(crate) fn finish(s: &Session, mut ui: Ui, step: Step) {
     if !step.edits.is_empty() {
-        {
+        let before = {
             let mut view = ui.view.write();
-            if let View::Note(doc) = &mut *view {
-                doc.text = monk_editor::engine::apply_edits(&doc.text, &step.edits);
+            match &mut *view {
+                View::Note(doc) => {
+                    let before = doc.text.clone();
+                    doc.text = monk_editor::engine::apply_edits(&doc.text, &step.edits);
+                    Some((doc.path.clone(), before))
+                }
+                _ => None,
             }
+        };
+        if let Some((path, before)) = before {
+            lsp::changed(s, &path, &before, &step.edits);
         }
+        lsp::hover_off(ui);
         schedule_save(s, ui);
     }
     if let Some(r) = &step.reset {
@@ -69,8 +82,13 @@ fn finish(s: &Session, mut ui: Ui, step: Step) {
 }
 
 /// A code file was shown (opened, or reloaded from disk): build what to
-/// draw before the view is on the page.
-pub(crate) fn opened(ui: Ui) {
+/// draw before the view is on the page, and tell its language server.
+pub(crate) fn opened(s: &Session, mut ui: Ui) {
+    ui.code_hover.set(None);
+    ui.code_list.set(None);
+    if let Some(doc) = ui.note().filter(|n| n.is_code()) {
+        lsp::shown(s, ui, &doc.path, &doc.text);
+    }
     redraw(ui);
 }
 
@@ -104,21 +122,43 @@ pub(crate) fn key(s: &Session, mut ui: Ui, e: &KeyboardEvent) {
         e.prevent_default();
         e.stop_propagation();
     }
-    match &step.ui {
-        Some(monk_editor::code::Action::Find { .. }) => ui.code_bar.set(Some(CodeBar::Find)),
-        Some(monk_editor::code::Action::GoToLine) => ui.code_bar.set(Some(CodeBar::GoTo)),
+    use monk_editor::code::Action as A;
+    let ask = step.ui.clone();
+    match &ask {
+        Some(A::Find { .. }) => ui.code_bar.set(Some(CodeBar::Find)),
+        Some(A::GoToLine) => ui.code_bar.set(Some(CodeBar::GoTo)),
         _ => {}
     }
-    if press.key == "Escape" && step.handled {
-        ui.code_bar.set(None);
+    if press.key == "Escape" {
+        lsp::hover_off(ui);
+        if step.handled {
+            ui.code_bar.set(None);
+        }
     }
+    let edited = !step.edits.is_empty();
     finish(s, ui, step);
+    match ask {
+        Some(A::Accept) => lsp::accept(s, ui),
+        Some(A::Complete) => lsp::complete(s, ui, None),
+        Some(A::Hover | A::NextProblem { .. }) => lsp::hover_caret(s, ui),
+        Some(A::Definition) => lsp::definition(s, ui, None),
+        Some(A::References) => lsp::references(s, ui),
+        Some(A::Rename) => lsp::rename_start(s, ui),
+        Some(A::Format) => lsp::format(s, ui),
+        Some(A::CodeActions) => lsp::code_actions(s, ui),
+        _ if edited => lsp::typed(s, ui, false),
+        _ => {}
+    }
 }
 
 /// The hidden textarea's `input`: typing, a paste or a cut.
 pub(crate) fn input(s: &Session, ui: Ui, value: &str) {
     if let Some(step) = with_code(ui, |c| c.input(value, now_ms())) {
+        let edited = !step.edits.is_empty();
         finish(s, ui, step);
+        if edited {
+            lsp::typed(s, ui, true);
+        }
     }
 }
 
@@ -135,26 +175,46 @@ pub(crate) fn composing(ui: Ui, data: Option<&str>) {
 pub(crate) fn composed(s: &Session, ui: Ui, data: &str) {
     if let Some(step) = with_code(ui, |c| c.composition_end(data, now_ms())) {
         finish(s, ui, step);
+        lsp::typed(s, ui, true);
     }
 }
 
-/// A report from the page: a reset's answer, a click or a drag.
+/// A report from the page: a reset's answer, a click or a drag, or the
+/// pointer resting over the text (`h:`) or leaving it (`hx`).
 pub(crate) fn report(s: &Session, ui: Ui, value: &str) {
     let now = now_ms();
+    if value == "hx" {
+        return lsp::hover_off(ui);
+    }
+    let parts: Vec<&str> = value.split(':').collect();
+    let place = |c: &CodeEditor| -> Option<usize> {
+        let line = parts.get(1)?.parse().ok()?;
+        let at = match *parts.get(2)? {
+            "e" => None,
+            n => Some(n.parse().ok()?),
+        };
+        let units = parts.get(3)?.parse().ok()?;
+        Some(c.offset(line, at, units))
+    };
+    if parts.first() == Some(&"h") {
+        let found = with_code(ui, |c| {
+            let at = place(c)?;
+            let line: usize = parts.get(1)?.parse().ok()?;
+            let buf = c.editor().buffer();
+            let col = buf.slice(buf.line_start(line), at).chars().count();
+            Some((at, line, col))
+        })
+        .flatten();
+        if let Some((at, line, col)) = found {
+            lsp::hover_at(s, ui, at, line, col);
+        }
+        return;
+    }
+    let mut jump = None;
     let step = with_code(ui, |c| {
         if value.starts_with("ack:") || value.starts_with("nack:") {
             return c.answer(value, now);
         }
-        let parts: Vec<&str> = value.split(':').collect();
-        let place = |c: &CodeEditor| -> Option<usize> {
-            let line = parts.get(1)?.parse().ok()?;
-            let at = match *parts.get(2)? {
-                "e" => None,
-                n => Some(n.parse().ok()?),
-            };
-            let units = parts.get(3)?.parse().ok()?;
-            Some(c.offset(line, at, units))
-        };
         match parts.first() {
             Some(&"c") => {
                 let Some(at) = place(c) else {
@@ -162,7 +222,12 @@ pub(crate) fn report(s: &Session, ui: Ui, value: &str) {
                 };
                 let count = parts.get(4).and_then(|n| n.parse().ok()).unwrap_or(1u8);
                 let flag = |i: usize| parts.get(i) == Some(&"1");
-                c.click(at, count.clamp(1, 3), flag(5), flag(6), now)
+                c.show_completion(None);
+                if flag(7) {
+                    // Ctrl+click: go to the definition.
+                    jump = Some(at);
+                }
+                c.click(at, count.clamp(1, 3), flag(5), flag(6) && !flag(7), now)
             }
             Some(&"d") => match place(c) {
                 Some(at) => c.drag(at, now),
@@ -173,6 +238,12 @@ pub(crate) fn report(s: &Session, ui: Ui, value: &str) {
     });
     if let Some(step) = step {
         finish(s, ui, step);
+    }
+    if jump.is_some() || parts.first() == Some(&"c") {
+        lsp::hover_off(ui);
+    }
+    if let Some(at) = jump {
+        lsp::definition(s, ui, Some(at));
     }
 }
 
@@ -250,6 +321,15 @@ pub(crate) fn close_bar(mut ui: Ui) {
 }
 
 /// "Go to line": `line` or `line:column`.
+/// Put the caret of the open code file at `line`:`column` (both from 1)
+/// and show it, for a search result.
+pub(crate) fn reveal(s: &Session, ui: Ui, line: usize, column: usize) {
+    if let Some(step) = with_code(ui, |c| c.go_to(line, column)) {
+        finish(s, ui, step);
+        focus(ui);
+    }
+}
+
 pub(crate) fn go_to(s: &Session, mut ui: Ui, target: &str) {
     let mut parts = target.trim().split([':', ',']);
     let Some(line) = parts.next().and_then(|l| l.trim().parse::<usize>().ok()) else {

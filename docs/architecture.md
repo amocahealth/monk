@@ -28,8 +28,9 @@ are tested without them.
 | `monk-memory` | done | Promote to and recall from Neo4j (HTTP Query API; `relate push` from a staging store) | Delete a note in Neo4j; write in a recall |
 | `monk-agent` | done | Claude Messages API loop (raw HTTPS, SSE, retries), tools, approvals and their log, sessions, the MCP server and its queue of proposals, evals | Write without an approved, recorded proposal |
 | `monk-embed` | done | Cut notes into chunks; embed them with the local Model2Vec model or the hashed fallback; fetch the pinned model on request ([ADR 0012](adr/0012-embedding-provider.md)) | Download anything on its own |
-| `monk-app` | done | The app's core, no GUI: vault state, hash-checked saves, `.base` views, capture, watching, graph sync, appearance and Obsidian themes | Write except through `monk-vault`'s checked paths; go online except when the user opens the theme store or installs a theme |
-| `monk-editor` | done | The editor model, no GUI: blocks, moves, turn into, live-preview rendering, slash menu, fuzzy matching; the code editor's model, languages and find ([code-editor.md](code-editor.md)) | Do I/O |
+| `monk-app` | done | The app's core, no GUI: vault state, hash-checked saves, `.base` views, capture, watching, graph sync, appearance and Obsidian themes, projects, the window's language servers | Start a language server in a folder that is not trusted; write except through `monk-vault`'s checked paths; go online except when the user opens the theme store or installs a theme |
+| `monk-editor` | done | The editor model, no GUI: blocks, moves, turn into, live-preview rendering, slash menu, fuzzy matching; the code editor's model, languages, find, the completion list and snippets ([code-editor.md](code-editor.md)) | Do I/O |
+| `monk-lsp` | done | The Language Server Protocol client: start a server, JSON-RPC over its stdio, UTF-8 and UTF-16 positions, document sync, answers to the server's own requests; the known servers and their roots ([code-editor.md](code-editor.md#language-servers)) | Start a server by itself (the app decides, in a trusted folder); write files (a server's edits come back as data) |
 | `monk-desktop` | done | The `monk-app` window (Dioxus): draws state, forwards events ([app.md](app.md)) | Hold logic that belongs in `monk-app` or `monk-editor`; let the page load anything from the network |
 
 ## Data flow
@@ -100,12 +101,19 @@ those whose target would change. Before any of these writes, the version
 being replaced goes to `monk_vault::history` (`.monk/history/`, [ADR
 0008](adr/0008-history-snapshots.md)).
 
+A folder opened as a project (`Vault::open_project`, [ADR
+0026](adr/0026-projects.md)) takes the same paths, but its history, trash and
+trash log live in its state folder in the user's data folder, so nothing but
+the user's edits is written into it. `Vault::replace` writes a reviewed
+replace across files the same way: hash-checked, history first.
+
 ### Watching (`monk watch`)
 
 `monk_vault::VaultWatcher` wraps the platform file watcher (`notify`). It drops
 events under `.monk/`, which matters because Relate writes there on every sync
 and would otherwise re-trigger the watcher forever. It also drops other state
-folders and editor noise, and hands out debounced batches. Each batch triggers
+folders and editor noise (and, for a project, paths its own `.gitignore`
+covers), and hands out debounced batches. Each batch triggers
 the same `index_vault` as `monk index`: a full scan, with unchanged notes
 skipped by hash. Monk doesn't trust individual events, because editors save in
 very different ways (atomic rename, truncate-and-write, swap files); re-scanning
@@ -197,6 +205,7 @@ as Claude asks for them; write tools (`propose_edit`, `create_note`,
 | Packages (`.deb`, `.dmg`, Windows installer) that bundle `relate` | One install gives a working app, graph included; a `relate` on `PATH` still wins | [0017](adr/0017-distribution-and-the-relate-dependency.md) |
 | The agent on a local Anthropic-compatible server (LM Studio, Ollama), keys in the OS keychain | Offline answers with notes kept on the machine, without OpenAI-format shims; no secret in the synced vault | [0021](adr/0021-agent-providers-and-keychain.md) |
 | The app starts, watches and stops the user's SGLang install (Linux GPU) | A fast open-model server without bundling Python or CUDA; no orphaned GPU processes | [0022](adr/0022-managed-sglang-server.md) |
+| The agent can run as Claude Code (`claude -p`) under its own sign-in, with no tools but Monk's MCP server (`monk-app --mcp`) | Use a Claude subscription with no key, without Monk reading credentials or Claude Code writing the vault | [0028](adr/0028-claude-code-provider.md) |
 | Source mode on a Rust editor engine (rope, cursors, undo, tree-sitter) | Undo and Vim that survive a redraw; colours and several cursors from Rust, tested without a GUI | [0023](adr/0023-rust-editor-engine.md) |
 | Obsidian themes through their variables only; app-wide appearance | Most of a theme's look without running its rules against a different DOM; nothing a theme says can load | [0025](adr/0025-obsidian-themes-and-appearance.md) |
 | Any folder as a project, state kept outside it; trust before language servers | A repository stays clean; opening a folder runs nothing | [0026](adr/0026-projects.md) |

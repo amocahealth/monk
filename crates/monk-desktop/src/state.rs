@@ -35,6 +35,78 @@ pub(crate) enum CodeBar {
     Find,
     /// Go to a line.
     GoTo,
+    /// Rename the symbol under the caret (F2).
+    Rename,
+}
+
+/// What the list under the caret holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ListKind {
+    /// Completions.
+    #[default]
+    Completion,
+    /// Code actions (Ctrl+.).
+    Actions,
+}
+
+/// The list under the caret, as drawn.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct CodeList {
+    pub kind: ListKind,
+    /// Kind, label, detail, struck through.
+    pub rows: Vec<(Option<&'static str>, String, Option<String>, bool)>,
+    pub selected: usize,
+    /// The selected item's documentation (Markdown, drawn as text).
+    pub doc: Option<String>,
+}
+
+/// What is shown about a place in the code: its problems and what the
+/// language server says of it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct CodeHover {
+    /// 0-based line, and column in characters, it is shown at.
+    pub line: usize,
+    pub col: usize,
+    /// Severity, message, source.
+    pub problems: Vec<(&'static str, String, Option<String>)>,
+    pub markdown: Option<String>,
+}
+
+/// The language servers, for the status bar and the trust banner.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct LspView {
+    /// `rust-analyzer: Indexing 40%`, or a server that stopped.
+    pub status: Option<String>,
+    /// The server waiting for the folder to be trusted.
+    pub trust: Option<String>,
+    /// Problems in the open file: errors, warnings.
+    pub errors: usize,
+    pub warnings: usize,
+}
+
+/// Edits a language server made across files (a rename, a code action),
+/// shown for review before anything is written.
+#[derive(Clone)]
+pub(crate) struct CodeReview {
+    pub title: String,
+    pub plan: Vec<monk_app::grep::FileChange>,
+    /// The server's question, when it asked for the edit itself.
+    pub reply: Option<std::sync::Arc<std::sync::Mutex<Option<monk_lsp::Reply>>>>,
+}
+
+impl std::fmt::Debug for CodeReview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CodeReview")
+            .field("title", &self.title)
+            .field("files", &self.plan.len())
+            .finish()
+    }
+}
+
+impl PartialEq for CodeReview {
+    fn eq(&self, other: &CodeReview) -> bool {
+        self.title == other.title && self.plan == other.plan
+    }
 }
 
 /// What the main pane shows.
@@ -126,6 +198,8 @@ pub(crate) enum Modal {
     Workspaces,
     /// The theme store: built-in, installed and community themes.
     Themes,
+    /// Edits across files from a language server, for review.
+    Review,
     /// The block menu, at the pointer.
     Menu {
         x: f64,
@@ -145,11 +219,12 @@ pub(crate) enum Panel {
     Bookmarks,
     History,
     Search,
+    Problems,
     Agent,
 }
 
 impl Panel {
-    pub(crate) const ALL: [(Panel, &'static str); 9] = [
+    pub(crate) const ALL: [(Panel, &'static str); 10] = [
         (Panel::Backlinks, "Backlinks"),
         (Panel::Outgoing, "Links"),
         (Panel::Mentions, "Mentions"),
@@ -158,8 +233,40 @@ impl Panel {
         (Panel::Bookmarks, "Bookmarks"),
         (Panel::History, "History"),
         (Panel::Search, "Search"),
+        (Panel::Problems, "Problems"),
         (Panel::Agent, "Agent"),
     ];
+
+    /// Whether a project shows the pane: it has no notes graph and no
+    /// agent (docs/adr/0026).
+    pub(crate) fn in_project(self) -> bool {
+        matches!(
+            self,
+            Panel::Outline | Panel::Bookmarks | Panel::History | Panel::Search | Panel::Problems
+        )
+    }
+}
+
+/// Search across files (a project's Search pane): what is asked, what was
+/// found so far, and a replace waiting for review.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Grep {
+    pub query: monk_editor::find::Query,
+    pub replacement: String,
+    /// Shown under the fields: a bad pattern, or how the search ended.
+    pub status: Option<String>,
+    /// Files with matches, sorted by path.
+    pub files: Vec<monk_app::grep::FileHits>,
+    pub running: bool,
+    /// Bumped by each search (and each keystroke): results of an older one
+    /// are dropped.
+    pub generation: u64,
+    /// Stops the running search.
+    pub stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// A replace across files, planned and shown for review.
+    pub review: Option<Vec<monk_app::grep::FileChange>>,
+    /// What the results are when they are not a search's (references).
+    pub title: Option<String>,
 }
 
 /// The block being edited: `from..to` of the note is shown as a textarea.
@@ -289,6 +396,26 @@ pub(crate) struct Ui {
     pub code_caret: Signal<(usize, usize, usize)>,
     /// The bar open over the code editor.
     pub code_bar: Signal<Option<CodeBar>>,
+    /// The list under the caret (completions, code actions).
+    pub code_list: Signal<Option<CodeList>>,
+    /// The completions behind the list, from the language server.
+    pub code_items: Signal<Vec<monk_app::lsp::Completion>>,
+    /// The code actions behind the list.
+    pub code_actions: Signal<Vec<monk_app::lsp::Action>>,
+    /// The list's completions are not all there: ask again as typing goes on.
+    pub code_incomplete: Signal<bool>,
+    /// Bumped by each request to the server: older answers are dropped.
+    pub code_req: Signal<u64>,
+    /// What is shown about a place (hover, a problem).
+    pub code_hover: Signal<Option<CodeHover>>,
+    /// The place a rename is for: byte offset, and the name now.
+    pub code_rename: Signal<Option<(usize, String)>>,
+    /// The language servers' state, for the status bar.
+    pub lsp: Signal<LspView>,
+    /// Every file's problems, for the Problems pane.
+    pub problems: Signal<Vec<(String, Vec<monk_app::lsp::Problem>)>>,
+    /// Edits across files waiting for review.
+    pub review: Signal<Option<CodeReview>>,
     /// The link whose note previews in a popover, and where.
     pub hover: Signal<Option<Hover>>,
     /// Bumped by every hover change; a delayed show or hide runs only if
@@ -319,6 +446,8 @@ pub(crate) struct Ui {
     pub theme_css: Signal<String>,
     /// Folders closed in the file tree.
     pub collapsed: Signal<std::collections::BTreeSet<String>>,
+    /// Search across files, in a project.
+    pub grep: Signal<Grep>,
     /// A side being resized: which, where the drag started, its width then.
     pub resizing: Signal<Option<(monk_app::appearance::Which, f64, u32)>>,
     /// When the last Ctrl+scroll zoom step happened.
@@ -354,6 +483,16 @@ impl Ui {
             code_chunks: use_signal(Vec::new),
             code_caret: use_signal(|| (0, 0, 1)),
             code_bar: use_signal(|| None),
+            code_list: use_signal(|| None),
+            code_items: use_signal(Vec::new),
+            code_actions: use_signal(Vec::new),
+            code_incomplete: use_signal(|| false),
+            code_req: use_signal(|| 0),
+            code_hover: use_signal(|| None),
+            code_rename: use_signal(|| None),
+            lsp: use_signal(LspView::default),
+            problems: use_signal(Vec::new),
+            review: use_signal(|| None),
             hover: use_signal(|| None),
             hover_gen: use_signal(|| 0),
             save_gen: use_signal(|| 0),
@@ -369,6 +508,7 @@ impl Ui {
             }),
             theme_css: use_signal(String::new),
             collapsed: use_signal(Default::default),
+            grep: use_signal(Grep::default),
             resizing: use_signal(|| None),
             zoomed_at: use_signal(|| None),
             scope: current_scope_id(),

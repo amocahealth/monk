@@ -31,6 +31,15 @@ pub(crate) fn refocus() {
     );
 }
 
+/// Focus the Search pane's field, its text selected, once it is drawn:
+/// Ctrl+Shift+F works whether the pane was showing or not.
+pub(crate) fn focus_search() {
+    document::eval(
+        "setTimeout(() => { const f = document.querySelector('.panel input.search'); \
+           if (f) { f.focus(); f.select(); } }, 0);",
+    );
+}
+
 /// Once per page: a key pressed while focus is on the page body (the
 /// focused element went away, as a button does when what it did removes
 /// it) is given to the window's root, so the shortcuts and Escape still
@@ -123,13 +132,30 @@ pub(crate) fn watch_code() {
            document.addEventListener('mousedown', (e) => { \
              if (e.button !== 0 || !e.target.closest || !e.target.closest('.code-lines')) return; \
              const p = pos(e); if (!p) return; e.preventDefault(); down = true; \
-             send('c:' + p + ':' + e.detail + ':' + (e.shiftKey ? 1 : 0) + ':' + (e.altKey ? 1 : 0)); \
+             send('c:' + p + ':' + e.detail + ':' + (e.shiftKey ? 1 : 0) + ':' + (e.altKey ? 1 : 0) + ':' + ((e.ctrlKey || e.metaKey) ? 1 : 0)); \
              document.querySelector('textarea.code-input')?.focus({ preventScroll: true }); }); \
            document.addEventListener('mousemove', (e) => { \
              if (!down) return; if (!(e.buttons & 1)) { down = false; return; } \
              const p = pos(e); if (!p || queued !== null) { queued = p ?? queued; return; } \
              queued = p; requestAnimationFrame(() => { send('d:' + queued); queued = null; }); }); \
-           document.addEventListener('mouseup', () => { down = false; }); }",
+           document.addEventListener('mouseup', () => { down = false; }); \
+           let rest = null; let shown = false; let last = ''; \
+           document.addEventListener('mousemove', (e) => { \
+             if (down || !e.target.closest) return; \
+             if (e.target.closest('.code-hover, .code-list')) { clearTimeout(rest); return; } \
+             clearTimeout(rest); \
+             if (!e.target.closest('.code-text')) { if (shown) { shown = false; last = ''; send('hx'); } return; } \
+             rest = setTimeout(() => { const p = pos(e); \
+               if (!p || p.indexOf(':e:') >= 0) { if (shown) { shown = false; last = ''; send('hx'); } return; } \
+               if (p !== last) { last = p; shown = true; send('h:' + p); } }, 450); }); \
+           document.addEventListener('mouseleave', () => { clearTimeout(rest); if (shown) { shown = false; last = ''; send('hx'); } }); }",
+    );
+}
+
+/// Put the keyboard back in the code view.
+pub(crate) fn code_focus() {
+    document::eval(
+        "document.querySelector('textarea.code-input')?.focus({ preventScroll: true });",
     );
 }
 

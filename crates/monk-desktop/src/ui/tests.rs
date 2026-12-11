@@ -40,15 +40,45 @@ fn Harness(
     modal: Option<String>,
     #[props(default)] source: bool,
     #[props(default)] hover: Option<String>,
+    #[props(default)] then: Option<String>,
 ) -> Element {
     let s = use_context::<Session>();
     let ui = Ui::provide();
     use_hook(|| {
+        actions::lsp::start(&s, ui);
         // First: opening a file closes any dialog.
         actions::refresh_lists(&s, ui);
+        if s.app.is_project() {
+            actions::project_start(ui);
+        }
         actions::restore_layout(&s, ui, open.as_deref());
         let mut m = ui.modal;
         match modal.as_deref() {
+            Some(q) if q.starts_with("grep:") => {
+                // `grep:<pattern>`: the project's search, found and shown
+                // (run here on this thread), with a replace by `X` up for
+                // review if the pattern ends in `!`.
+                let (pat, review) = match q["grep:".len()..].strip_suffix('!') {
+                    Some(p) => (p, true),
+                    None => (&q["grep:".len()..], false),
+                };
+                let query = monk_editor::find::Query::plain(pat);
+                let re = query.compile().unwrap();
+                let found = std::sync::Mutex::new(Vec::new());
+                let stop = std::sync::atomic::AtomicBool::new(false);
+                monk_app::grep::search(s.app.root(), &re, &stop, &|f| {
+                    found.lock().unwrap().push(f)
+                });
+                let mut files = found.into_inner().unwrap();
+                files.sort_by(|a, b| a.path.cmp(&b.path));
+                let paths: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
+                let mut g = ui.grep;
+                let mut g = g.write();
+                g.review = review.then(|| s.app.plan_replace(&paths, &re, "X", false).unwrap());
+                g.query = query;
+                g.files = files;
+                g.status = Some("found".into());
+            }
             Some("vaults") => m.set(Modal::Vaults),
             Some("settings") => m.set(Modal::Settings(monk_app::settings::Section::General)),
             Some("palette") => m.set(Modal::Palette),
@@ -91,6 +121,8 @@ fn Harness(
             actions::begin_edit(ui, first.from, first.to);
         }
     });
+    // Once the server has reported problems, `then` is done.
+    let ready = !ui.problems.read().is_empty();
     rsx! {
         Snippets {}
         panels::Sidebar {}
@@ -98,7 +130,93 @@ fn Harness(
         panels::RightPanel {}
         Modals {}
         markdown::HoverPreview {}
+        if ready && let Some(then) = then {
+            Then { then }
+        }
     }
+}
+
+/// Run `then` once, with the caret on the first `helper`: `complete`,
+/// `hover` or `rename:<new name>`.
+#[component]
+fn Then(then: String) -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    use_hook(|| {
+        let text = ui.note().map(|n| n.text).unwrap_or_default();
+        let at = text.find("helper").unwrap_or(0);
+        actions::code::with_code(ui, |c| c.select(at, at));
+        match then.split_once(':') {
+            Some(("rename", name)) => {
+                actions::lsp::rename_start(&s, ui);
+                actions::lsp::rename(&s, ui, name);
+            }
+            _ if then == "complete" => actions::lsp::complete(&s, ui, None),
+            _ if then == "hover" => actions::lsp::hover_caret(&s, ui),
+            _ => panic!("no step {then}"),
+        }
+    });
+    rsx! {}
+}
+
+/// Render the folder `root` opened as a project, its state in `data`.
+fn render_project(root: &Path, data: &Path, open: Option<&str>, modal: Option<&str>) -> String {
+    let session = Session::open_in(root, data).unwrap();
+    assert!(session.app.is_project());
+    let props = HarnessProps {
+        open: open.map(str::to_owned),
+        edit: false,
+        modal: modal.map(str::to_owned),
+        source: false,
+        hover: None,
+        then: None,
+    };
+    let mut dom = VirtualDom::new_with_props(Harness, props)
+        .with_root_context(session)
+        .with_root_context(vaults::RecentStore(Recent::new(data.join("cfg"))));
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+/// A small repository: code, a note, ignored build output.
+fn repository() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (p, text) in [
+        (
+            ".gitignore",
+            "target/
+",
+        ),
+        (
+            "Cargo.toml",
+            "[package]
+name = \"demo\"
+",
+        ),
+        (
+            "src/main.rs",
+            "fn main() {
+    let total = \"<b>1</b>\";
+}
+",
+        ),
+        (
+            "src/util.rs",
+            "pub fn total() {}
+",
+        ),
+        (
+            "target/debug/out.rs",
+            "let total = 0;
+",
+        ),
+        ("README.md", "# Demo\n\nThe total.\n"),
+    ] {
+        let path = dir.path().join(p);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    dir
 }
 
 fn render(vault: &Path, open: Option<&str>, edit: bool) -> String {
@@ -153,6 +271,7 @@ fn dom_with(
         modal: modal.map(str::to_owned),
         source: false,
         hover: None,
+        then: None,
     };
     let mut dom = VirtualDom::new_with_props(Harness, props)
         .with_root_context(session)
@@ -378,6 +497,33 @@ fn the_ai_page_offers_servers_a_test_and_a_key_field() {
 }
 
 #[test]
+fn the_ai_page_offers_claude_code_without_a_key_or_address() {
+    use monk_app::settings::Section;
+    let vault = example_vault();
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let html = settings_at(vault.path(), Section::Ai, &recent);
+    assert!(html.contains(">Auto<") && html.contains(">Claude Code<"));
+    assert!(html.contains("Other agents on this machine"));
+    assert!(html.contains("Antigravity CLI") && html.contains("Cursor CLI"));
+    assert!(html.contains("Grok Build"));
+    // `auto` may fall back to the Claude API: its key field stays.
+    assert!(html.contains("Save key"));
+
+    fs::write(
+        vault.path().join(".monk/config.toml"),
+        "[agent]\nprovider = \"claude-code\"\n",
+    )
+    .unwrap();
+    let html = settings_at(vault.path(), Section::Ai, &recent);
+    assert!(!html.contains("Save key"), "Claude Code signs in by itself");
+    assert!(
+        !html.contains("Server address"),
+        "and has no server address"
+    );
+    assert!(html.contains("installed and signed in"));
+}
+
+#[test]
 fn the_ai_page_runs_sglang_without_a_key() {
     use monk_app::settings::Section;
     let vault = example_vault();
@@ -559,6 +705,7 @@ fn source_mode_is_one_textarea_with_vim_status() {
         modal: None,
         source: true,
         hover: None,
+        then: None,
     };
     let mut dom = VirtualDom::new_with_props(Harness, props)
         .with_root_context(session)
@@ -585,6 +732,7 @@ fn a_hovered_link_previews_its_note() {
         modal: None,
         source: false,
         hover: Some("Second Brain".into()),
+        then: None,
     };
     let mut dom = VirtualDom::new_with_props(Harness, props)
         .with_root_context(session)
@@ -927,7 +1075,7 @@ fn the_agent_panel_asks_and_offers_the_mcp_queue() {
     assert!(html.contains("aria-label=\"Question for the agent\""));
     assert!(html.contains("writes only what you approve"));
     assert!(
-        html.contains("claude-opus-5-5 \u{b7} Claude API"),
+        html.contains("claude-opus-5-5 \u{b7} Claude Code or Claude API"),
         "the model and server"
     );
     assert!(html.contains("AI settings"));
@@ -1012,7 +1160,7 @@ fn the_appearance_page_offers_themes_mode_accent_and_zoom() {
     let vault = example_vault();
     let recent = Recent::new(vault.path().join(".monk/test-config"));
     let html = settings_at(vault.path(), Section::Appearance, &recent);
-    assert!(html.contains("Saved for every vault on this computer"));
+    assert!(html.contains("Saved for every vault and folder on this computer"));
     assert!(html.contains(">Marine</span>") && html.contains(">Classic</span>"));
     assert!(html.contains("theme-card on"), "the theme in use is marked");
     assert!(html.contains("Browse themes"));
@@ -1088,4 +1236,243 @@ fn a_binary_file_still_cannot_be_shown() {
     fs::write(vault.path().join("blob.bin"), [0u8, 159, 146, 150]).unwrap();
     let html = render(vault.path(), Some("blob.bin"), false);
     assert!(!html.contains("code-view"));
+}
+
+#[test]
+fn a_folder_without_monk_opens_as_a_project() {
+    let repo = repository();
+    let data = tempfile::tempdir().unwrap();
+    let html = render_project(repo.path(), data.path(), None, None);
+    assert!(html.contains("Files in the project"), "{html}");
+    assert!(html.contains("title=\"src\""), "folders are listed");
+    assert!(html.contains("title=\"Cargo.toml\""));
+    assert!(!html.contains("target"), ".gitignore is followed");
+    assert!(
+        !html.contains("title=\"src/main.rs\""),
+        "folders start closed"
+    );
+    // No notes features: capture, today, new note, graph, backlinks, agent.
+    for gone in [
+        "Quick capture",
+        ">Today<",
+        ">New note<",
+        ">Graph<",
+        ">Backlinks<",
+        ">Agent<",
+    ] {
+        assert!(!html.contains(gone), "{gone} is not in a project");
+    }
+    assert!(
+        html.contains("Search across files"),
+        "the search pane shows"
+    );
+    assert!(
+        html.contains("A folder open as a project: 5 files"),
+        "{html}"
+    );
+    // Nothing was written into the folder; the lock and the state are in
+    // the data folder.
+    assert!(!repo.path().join(".monk").exists() && !repo.path().join(".trash").exists());
+    let state = monk_app::project::state_dir_in(data.path(), repo.path());
+    assert!(state.join("app.lock").is_file() && state.join("folder.txt").is_file());
+}
+
+#[test]
+fn a_project_opens_code_and_its_settings_are_app_wide() {
+    let repo = repository();
+    let data = tempfile::tempdir().unwrap();
+    let html = render_project(repo.path(), data.path(), Some("src/main.rs"), None);
+    assert!(html.contains("class=\"code-view\""));
+    let html = render_project(repo.path(), data.path(), None, Some("settings"));
+    assert!(html.contains(">Appearance<") && html.contains(">About<"));
+    assert!(
+        !html.contains(">Graph<") && !html.contains(">AI<"),
+        "no vault config"
+    );
+    let html = render_project(repo.path(), data.path(), None, Some("palette"));
+    assert!(html.contains("Zoom in"));
+    assert!(!html.contains("Open the graph view") && !html.contains("today's daily note"));
+}
+
+#[test]
+fn search_across_files_shows_marked_lines_as_text() {
+    let repo = repository();
+    let data = tempfile::tempdir().unwrap();
+    let html = render_project(repo.path(), data.path(), None, Some("grep:total"));
+    for path in ["README.md", "src/main.rs", "src/util.rs"] {
+        assert!(
+            html.contains(&format!("title=\"{path}\"")),
+            "{path}: {html}"
+        );
+    }
+    assert!(!html.contains("out.rs"), "ignored files are not searched");
+    assert!(html.contains("<mark>total</mark>"));
+    assert!(html.contains("&#60;b&#62;1"), "code is text, never markup");
+    assert!(html.contains("class=\"grep-n\">2<"), "line numbers");
+}
+
+#[test]
+fn replace_across_files_is_reviewed_first() {
+    let repo = repository();
+    let data = tempfile::tempdir().unwrap();
+    let html = render_project(repo.path(), data.path(), None, Some("grep:total!"));
+    assert!(html.contains("3 replacements in 3 files"), "{html}");
+    assert!(html.contains("Replace in 3 files"));
+    assert!(html.contains("diff-line del") && html.contains("diff-line add"));
+    // Planning wrote nothing.
+    let main = fs::read_to_string(repo.path().join("src/main.rs")).unwrap();
+    assert!(main.contains("total"));
+}
+
+/// A Rust project with `rust-analyzer` on the given PATH, whose servers
+/// are the fake one (`monk_lsp::fake`): it reports an error at each `bad`.
+struct Served {
+    repo: tempfile::TempDir,
+    data: tempfile::TempDir,
+    bin: tempfile::TempDir,
+}
+
+fn served(trusted: bool) -> Served {
+    let repo = tempfile::tempdir().unwrap();
+    fs::create_dir_all(repo.path().join("src")).unwrap();
+    fs::write(
+        repo.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.path().join("src/main.rs"),
+        "fn main() {\n    bad();\n    helper();\n}\n\nfn helper() {}\n",
+    )
+    .unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let program = bin.path().join("rust-analyzer");
+    fs::write(&program, "#!/bin/sh\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    if trusted {
+        monk_app::project::Trust::new(data.path().join("cfg"))
+            .set(repo.path(), true)
+            .unwrap();
+    }
+    Served { repo, data, bin }
+}
+
+/// Render `src/main.rs` of a [`served`] project, run `then` once the
+/// server's problems are in, and wait for the page to pass `done`.
+fn render_served(
+    f: &Served,
+    then: Option<&str>,
+    modal: Option<&str>,
+    done: impl Fn(&str) -> bool,
+) -> String {
+    let cfg = f.data.path().join("cfg");
+    let path = f.bin.path().as_os_str().to_owned();
+    let session = Session::open_with(f.repo.path(), f.data.path(), |root, notify| {
+        let starter: monk_app::lsp::Starter = std::sync::Arc::new(|_spec, root, sink| {
+            monk_lsp::fake::start("utf-16", root, serde_json::Value::Null, sink).map(|(c, _)| c)
+        });
+        monk_app::lsp::Lsp::with(root, &cfg, Some(path), starter, notify)
+    })
+    .unwrap();
+    let props = HarnessProps {
+        open: Some("src/main.rs".into()),
+        edit: false,
+        modal: modal.map(str::to_owned),
+        source: false,
+        hover: None,
+        then: then.map(str::to_owned),
+    };
+    let mut dom = VirtualDom::new_with_props(Harness, props)
+        .with_root_context(session)
+        .with_root_context(vaults::RecentStore(Recent::new(cfg)));
+    dom.rebuild_in_place();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        dom.process_events();
+        dom.render_immediate_to_vec();
+        let html = dioxus_ssr::render(&dom);
+        if done(&html) || std::time::Instant::now() > deadline {
+            return html;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn an_untrusted_folder_asks_before_a_server_starts() {
+    let f = served(false);
+    let html = render_served(&f, None, None, |h| h.contains("trust-banner"));
+    assert!(html.contains("trust-banner"), "{html}");
+    assert!(html.contains("Trust it to start rust-analyzer?"));
+    assert!(html.contains(">Trust folder<") && html.contains(">Not now<"));
+    assert!(!html.contains("squiggle"), "no server, no problems");
+}
+
+#[test]
+fn problems_are_underlined_counted_and_listed() {
+    let f = served(true);
+    // Problems is pane 8.
+    let html = render_served(&f, None, Some("panel:8"), |h| h.contains("squiggle"));
+    assert!(
+        !html.contains("trust-banner"),
+        "a trusted folder is not asked"
+    );
+    assert!(html.contains("squiggle sq-error"), "{html}");
+    assert!(html.contains("gutter mark sq-error"));
+    assert!(html.contains("problems-count"));
+    assert!(html.contains("bad here"), "the pane lists the message");
+}
+
+#[test]
+fn completion_lists_the_servers_items() {
+    let f = served(true);
+    let html = render_served(&f, Some("complete"), None, |h| h.contains("code-list"));
+    assert!(html.contains("code-list"), "{html}");
+    for label in ["println!", "print", "fmt_all"] {
+        assert!(html.contains(&format!(">{label}<")), "{label}");
+    }
+}
+
+#[test]
+fn hover_shows_the_servers_words_as_text() {
+    let f = served(true);
+    let html = render_served(&f, Some("hover"), None, |h| h.contains("code-hover"));
+    assert!(html.contains("code-hover"), "{html}");
+    assert!(html.contains("fn helper()"));
+    assert!(
+        !html.contains("<code>helper</code>"),
+        "Markdown is drawn as text"
+    );
+}
+
+#[test]
+fn a_rename_is_reviewed_before_anything_is_written() {
+    let f = served(true);
+    let html = render_served(&f, Some("rename:assist"), None, |h| {
+        h.contains("Rename helper")
+    });
+    assert!(html.contains("Rename helper to assist"), "{html}");
+    assert!(html.contains("diff-line del") && html.contains("diff-line add"));
+    let main = fs::read_to_string(f.repo.path().join("src/main.rs")).unwrap();
+    assert!(main.contains("helper();"), "nothing written yet");
+}
+
+#[test]
+fn settings_code_lists_languages_and_trusted_folders() {
+    let f = served(true);
+    let n = monk_app::settings::Section::ALL
+        .iter()
+        .position(|s| *s == monk_app::settings::Section::Code)
+        .unwrap();
+    let html = render_served(&f, None, Some(&format!("settings:{n}")), |h| {
+        h.contains("Language servers")
+    });
+    assert!(html.contains("Start language servers"), "{html}");
+    assert!(html.contains(">Rust<") && html.contains("rust-analyzer"));
+    assert!(html.contains("This folder:") && html.contains(" trusted"));
 }

@@ -36,9 +36,9 @@ use crate::ui::vaults::RecentStore;
 /// packages install the same design as the desktop entry's icon.
 pub const APP_ICON: &[u8] = include_bytes!("../packaging/icons/hicolor/64x64/apps/monk.png");
 
-const USAGE: &str = "usage: monk-app [VAULT | monk://open?vault=NAME&note=PATH]\n\
-    Opens the Monk vault at VAULT, else $MONK_VAULT, else the vault around the current folder,\n\
-    else a window to pick or make one.";
+const USAGE: &str = "usage: monk-app [FOLDER | monk://open?vault=NAME&note=PATH]\n\
+    Opens FOLDER: a Monk vault, or any other folder as a project. Else $MONK_VAULT,\n\
+    else the vault around the current folder, else a window to pick or make one.";
 
 /// What the window shows first.
 #[derive(Debug, PartialEq)]
@@ -54,8 +54,21 @@ enum Start {
 }
 
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Claude Code starts the app this way for Monk's tools (MCP on stdio).
+    if let [flag, vault] = args.as_slice()
+        && flag == monk_app::mcp::FLAG
+    {
+        return match monk_app::mcp::serve(std::path::Path::new(vault)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("monk-app {flag}: {e}");
+                ExitCode::from(1)
+            }
+        };
+    }
     let recent = Recent::user();
-    let start = match start(std::env::args().skip(1).collect(), &recent) {
+    let start = match start(args, &recent) {
         Ok(start) => start,
         Err(msg) => {
             eprintln!("{msg}");
@@ -87,7 +100,7 @@ fn main() -> ExitCode {
         }
     };
     if let Err(e) = recent.touch(&root) {
-        eprintln!("monk-app: cannot remember this vault: {e}");
+        eprintln!("monk-app: cannot remember this folder: {e}");
     }
     let name = session.name.clone();
     let look = theme_css(recent.dir(), Some(&root));
@@ -326,7 +339,7 @@ mod tests {
                 .any(|v| v.iter().any(|(n, _)| n == name))
         };
         // Variables a rule sets for its own children.
-        let local = ["--callout-color", "--edge", "--gutter"];
+        let local = ["--callout-color", "--edge", "--gutter", "--sq"];
         for use_ in css.split("var(").skip(1) {
             let name = use_.split([',', ')']).next().unwrap().trim();
             assert!(defined(name) || local.contains(&name), "{name}");

@@ -1,11 +1,12 @@
-//! Other vaults: the welcome screen of a window with no vault (first run,
-//! or a vault that would not open), and the vault switcher (Ctrl+Shift+O).
-//! A vault always opens in a window of its own.
+//! Other vaults and folders: the welcome screen of a window with no vault
+//! (first run, or a vault that would not open), and the switcher
+//! (Ctrl+Shift+O). A vault or project always opens in a window of its own;
+//! a folder that is not a vault opens as a project (docs/adr/0026).
 
 use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
-use monk_app::recent::{Recent, RecentVault};
+use monk_app::recent::{FolderKind, Recent, RecentVault};
 
 use crate::open;
 use crate::session::Session;
@@ -72,7 +73,7 @@ pub fn Welcome() -> Element {
         main { class: "welcome", tabindex: "-1", onkeydown: zoom_keys,
             h1 { "Monk" }
             p { class: "muted",
-                "A second brain in a folder of Markdown notes. Pick a vault, or make one from any folder."
+                "A second brain in a folder of Markdown notes, and a code editor for any folder. Pick a vault, open a folder as a project, or make a vault from it."
             }
             if let Some(text) = notice() {
                 div { class: "notice", role: "alert", "{text}" }
@@ -93,7 +94,7 @@ pub fn VaultSwitcher() -> Element {
     let ui = use_context::<Ui>();
     let mut modal = ui.modal;
     rsx! {
-        div { class: "modal-title", "Vaults" }
+        div { class: "modal-title", "Vaults and folders" }
         VaultChooser {
             current: Some(s.app.root().to_path_buf()),
             on_opened: move |()| {
@@ -131,18 +132,24 @@ fn VaultChooser(
     rsx! {
         section { class: "vaults",
             if shown.is_empty() {
-                div { class: "muted", "No other vaults yet." }
+                div { class: "muted", "No other vaults or folders yet." }
             }
             for v in shown {
                 {
                     let path = v.path.clone();
                     let gone = !v.exists();
                     let shown_path = v.path.display().to_string();
+                    let (badge, badge_title) = match v.kind {
+                        FolderKind::Vault => ("vault", "A Monk vault"),
+                        FolderKind::Project => ("project", "A folder opened as a project"),
+                    };
                     let store = store_forget.clone();
                     rsx! {
                         div { key: "{shown_path}", class: if gone { "vault gone" } else { "vault" },
                             div { class: "vault-text",
-                                span { class: "vault-title", "{v.name}" }
+                                span { class: "vault-title", "{v.name}"
+                                    span { class: "kind-badge {badge}", title: "{badge_title}", "{badge}" }
+                                }
                                 span { class: "pick-path", title: "{shown_path}", "{shown_path}" }
                             }
                             if gone {
@@ -168,19 +175,18 @@ fn VaultChooser(
                 input {
                     class: "modal-input",
                     r#type: "text",
-                    placeholder: "A folder, e.g. ~/Notes",
-                    "aria-label": "Folder to open as a vault",
+                    placeholder: "A folder, e.g. ~/Notes or ~/code/app",
+                    "aria-label": "Folder to open",
                     oninput: move |e| folder.set(e.value()),
                 }
                 button {
+                    title: "A vault opens as a vault; any other folder opens as a project, and nothing is written into it",
                     onclick: move |_| {
                         let root = expand(&folder.peek());
                         match vault_state(&root) {
-                            Folder::Vault => open(root),
-                            Folder::Plain => on_error.call(format!(
-                                "{} is not a Monk vault yet: \"Make it a vault\" turns it into one",
-                                root.display()
-                            )),
+                            // A folder that is not a vault opens as a
+                            // project: nothing is written into it.
+                            Folder::Vault | Folder::Plain => open(root),
                             Folder::Missing => on_error.call(format!("There is no folder {}", root.display())),
                         }
                     },

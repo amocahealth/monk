@@ -21,14 +21,27 @@ use crate::ui::themes::ThemePreview;
 pub fn Settings(start: Section) -> Element {
     let s = use_context::<Session>();
     let ui = use_context::<Ui>();
+    // A project has no vault config: only the app-wide pages.
+    let project = s.app.is_project();
     let fields = use_hook({
         let root = s.app.root().to_path_buf();
-        move || settings::fields(&root).map_err(|e| e.to_string())
+        move || match project {
+            true => Ok(Vec::new()),
+            false => settings::fields(&root).map_err(|e| e.to_string()),
+        }
     });
     let edits = use_signal(BTreeMap::<String, String>::new);
     let mut review = use_signal(|| None::<ConfigChange>);
     let mut problem = use_signal(|| None::<String>);
-    let mut section = use_signal(|| start);
+    let mut section = use_signal(|| match project && !start.in_project() {
+        true => Section::Appearance,
+        false => start,
+    });
+    let sections: Vec<Section> = Section::ALL
+        .iter()
+        .copied()
+        .filter(|s| !project || s.in_project())
+        .collect();
 
     let fields = match fields {
         Ok(f) => f,
@@ -50,8 +63,8 @@ pub fn Settings(start: Section) -> Element {
         .collect();
     rsx! {
         div { class: "modal-title", "Settings" }
-        if here == Section::Appearance {
-            p { class: "muted", "Saved for every vault on this computer, and applied at once." }
+        if here.app_wide() {
+            p { class: "muted", "Saved for every vault and folder on this computer, and applied at once." }
         } else {
             p { class: "muted", "Saved in .monk/config.toml. Graph settings apply the next time the vault opens; AI settings, to the next question." }
         }
@@ -102,7 +115,7 @@ pub fn Settings(start: Section) -> Element {
         } else {
             div { class: "settings-layout",
                 nav { class: "settings-nav", "aria-label": "Settings sections",
-                    for sec in Section::ALL.iter().copied() {
+                    for sec in sections {
                         button {
                             key: "{sec.label()}",
                             class: if sec == here { "on" } else { "" },
@@ -117,6 +130,7 @@ pub fn Settings(start: Section) -> Element {
                         Section::Ai => rsx! { AiSettings { fields: on_page, edits } },
                         Section::Embeddings => rsx! { EmbedSettings { fields: on_page, edits } },
                         Section::Appearance => rsx! { AppearancePage {} },
+                        Section::Code => rsx! { CodePage {} },
                         Section::About => rsx! { About {} },
                         _ => rsx! {
                             for f in on_page {
@@ -129,8 +143,8 @@ pub fn Settings(start: Section) -> Element {
             if let Some(p) = problem() {
                 div { class: "notice", role: "alert", "{p}" }
             }
-            if here == Section::Appearance {
-                // Appearance applies as it changes: there is nothing to review.
+            if here.app_wide() {
+                // Applied as it changes: there is nothing to review.
                 div { class: "actions",
                     button { onclick: move |_| modal.set(Modal::None), "Done" }
                 }
@@ -404,6 +418,194 @@ fn SnippetList() -> Element {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// The code editor's language servers: on or off, the server for each
+/// language, the trusted folders, and the servers running with their logs.
+#[component]
+fn CodePage() -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let dir = ui.config_dir.read().clone();
+    let mut settings = use_signal({
+        let dir = dir.clone();
+        move || monk_app::code::CodeSettings::load(&dir)
+    });
+    let mut trusted = use_signal({
+        let dir = dir.clone();
+        move || monk_app::project::Trust::new(&dir).list()
+    });
+    let mut log_of = use_signal(|| None::<String>);
+    let path = std::env::var_os("PATH");
+    let current = settings.read().clone();
+    let rows = monk_app::code::rows(&current, path.as_ref());
+    let status = s.lsp.status();
+    let save = {
+        let (dir, s) = (dir.clone(), s.clone());
+        move |new: monk_app::code::CodeSettings| match new.save(&dir) {
+            Ok(()) => {
+                settings.set(new);
+                s.lsp.reload_settings();
+            }
+            Err(e) => ui.error(e.to_string()),
+        }
+    };
+    let here = s.lsp.root().to_path_buf();
+    let here_trusted = s.lsp.is_trusted();
+    let log = log_of().map(|name| (s.lsp.log(&name), name));
+    rsx! {
+        h3 { "Language servers" }
+        p { class: "muted",
+            "A language server gives code files their problems, completion, hover, go to definition, references and rename. Monk starts one only in a folder you trust, and finds it on your PATH unless you name one below."
+        }
+        label { class: "check",
+            input {
+                r#type: "checkbox",
+                checked: current.servers_enabled,
+                onchange: {
+                    let mut save = save.clone();
+                    move |e: FormEvent| {
+                        let mut new = settings.peek().clone();
+                        new.servers_enabled = e.checked();
+                        save(new);
+                    }
+                },
+            }
+            " Start language servers"
+        }
+        table { class: "code-servers",
+            thead {
+                tr {
+                    th { "Language" }
+                    th { "Server" }
+                    th { "Command" }
+                    th { "Off" }
+                }
+            }
+            tbody {
+                for row in rows {
+                    {
+                        let language = row.language;
+                        let name = monk_editor::lang::by_id(language).map_or(language, |l| l.name);
+                        let found = match &row.program {
+                            Some(p) => p.display().to_string(),
+                            None => "not found on PATH".to_owned(),
+                        };
+                        let (mut save_cmd, mut save_off) = (save.clone(), save.clone());
+                        rsx! {
+                            tr { key: "{language}",
+                                td { "{name}" }
+                                td {
+                                    div { "{row.servers.join(\", \")}" }
+                                    div { class: if row.program.is_some() { "muted small" } else { "muted small missing" }, "{found}" }
+                                }
+                                td {
+                                    input {
+                                        r#type: "text",
+                                        placeholder: "from PATH",
+                                        "aria-label": "Command for {name}",
+                                        initial_value: "{row.setting.command.clone().unwrap_or_default()}",
+                                        onchange: move |e| {
+                                            let mut new = settings.peek().clone();
+                                            let cmd = e.value().trim().to_owned();
+                                            new.servers.entry(language.to_owned()).or_default().command =
+                                                (!cmd.is_empty()).then_some(cmd);
+                                            save_cmd(new);
+                                        },
+                                    }
+                                }
+                                td {
+                                    input {
+                                        r#type: "checkbox",
+                                        "aria-label": "No server for {name}",
+                                        checked: row.setting.disabled,
+                                        onchange: move |e: FormEvent| {
+                                            let mut new = settings.peek().clone();
+                                            new.servers.entry(language.to_owned()).or_default().disabled = e.checked();
+                                            save_off(new);
+                                        },
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        h3 { "Trusted folders" }
+        p { class: "muted",
+            "Language servers run code from the folder they serve (build scripts, procedural macros). Kept in trust.toml in Monk's config folder."
+        }
+        div { class: "folder-row",
+            span { "This folder: {here.display()}" }
+            if here_trusted {
+                span { class: "muted", " trusted" }
+            } else {
+                button {
+                    onclick: {
+                        let s = s.clone();
+                        let dir = dir.clone();
+                        move |_| {
+                            crate::actions::lsp::trust(&s, ui, true);
+                            trusted.set(monk_app::project::Trust::new(&dir).list());
+                        }
+                    },
+                    "Trust this folder"
+                }
+            }
+        }
+        if trusted.read().is_empty() {
+            p { class: "muted", "No folder is trusted yet." }
+        }
+        for folder in trusted.read().clone() {
+            {
+                let dir = dir.clone();
+                let shown = folder.display().to_string();
+                rsx! {
+                    div { key: "{shown}", class: "folder-row",
+                        span { class: "mono", "{shown}" }
+                        button {
+                            onclick: move |_| {
+                                let t = monk_app::project::Trust::new(&dir);
+                                if let Err(e) = t.set(&folder, false) {
+                                    ui.error(e.to_string());
+                                }
+                                trusted.set(t.list());
+                            },
+                            "Remove"
+                        }
+                    }
+                }
+            }
+        }
+        h3 { "Running" }
+        if status.is_empty() {
+            p { class: "muted", "No language server runs in this window." }
+        }
+        for st in status {
+            {
+                let name = st.name.clone();
+                let state = match &st.state {
+                    monk_app::lsp::ServerState::Starting => "starting".to_owned(),
+                    monk_app::lsp::ServerState::Running(None) => "ready".to_owned(),
+                    monk_app::lsp::ServerState::Running(Some(b)) => b.clone(),
+                    monk_app::lsp::ServerState::Stopped(why) => why.clone(),
+                };
+                rsx! {
+                    div { key: "{st.name}-{st.root.display()}", class: "folder-row",
+                        span { "{st.name}" }
+                        span { class: "muted", " {state} in {st.root.display()}" }
+                        button { onclick: move |_| log_of.set(Some(name.clone())), "Log" }
+                    }
+                }
+            }
+        }
+        if let Some((lines, name)) = log {
+            div { class: "server-log", "aria-label": "Log of {name}",
+                pre { "{lines.join(\"\\n\")}" }
             }
         }
     }

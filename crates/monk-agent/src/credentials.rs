@@ -3,7 +3,8 @@
 //! system keychain from the app, then the `ant auth login` profile through
 //! `ant auth print-credentials --access-token`. A local model server gets
 //! only the key saved for it, or none: a Claude key never goes there.
-//! Never printed.
+//! `auto` uses the Claude API's; Claude Code (`claude-code`) signs in by
+//! itself and gets none from Monk (`crate::claude_code`). Never printed.
 
 use std::process::Command;
 
@@ -74,7 +75,12 @@ impl Credentials {
 
     /// Credentials for `cfg`'s provider, and where they came from.
     pub fn for_agent(cfg: &AgentConfig) -> Result<(Credentials, Source), AgentError> {
-        Credentials::from_sources(|k| std::env::var(k).ok(), saved, ant_token, &cfg.provider)
+        Credentials::from_sources(
+            |k| std::env::var(k).ok(),
+            saved,
+            ant_token,
+            cfg.api_provider(),
+        )
     }
 
     fn from_sources(
@@ -83,6 +89,11 @@ impl Credentials {
         ant: impl Fn() -> Result<String, String>,
         provider: &str,
     ) -> Result<(Credentials, Source), AgentError> {
+        if provider == monk_core::config::PROVIDER_CLAUDE_CODE {
+            return Err(AgentError::Credentials(
+                "Claude Code signs in by itself (`claude auth login`); Monk sends it no key".into(),
+            ));
+        }
         // Monk starts SGLang itself, with no key.
         if provider == monk_core::config::PROVIDER_SGLANG {
             return Ok((Credentials::None, Source::Nothing));
@@ -218,5 +229,24 @@ mod tests {
         let (c, src) = Credentials::from_sources(env, saved, ant, "sglang").unwrap();
         assert!(matches!(c, Credentials::None));
         assert_eq!(src, Source::Nothing);
+    }
+
+    #[test]
+    fn auto_uses_the_claude_key_and_claude_code_none() {
+        let saved = |a: &str| (a == "anthropic-api-key").then(|| "sk-saved".to_owned());
+        let auto = AgentConfig::default();
+        let (c, src) =
+            Credentials::from_sources(|_| None, saved, || Err("no".into()), auto.api_provider())
+                .unwrap();
+        assert!(matches!(c, Credentials::ApiKey(ref k) if k == "sk-saved"));
+        assert_eq!(src, Source::Keychain);
+        let e = Credentials::from_sources(
+            |_| Some("sk-env".into()),
+            saved,
+            || Ok("tok".into()),
+            "claude-code",
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("signs in by itself"), "{e}");
     }
 }

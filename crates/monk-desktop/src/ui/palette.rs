@@ -18,7 +18,14 @@ pub fn Palette() -> Element {
     let mut selected = use_signal(|| 0usize);
     let keys = Hotkeys::new(&s.app.config().app.hotkeys);
     let q = query.read().clone();
-    let shown: Vec<Command> = fuzzy_filter(&q, COMMANDS, |c| vec![c.name, c.id], COMMANDS.len())
+    // A project has no notes, graph or agent: their commands are left out.
+    let project = s.app.is_project();
+    let offered: Vec<Command> = COMMANDS
+        .iter()
+        .copied()
+        .filter(|c| !project || monk_app::commands::in_project(c.id))
+        .collect();
+    let shown: Vec<Command> = fuzzy_filter(&q, &offered, |c| vec![c.name, c.id], offered.len())
         .into_iter()
         .copied()
         .collect();

@@ -1,6 +1,7 @@
 # 0026. Any folder opens as a project; language servers run only in trusted folders
 
-- Status: Accepted (to be built; see PLAN.md, the code editor phase)
+- Status: Accepted. Projects are built; the trust prompt comes with the
+  language servers it guards (PLAN.md, the code editor phase).
 - Date: 2026-12-12
 
 ## Context
@@ -25,12 +26,16 @@ opened.
 - **Writes still go through `monk-vault`** (hash-checked, atomic, history
   first); only the history and trash folders move. Deletes go to the
   project's trash in the data folder, not to a `.trash/` in the repository.
-- **The file list follows `.gitignore`** (the `ignore` crate, ripgrep's walker)
-  and loads folders as they are opened.
-- **Workspace trust.** The first time a folder opens, Monk asks whether to
-  trust it. Only in a trusted folder (vault or project) do language servers
-  start. A restricted folder still opens and edits. Trusted folders are kept
-  in `<config>/trust.toml`.
+- **The file list follows `.gitignore`** (the `ignore` crate, ripgrep's walker).
+  It is listed whole, up to 100,000 entries, because the quick switcher and
+  search need every file; folders start closed, so the tree draws only what
+  is opened. The watcher skips paths the folder's own ignore rules cover, so
+  a build does not cause a re-scan per file.
+- **Workspace trust.** Only in a trusted folder (vault or project) do
+  language servers start. The first time a server would start in a folder,
+  Monk asks whether to trust it. A restricted folder still opens and edits.
+  Trusted folders are kept in `<config>/trust.toml`; trusting a folder
+  trusts the folders inside it.
 
 ## Consequences
 

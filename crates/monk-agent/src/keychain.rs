@@ -13,10 +13,12 @@ pub const SERVICE: &str = monk_core::brand::BUNDLE_ID;
 /// is moved to [`SERVICE`] the first time it is read.
 pub const LEGACY_SERVICE: &str = "monk";
 
-/// The keychain account holding `provider`'s key: the Claude API's, or
-/// the one for model servers on this machine.
+/// The keychain account holding `provider`'s key: the Claude API's (for
+/// `anthropic`, and `auto`, which falls back to it), or the one for model
+/// servers on this machine.
 pub fn account(provider: &str) -> &'static str {
-    if provider == monk_core::config::PROVIDER_ANTHROPIC {
+    use monk_core::config::{PROVIDER_ANTHROPIC, PROVIDER_AUTO};
+    if provider == PROVIDER_ANTHROPIC || provider == PROVIDER_AUTO {
         "anthropic-api-key"
     } else {
         "local-api-key"
@@ -226,6 +228,7 @@ mod tests {
     #[test]
     fn accounts_per_provider_and_bad_keys_never_reach_the_store() {
         assert_eq!(account("anthropic"), "anthropic-api-key");
+        assert_eq!(account("auto"), "anthropic-api-key");
         assert_eq!(account("local"), "local-api-key");
         assert_eq!(account("sglang"), "local-api-key");
         assert!(set("monk-test-unused", "two words").is_err());

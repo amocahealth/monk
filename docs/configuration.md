@@ -32,10 +32,10 @@ queries = []                 # names in [queries] that return note ids as `id`
 # bodies = true              # overrides [memory] bodies for this scope
 
 [agent]                      # `monk ask` / `monk chat` / the app's agent panel (docs/agent.md)
-provider = "anthropic"       # anthropic (the Claude API) | local (LM Studio, Ollama; ADR 0021) | sglang (started by the app; ADR 0022)
+provider = "auto"            # auto (Claude Code if signed in on this machine, else the Claude API; the CLI always uses the API) | claude-code (its own sign-in, e.g. a Claude subscription; ADR 0028) | anthropic (the Claude API) | local (LM Studio, Ollama; ADR 0021) | sglang (started by the app; ADR 0022)
 base_url = ""                # empty: ANTHROPIC_BASE_URL or the Claude API; local: http://localhost:1234; sglang: http://127.0.0.1:30000 (always this machine)
 allow_remote = false         # let a local base_url name another machine (your notes' excerpts go there)
-model = "claude-opus-5-5"    # local: the server's model id (Test connection lists them); sglang: the Hugging Face model or folder it loads
+model = "claude-opus-5-5"    # claude-code: passed if it names a Claude model; local: the server's model id (Test connection lists them); sglang: the Hugging Face model or folder it loads
 effort = "high"              # low | medium | high | xhigh | max (Claude API only)
 confirm_writes = true        # false skips approval for `remember` only; file edits always ask
 max_tokens = 64000           # output cap per response (always streamed)
@@ -105,6 +105,47 @@ format = "YYYYMMDDHHmm"
 [queries]                    # saved read-only Cypher, by name
 reading = "MATCH (n:Note)-[:TAGGED]->(:Tag {name: 'book'}) RETURN n.id AS id"  # `monk map --query reading`
 ```
+
+## Trusted folders (`trust.toml`)
+
+Language servers run code from the folder they serve (build scripts,
+procedural macros), so they start only in a folder you trust
+([ADR 0026](adr/0026-projects.md)). The list is in the user's config folder,
+beside `recent.json`; trusting a folder trusts what is inside it.
+
+```toml
+trusted = ["/home/me/code/app"]   # canonical paths
+```
+
+## Code (`code.toml`)
+
+The code editor's language servers, for every vault and project, in the
+same config folder; Settings › Code edits it
+([code-editor.md](code-editor.md#language-servers)). Without the file, every
+server found on `PATH` is used.
+
+```toml
+servers_enabled = true                 # false: no language server starts
+
+[servers.rust]                         # by language id
+command = "/opt/rust-analyzer/bin/rust-analyzer"   # instead of PATH
+args = []
+
+[servers.rust.settings.rust-analyzer]  # what the server asks for, by section
+check.command = "clippy"
+
+[servers.python]
+disabled = true                        # no server for Python
+```
+
+## Projects (the data folder)
+
+A folder without `.monk/` opens as a project, and Monk keeps its layout,
+bookmarks, history and trash in the user's data folder instead of the
+folder: `projects/<hash>/` under `$MONK_DATA_DIR`, else
+`$XDG_DATA_HOME/monk/`, `~/.local/share/monk/` (Linux),
+`~/Library/Application Support/monk/` (macOS) or `%LOCALAPPDATA%\monk\`
+(Windows). See [app.md](app.md#projects).
 
 ## Appearance (`appearance.toml`)
 

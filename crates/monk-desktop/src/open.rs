@@ -5,12 +5,12 @@ use std::io;
 use std::path::Path;
 use std::process::Command;
 
-/// Open the vault at `root` in a new window: another `monk-app`, as one
-/// window holds one vault (and its graph) at a time.
+/// Open the vault or project at `root` in a new window: another
+/// `monk-app`, as one window holds one folder (and its graph) at a time.
 pub(crate) fn vault_window(root: &Path) -> io::Result<()> {
-    if !root.join(monk_core::MONK_DIR).is_dir() {
+    if !root.is_dir() {
         return Err(io::Error::other(format!(
-            "{} is not a Monk vault",
+            "There is no folder {}",
             root.display()
         )));
     }

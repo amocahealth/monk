@@ -29,6 +29,9 @@ pub enum Section {
     Git,
     /// CSS snippets; no config keys of its own.
     Appearance,
+    /// The code editor's language servers and trusted folders
+    /// (`code.toml`, `trust.toml`); no vault keys.
+    Code,
     /// Who makes Monk, this version and its licence; read-only.
     About,
 }
@@ -43,8 +46,21 @@ impl Section {
         Section::Embeddings,
         Section::Git,
         Section::Appearance,
+        Section::Code,
         Section::About,
     ];
+
+    /// Whether the page is there in a project, which has no
+    /// `.monk/config.toml` (docs/adr/0026): only the app-wide pages are.
+    pub fn in_project(self) -> bool {
+        matches!(self, Section::Appearance | Section::Code | Section::About)
+    }
+
+    /// Whether the page is the same for every vault (saved in the user's
+    /// config folder and applied at once, without a review).
+    pub fn app_wide(self) -> bool {
+        matches!(self, Section::Appearance | Section::Code)
+    }
 
     /// The page's name in the view.
     pub fn label(self) -> &'static str {
@@ -56,6 +72,7 @@ impl Section {
             Section::Embeddings => "Embeddings",
             Section::Git => "Git",
             Section::Appearance => "Appearance",
+            Section::Code => "Code",
             Section::About => "About",
         }
     }
@@ -186,12 +203,12 @@ pub const SETTINGS: &[Setting] = &[
         "Serve the graph while the app runs, so monk commands write through it.",
     ),
     Setting {
-        choices: &["anthropic", "local", "sglang"],
+        choices: &["auto", "claude-code", "anthropic", "local", "sglang"],
         ..s(
             Ai,
             "agent.provider",
             "Model server",
-            "anthropic: the Claude API. local: LM Studio or Ollama on this machine. sglang: SGLang, started by Monk.",
+            "auto: Claude Code if it is signed in on this machine, else the Claude API. claude-code: Claude Code and its own sign-in, such as a Claude subscription. anthropic: the Claude API. local: LM Studio or Ollama on this machine. sglang: SGLang, started by Monk.",
         )
     },
     s(
@@ -445,9 +462,9 @@ pub fn preview(root: &Path, edits: &[(String, String)]) -> Result<ConfigChange, 
     }
     let new = doc.to_string();
     let cfg: Config = toml::from_str(&new).map_err(|e| AppError::Invalid(e.to_string()))?;
-    if edits.iter().any(|(k, _)| k.starts_with("agent.")) {
+    if edits.iter().any(|(k, _)| k.starts_with("agent.")) && !cfg.agent.is_claude_code() {
         // The server must be one the agent may use; ANTHROPIC_BASE_URL is
-        // not a setting, so it is left out of the check.
+        // not a setting, so it is left out of the check. Claude Code has none.
         cfg.agent.endpoint(None).map_err(AppError::Invalid)?;
     }
     if !(0.0..1.0).contains(&cfg.sglang.mem_fraction) {
@@ -551,14 +568,14 @@ mod tests {
         assert_eq!(get("history.save_interval_secs").kind, Kind::Integer);
         assert_eq!(get("embed.suggest_min_score").kind, Kind::Float);
         assert_eq!(get("agent.effort").value, "high");
-        assert_eq!(get("agent.provider").value, "anthropic");
+        assert_eq!(get("agent.provider").value, "auto");
         assert_eq!(get("agent.allow_remote").kind, Kind::Bool);
-        // Every section but Appearance and About has keys; every key has
-        // a section.
+        // Every section but Appearance, Code and About has keys; every
+        // key has a section.
         for sec in Section::ALL {
             assert_eq!(
                 in_section(*sec).count() == 0,
-                matches!(sec, Section::Appearance | Section::About),
+                matches!(sec, Section::Appearance | Section::Code | Section::About),
                 "{sec:?}"
             );
         }
@@ -599,6 +616,7 @@ mod tests {
         assert!(preview(root, &allowed).is_ok());
         assert!(preview(root, &[edit("agent.base_url", "localhost:1234")]).is_err());
         assert!(preview(root, &[edit("agent.provider", "openai")]).is_err());
+        assert!(preview(root, &[edit("agent.provider", "claude-code")]).is_ok());
     }
 
     #[test]

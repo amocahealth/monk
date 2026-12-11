@@ -85,28 +85,67 @@ On other Linux distributions, build from source.
 cargo build -p monk-desktop          # builds target/debug/monk-app
 monk app                             # opens the vault around the current folder
 monk-app ~/Notes                     # or name the vault
+monk-app ~/code/app                  # any folder that is not a vault opens as a project
 ```
 
 `monk app` starts the `monk-app` binary that sits next to `monk`, or the one
 on `PATH`. Without an argument, `monk-app` opens `$MONK_VAULT`, else the
 nearest folder above the current one that has a `.monk/`. Only one window can
-have a vault open at a time; `.monk/app.lock` enforces it.
+have a folder open at a time; `.monk/app.lock` enforces it (a project's lock
+is in its state folder).
 
 With no vault to open (the first run, say), or one that will not open, the
 window shows the **welcome screen** instead, with the reason. It lists the
-vaults opened before, and has a folder field: **Open folder** opens a vault,
-and **Make it a vault** turns any folder into one (as `monk init` does; the
+vaults and folders opened before, and has a folder field: **Open folder**
+opens a vault as a vault and any other folder as a [project](#projects), and
+**Make it a vault** turns any folder into one (as `monk init` does; the
 notes in it are not changed).
 
 ## Vaults
 
-Every vault you open is remembered, newest first (20 at most), in
-`recent.json` in your config folder: `$XDG_CONFIG_HOME/monk/` (else
+Every vault and project you open is remembered, newest first (20 at most),
+in `recent.json` in your config folder: `$XDG_CONFIG_HOME/monk/` (else
 `~/.config/monk/`) on Linux, `~/Library/Application Support/monk/` on macOS,
-`%APPDATA%\monk\` on Windows, or `$MONK_CONFIG_DIR`. **Vaults**
-(Ctrl/Cmd+Shift+O, or the sidebar button) lists the others. Each opens in a
-window of its own, because a window owns its vault's graph. **Forget** takes
-a vault off the list and leaves the folder alone.
+`%APPDATA%\monk\` on Windows, or `$MONK_CONFIG_DIR`. **Vaults and folders**
+(Ctrl/Cmd+Shift+O, or the sidebar button) lists the others, each marked
+*vault* or *project*. Each opens in a window of its own, because a window
+owns its vault's graph. **Forget** takes a folder off the list and leaves the
+folder alone. Deep links (`monk://`) open vaults only.
+
+## Projects
+
+A folder without `.monk/` opens as a **project**: a code workspace, as in
+VS Code or Zed ([ADR 0026](adr/0026-projects.md)). Monk writes nothing into
+it but your own edits, so `git status` shows only those:
+
+- Its layout, bookmarks, history and trash are in your data folder, under
+  `projects/<hash of the folder's path>/` (a `folder.txt` there names the
+  folder): `$XDG_DATA_HOME/monk/` (else `~/.local/share/monk/`) on Linux,
+  `~/Library/Application Support/monk/` on macOS, `%LOCALAPPDATA%\monk\` on
+  Windows, or `$MONK_DATA_DIR`. A moved folder starts afresh.
+- The file tree follows `.gitignore` (each folder's, `.ignore`,
+  `.git/info/exclude` and your global git excludes), so `target/` and
+  `node_modules/` stay out of it, the quick switcher and search. Dotfiles
+  such as `.github/` are listed; `.git/` is not. Folders start closed. At
+  most 100,000 entries are listed.
+- Saves are hash-checked and keep the replaced version in the project's
+  history, as in a vault. Deletes go to the project's trash in the data
+  folder, not to a `.trash/` in the repository.
+- **Search** (Ctrl/Cmd+Shift+F) searches across files: case, whole word and
+  regex options, results as they are found (5,000 at most), each opening its
+  file at the match. **Replace all…** shows every file's change first;
+  nothing is written until you press **Replace in N files**, and a file that
+  changed since is left alone. With a regex, `$1` in the replacement is the
+  first group.
+- A project has no graph, no indexing and no agent: Today, New note, Graph,
+  capture, Backlinks, Links, Mentions, Tags and Agent are left out, and
+  Settings shows only Appearance, Code and About. Markdown files open in the note
+  editor.
+
+Language servers run only in folders you trust (ADR 0026): the first time
+one would start, a banner asks, and **Not now** keeps the folder restricted
+for the window. The list is `trust.toml` in your config folder; Settings ›
+Code shows it ([code-editor.md](code-editor.md#language-servers)).
 
 ## Settings
 
@@ -114,10 +153,13 @@ a vault off the list and leaves the folder alone.
 keys of `.monk/config.toml`, a page per section: General (attachment and
 daily-note folders, capture), Editor (Vim keys, templates, tasks,
 history), Graph, AI, Embeddings, Git, Appearance (themes, mode, accent,
-zoom and CSS snippets; see [Appearance](#appearance)) and About
+zoom and CSS snippets; see [Appearance](#appearance)), Code (language
+servers per language, the trusted folders, and the running servers with
+their logs; see [code-editor.md](code-editor.md#language-servers)) and About
 (the version, AMOCA Inc.'s copyright and the licence; read-only). Each
 value is checked against its type and allowed values. Edits on several
-pages (all but Appearance, which applies at once) are saved together: **Review changes** shows the change as a diff of
+pages (all but Appearance and Code, which apply at once and are kept
+outside the vault) are saved together: **Review changes** shows the change as a diff of
 the file, and **Save** writes it, but only if the file has not changed
 since the diff was made. The file's comments and layout are kept. The other
 keys are in [configuration.md](configuration.md).
@@ -125,7 +167,10 @@ keys are in [configuration.md](configuration.md).
 **AI** (also the command palette's *Open AI settings*, and **AI settings**
 in the agent panel) sets up the agent ([agent.md](agent.md#model-servers)):
 
-- **Model server**: *Claude API*, *Local server* for LM Studio or Ollama
+- **Model server**: *Auto* (the default: Claude Code when it is signed in
+  on this machine, else the Claude API), *Claude Code* (your Claude
+  subscription through Claude Code, with no key and no address;
+  [agent.md](agent.md#claude-code)), *Claude API*, *Local server* for LM Studio or Ollama
   on this machine (presets fill in their addresses), or *SGLang*, which the
   app runs itself (Linux with an NVIDIA or AMD GPU; elsewhere the choice is
   disabled and says why). Below it, the page says where requests go and
@@ -140,7 +185,11 @@ in the agent panel) sets up the agent ([agent.md](agent.md#model-servers)):
   read ([ADR 0024](adr/0024-product-identity-and-license.md)). **Remove key**
   forgets it. For the Claude API,
   `ANTHROPIC_API_KEY` still comes first and `ant auth login` comes after.
-  Most local servers need no key.
+  Most local servers need no key. Hidden for Claude Code, which signs in by
+  itself.
+- **Other agents on this machine**: the Antigravity CLI, the Cursor CLI and
+  Grok Build, found or not. Monk does not run them yet, because each writes
+  files by itself, past Monk's review ([ADR 0028](adr/0028-claude-code-provider.md)).
 - **Limits**: effort (Claude only), answer length, steps per question,
   memory-write confirmation, graph query rows and timeout, and whether a
   local server may be on another machine.
@@ -302,7 +351,7 @@ The status line shows *Edited*, *Saving…* or *Saved*.
 | Ctrl/Cmd+D | Today's daily note (from `Templates/Daily.md` if there is one) |
 | Ctrl/Cmd+S | Save now |
 | Ctrl/Cmd+E | Source mode on or off |
-| Ctrl/Cmd+Shift+F | Search panel |
+| Ctrl/Cmd+Shift+F | Search panel (in a project: search across files) |
 | Ctrl/Cmd+Shift+L | Outline |
 | Ctrl/Cmd+Shift+B | Bookmark the open note, or remove its bookmark |
 | Ctrl/Cmd+Shift+O | Other vaults |
@@ -508,7 +557,11 @@ and recent notes above the file list. Bookmarks live in
   text) open in the code editor: colours for 13 languages, several cursors
   (Ctrl/Cmd+D, Alt+click), brackets that close themselves, find and replace
   (Ctrl/Cmd+F, Ctrl/Cmd+H), go to line (Ctrl/Cmd+G). They save like notes,
-  hash-checked and with history. See [code-editor.md](code-editor.md).
+  hash-checked and with history. In a trusted folder, language servers add
+  problems, completion, hover, go to definition (F12), references
+  (Shift+F12), rename (F2, reviewed before it is written) and formatting;
+  the **Problems** pane lists every open file's errors and warnings. See
+  [code-editor.md](code-editor.md).
 - **Links**: a wikilink opens its note. A link to a note that does not exist
   creates it, as in Obsidian. Web links open in the browser.
 
@@ -537,13 +590,13 @@ These are tracked in [PLAN.md](../PLAN.md), phases 4.5 and 4.6:
 - syntax colours and several cursors inside a note's source mode (code blocks
   are coloured in live preview). Code files have both, in the code editor;
   source mode moves onto the same view once Vim runs there;
-- opening a folder that is not a vault, language servers and extensions
-  from Open VSX ([code-editor.md](code-editor.md)).
+- extensions from Open VSX, and signature help, inlay hints and symbols from
+  language servers ([code-editor.md](code-editor.md)).
 
 ## Code
 
 | Crate | Job |
 |---|---|
-| `monk-app` | Vault state behind the window: scan, saves, views (cell edits, board moves), capture, watching, graph sync, the recent-vault list, deep links and their hand-off to an open window, settings, embeds, typed property fields, the media asset server, tabs and splits, the graph view's query and layout, canvas edits |
+| `monk-app` | Vault state behind the window: scan, saves, views (cell edits, board moves), capture, watching, graph sync, projects and workspace trust (`project.rs`), search and replace across files (`grep.rs`), the language servers (`lsp.rs`) and their settings (`code.rs`), the recent-vault list, deep links and their hand-off to an open window, settings, embeds, typed property fields, the media asset server, tabs and splits, the graph view's query and layout, canvas edits |
 | `monk-editor` | The editor model: blocks, moves, turn into, live-preview rendering, slash menu, triggers, fuzzy matching, tables, Vim keys, the editor engine (`engine/`: rope, cursors, undo, tree-sitter Markdown) and source mode on it (`source.rs`), and the bundled renderers (syntect highlighting, math-core MathML, mermaid-rs-renderer SVG). No GUI |
 | `monk-desktop` | The `monk-app` binary: Dioxus components (`ui/`), signals (`state.rs`), actions on them (`actions.rs`), and `bridge.rs`, which holds the app's only JavaScript (four fire-and-forget calls) |
