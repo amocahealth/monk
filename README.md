@@ -73,7 +73,16 @@ scripts/package.sh
 sudo apt install ./target/debian/monk_*_amd64.deb
 ```
 
-**From source, anywhere:** Rust 1.88+ and the [`relate`](https://relatedb.ai)
+On Arch Linux or CachyOS, `scripts/package-arch.sh` builds a pacman package
+(`--cachyos` for an x86-64-v3/v4 build;
+[docs/app.md](docs/app.md#install-on-arch-linux-and-cachyos)):
+
+```bash
+scripts/package-arch.sh --cachyos
+sudo pacman -U target/arch/monk-*.pkg.tar.zst
+```
+
+**From source, anywhere:** Rust 1.101+ and the [`relate`](https://relatedb.ai)
 CLI on your `PATH`.
 
 ```bash

@@ -174,6 +174,16 @@ cargo packager --release -p monk-desktop --formats app --out-dir /tmp/pk
 find /tmp/pk/Monk.app
 ```
 
+On Arch Linux and CachyOS, `scripts/package-arch.sh` runs `makepkg` on
+`crates/monk-desktop/packaging/arch/PKGBUILD`, which builds this working
+tree (not a tarball, so it is not an AUR package) into
+`target/arch/monk-<version>-1-x86_64.pkg.tar.zst`. It sets its own
+`RUSTFLAGS`, because CachyOS's `makepkg.conf` asks for
+`target-cpu=native`: `x86-64` by default, or the best of `x86-64-v3`/`v4`
+the CPU runs with `--cachyos` (`MONK_MARCH` overrides). Each baseline
+builds in its own `target/arch-<march>/`. The package's `check()` runs
+`monk --version`. Inspect it with `pacman -Qip` and `pacman -Qlp`.
+
 Check a package without installing it:
 
 ```bash

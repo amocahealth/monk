@@ -32,6 +32,24 @@ the build libraries below, and a `relate` to bundle: the one on `PATH`, or
 set `RELATE_BIN`. A package depends on the libraries of the Ubuntu release
 it was built on, so build on the oldest release you will install it on.
 
+## Install on Arch Linux and CachyOS
+
+Build the package from a checkout and install it with pacman:
+
+```bash
+sudo pacman -S --needed base-devel xdotool webkit2gtk-4.1 gtk3
+scripts/package-arch.sh --cachyos     # or with no flag for plain Arch (x86-64)
+sudo pacman -U target/arch/monk-*.pkg.tar.zst
+```
+
+`--cachyos` builds for the best CPU baseline this machine runs
+(x86-64-v3 or v4), like CachyOS's optimised repositories; the plain build
+runs on any x86-64. The package installs `monk-app`, `monk`, the desktop
+entry (with `monk://` links) and icons. It bundles `relate` in
+`/usr/lib/monk/` when one is on `PATH` or named by `RELATE_BIN`; without
+one, install Relate so `monk index` and the graph view work. Remove it with
+`sudo pacman -R monk`; your vaults are untouched.
+
 ## Install on macOS and Windows
 
 A release carries `Monk_<version>_aarch64.dmg` (Apple silicon) and
