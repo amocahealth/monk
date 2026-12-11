@@ -2,7 +2,8 @@
 
 Monk is a set of Rust crates around one rule: **the Markdown vault is the
 source of truth**. Everything else, the Relate harness graph, the embeddings,
-Neo4j long-term memory, the published site, is derived from the vault or
+long-term memory (a Relate store shared by the user's vaults, optionally
+backed up to Neo4j), the published site, is derived from the vault or
 curated from it, and every write to the vault goes through one reviewed,
 hash-checked path.
 
@@ -25,7 +26,7 @@ are tested without them.
 | `monk-git` | done | Built-in git: commits, history, pulls planned with `merge-tree` and written as `FileOp`s, push | Let git write the working tree; commit to a vault where git is not enabled |
 | `monk-publish` | done | Static site from `publish: true` notes; single-note HTML/PDF export | Load anything remote; show a note that is not published |
 | `monk-cli` | done | The `monk` binary | Hold logic that belongs in a library crate |
-| `monk-memory` | done | Promote to and recall from Neo4j (HTTP Query API; `relate push` from a staging store) | Delete a note in Neo4j; write in a recall |
+| `monk-memory` | done | Long-term memory: the memory store (Relate, in the user's data folder), promotion in one transaction, read-only recall, snapshots; backup to and restore from Neo4j (`relate push`/`pull`, HTTP Query API) ([ADR 0029](adr/0029-relate-first-memory-neo4j-backup.md)) | Delete a note in memory or in Neo4j; write in a recall; reach a remote Neo4j without TLS |
 | `monk-agent` | done | Claude Messages API loop (raw HTTPS, SSE, retries), tools, approvals and their log, sessions, the MCP server and its queue of proposals, evals | Write without an approved, recorded proposal |
 | `monk-embed` | done | Cut notes into chunks; embed them with the local Model2Vec model or the hashed fallback; fetch the pinned model on request ([ADR 0012](adr/0012-embedding-provider.md)) | Download anything on its own |
 | `monk-app` | done | The app's core, no GUI: vault state, hash-checked saves, `.base` views, capture, watching, graph sync, appearance and Obsidian themes, projects, the window's language servers | Start a language server in a folder that is not trusted; write except through `monk-vault`'s checked paths; go online except when the user opens the theme store or installs a theme |
@@ -167,7 +168,7 @@ as Claude asks for them; write tools (`propose_edit`, `create_note`,
 1. **The vault is the source of truth.** You can delete `.monk/graph` and
    rebuild it with `monk index` without losing anything. Data that exists only in
    a database is either working memory (harness graph, non-`Note` labels) or
-   curated long-term memory (Neo4j), and both are documented in
+   curated long-term memory (the memory store), and both are documented in
    [data-model.md](data-model.md).
 2. **Parameters, never interpolation.** Every value reaches Cypher as a
    `$param`. `Relate::transaction` collapses whitespace inside statements, which
@@ -191,7 +192,9 @@ as Claude asks for them; write tools (`propose_edit`, `create_note`,
 |---|---|---|
 | Markdown files | Portable, future-proof, Obsidian-compatible, diffable in git | [0001](adr/0001-markdown-is-the-source-of-truth.md) |
 | Relate for the harness graph | Embedded, no server, openCypher, transactions, full-text and vector indexes, `push` into Neo4j | [0002](adr/0002-relate-as-the-harness-graph.md) |
-| Neo4j for long-term memory | Mature server, Bolt ecosystem, browser and Bloom tooling, scales past one vault | [0003](adr/0003-neo4j-for-long-term-memory.md) |
+| Neo4j for long-term memory (superseded in part by 0029) | Mature server, Bolt ecosystem, browser and Bloom tooling, scales past one vault | [0003](adr/0003-neo4j-for-long-term-memory.md) |
+| Long-term memory in a local Relate store; Neo4j only as a backup over TLS | No server to run for memory; one engine for every graph; Neo4j's tools still work on the backup | [0029](adr/0029-relate-first-memory-neo4j-backup.md) |
+| A research model from types and link properties (proposed) | Sources, claims, evidence, data and concepts become queryable without leaving Obsidian's format | [0030](adr/0030-research-knowledge-model.md) |
 | Claude over the Messages API, our own loop | Rust has no official SDK; writes need human approval; the vault stays local | [0004](adr/0004-agent-on-the-messages-api.md) |
 | Reviewed, hash-checked patches for every write | The notes are the user's; editors and sync clients write them too | [0005](adr/0005-vault-edits-are-reviewed-patches.md) |
 | Types in `.monk/types/`, value types in `.obsidian/types.json` | AnyType-style types without changing how Obsidian sees the vault | [0006](adr/0006-types-and-property-types.md) |

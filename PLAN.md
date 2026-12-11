@@ -14,6 +14,14 @@ landed (ADR 0010, built-in git with reviewed pulls, conflict copies,
 `monk publish` and large attachments. The feature-by-feature map
 is [docs/parity.md](docs/parity.md).
 
+**Direction (2026-12-12):** Monk runs on local Relate as far as it can go:
+long-term memory moved from Neo4j into a Relate store shared by the
+user's vaults, and Neo4j became an optional, remote backup over TLS (phase
+2.5, [ADR 0029](docs/adr/0029-relate-first-memory-neo4j-backup.md)). Monk is
+aimed at researchers next: a second brain that links sources, claims,
+evidence, data and concepts across projects and fields (phase 7,
+[ADR 0030](docs/adr/0030-research-knowledge-model.md), proposed).
+
 **Execution plan (2026-12-08):** every open item below is scheduled in
 [plans/261208-0336-complete-roadmap](plans/261208-0336-complete-roadmap/plan.md)
 (19 work packages, ADRs 0011–0016 first where a decision is open). Partly
@@ -142,6 +150,34 @@ connections that span them, each traceable to its source notes.
 Met 2026-12-08: `crates/monk-memory/tests/memory.rs` (two vaults, one
 entity, archive and restore) against `neo4j:2026.10-community`, and the same
 by hand with two copies of `examples/vault` through `monk promote`/`recall`.
+
+*2026-12-12: long-term memory moved into a local Relate store, with Neo4j as
+an optional backup (phase 2.5, ADR 0029); the same exit check now runs
+against the memory store in every `cargo test`.*
+
+## Phase 2.5: Relate-first memory, Neo4j as backup *(in progress)*
+
+Goal: long-term memory needs no server; Neo4j is only a copy, usually on
+another machine. **Decided:** [ADR 0029](docs/adr/0029-relate-first-memory-neo4j-backup.md).
+
+- [x] The memory store: a Relate store in the user's data folder (`[memory] store`, default `<data dir>/memory/graph`), shared by every vault, with the merge-key constraints and a full-text index (`monk_memory::MemoryStore`); `data_dir()` moved to `monk_core::paths`
+- [x] `monk promote` writes it in one transaction (newer wins, notes replaced whole, entities and tags only gain properties, stale links removed, gone notes archived); a dry run says what would change; writes retried on `conflict`
+- [x] `monk recall`, the agent's `recall` tool and `monk mcp` read it read-only; `monk recall --neo4j` asks the backup
+- [x] `monk memory backup [--apply]`: `relate push` into Neo4j, stale relationships removed there, the time recorded; TLS required off this machine (`[memory] allow_remote`, now on by default, keeps it local when off)
+- [x] `monk memory restore --from-neo4j [--apply]`: `relate pull` into a new store beside the current one, checked by the constraints, swapped in only on `--apply` (the old store kept); also the move from a pre-0029 local Neo4j
+- [x] `monk memory snapshot` (`relate clone` into one `.rl` file), `monk memory path`, `monk memory status` with the last backup
+- [x] `monk doctor`: the memory store (where, how many notes from how many vaults) and the backup (transport, credentials, last run)
+- [x] Docs: memory, storage tiers, data model, architecture, configuration, CLI, README, diagrams; ADR 0003 superseded in part
+- [ ] Backup and restore checked against a real Neo4j 2026.x (the test exists, gated on `MONK_TEST_NEO4J_ENV`; not yet run: no Neo4j at hand on 2026-12-12)
+- [ ] The backup password in the OS keychain (`keyring`, as for API keys) instead of the env file
+- [ ] Long-term memory in the app: a Memory page in Settings (store, vaults, last backup, Back up now), and promote from a note's menu
+- [ ] Scheduled backups (`[memory] backup_every_hours`, run by the app and `monk watch`) and snapshot retention
+- [ ] `monk promote --suggest`: candidates for promotion (most linked, oldest evergreen, agent-proposed), reviewed like link suggestions
+
+**Exit criteria:** with no Neo4j anywhere, two vaults promote into one
+memory and a query finds what connects them (checked in `cargo test`); with
+a remote Neo4j over TLS, a backup and a restore into an empty data folder
+give back the same notes, entities and links.
 
 ## Phase 3: The agent
 
@@ -321,6 +357,55 @@ note through the loopback API; a Roam and an Evernote export import with links
 intact; and the mobile app captures, reads and edits a note in a synced vault
 (on a device or emulator).
 
+## Phase 7: The scientist's second brain
+
+Goal: a researcher's notes become a graph of sources, claims, evidence,
+questions, experiments, data and concepts that links across projects,
+fields and vaults, while the vault stays plain Obsidian Markdown.
+**Decision first:** [ADR 0030](docs/adr/0030-research-knowledge-model.md)
+(proposed): a research type pack, typed relations from link-valued
+properties, citekeys, identifier keys, network only on request.
+
+Literature and citations:
+- [ ] Research type pack (`Source`/`Paper`, `Author`, `Concept`, `Field`, `Question`, `Hypothesis`, `Claim`, `Evidence`, `Experiment`, `Protocol`, `Dataset`, `Result`, `Figure`): `monk types add research`, `monk init --preset research`, templates
+- [ ] Citations: Pandoc `[@key]` and `[see @key, p. 4]` resolve through `citekey` (`LINKS_TO {kind: 'cite'}`), unknown keys as `Missing`; `[@` autocomplete in the editor
+- [ ] Import BibTeX, BibLaTeX and CSL-JSON (`monk import bib <FILE> [--apply]`): one `Source` note per entry, authors as `Author` notes, re-import updates by citekey or DOI
+- [ ] Zotero: live sync through Better BibTeX's local endpoint (on request, loopback only), annotations into the source's note
+- [ ] DOI, arXiv and PubMed lookup on request (`monk cite <ID>`): metadata into a new `Source` note, cached in `.monk/cache/`
+- [ ] Citation graph view (what cites what, co-citation, bibliographic coupling) in the graph view and `monk map --cites`
+- [ ] PDF highlights become `Claim` or `Evidence` notes linked to their source and page
+- [ ] Bibliographies in `monk export` and `monk publish` (CSL styles bundled, no network)
+
+Claims and evidence:
+- [ ] Typed relation edges from link properties with a `relation` (`SUPPORTS`, `OPPOSES`, `ANSWERS`, `CITES`, `USES`, `PRODUCED`, `DERIVED_FROM`, `SAME_AS`, `IN_FIELD`), rebuilt by `monk index`
+- [ ] Evidence balance per claim (for, against, strength) in a pane and as a `.base` formula
+- [ ] `monk contradictions`: claims that support and oppose the same thing, or that a newer result undercuts
+- [ ] Open questions dashboard: `Question`s with no answering claim, hypotheses by `status` (`proposed`, `testing`, `supported`, `refuted`)
+- [ ] Claim provenance: `monk provenance <claim>` walks claim → evidence → result → dataset or source
+
+Cross-domain bridges:
+- [ ] `Concept` and `Field` nodes; `same_as` across vaults through Wikidata ids, so a concept named differently in two fields is one entity in long-term memory
+- [ ] `monk bridges`: concepts that are semantically close (chunk vectors) but far apart in the graph, or in different fields or vaults, proposed for review like `suggest-links`
+- [ ] Analogy suggestions: pairs of claims with the same shape in different fields (agent-proposed, reviewed)
+- [ ] Long-term memory keys papers and concepts by DOI and Wikidata id, and the queries that span vaults ship as saved queries
+
+Lab notebook and data:
+- [ ] `Experiment`, `Protocol`, `Dataset`, `Result` templates and a daily lab-log template
+- [ ] `.ipynb`, CSV and Parquet files as `File` nodes with metadata (columns, rows, notebook cells and outputs), shown in the app
+- [ ] Provenance chain data → result → figure → claim; a reproducibility check: claims whose evidence has no dataset or protocol
+- [ ] Versioned datasets: a dataset note records its hash, so a changed file flags the results that used it
+
+Agent:
+- [ ] Research tools: `find_evidence`, `literature_map`, `contradictions`, `open_questions`
+- [ ] Literature reviews and related-work sections drafted as reviewed `create_note` proposals, every claim cited
+- [ ] Research questions in `monk eval`, over a research example vault
+
+**Exit criteria:** a 200-entry BibTeX library imports as linked `Source`
+notes; a claim's evidence for and against, and its path down to a dataset,
+come from one query; `monk bridges` proposes at least one useful link
+between two fields in a test vault; the vault still opens cleanly in
+Obsidian and its citations still build with Pandoc.
+
 ## Later / ideas
 
 Planned in [review and digests](plans/261209-0653-review-and-digests/plan.md):
@@ -328,6 +413,13 @@ Planned in [review and digests](plans/261209-0653-review-and-digests/plan.md):
 - Spaced repetition from `#flashcard` blocks (ADR 0018)
 - Scheduled digests ("what changed this week"), maybe on Managed Agents (ADR 0019)
 - Chat inside shared vaults (AnyType-style), if phase 5 shared vaults land
+- Spaced repetition of key findings and definitions from research notes (fits ADR 0018)
+- A weekly "what changed in my field" digest: new sources, claims that moved, questions answered (fits ADR 0019)
+- LaTeX and Typst export with the bibliography; a manuscript view that assembles notes into a draft
+- ORCID-keyed authors and an author graph (who works with whom, on what)
+- Concept maps for teaching, made from a field's concepts and their relations
+- Long-term memory views in the app: a cross-vault graph and an entity timeline
+- Relate's vector index in the memory store, so recall can search by meaning across vaults
 
 ---
 
@@ -338,7 +430,9 @@ Planned in [review and digests](plans/261209-0653-review-and-digests/plan.md):
 | Embedding provider for semantic search | Resolved: a local Model2Vec model, fetched once on request ([ADR 0012](docs/adr/0012-embedding-provider.md)) | Done |
 | Relate transport for long-running processes | Decided: `relate serve` over the HTTP Query API, owned by the app and `monk watch`; read-only stays on the process ([ADR 0014](docs/adr/0014-relate-transport.md)) | Done |
 | Working-memory storage | Decided: same store under separate labels, replayed from `.monk/agent/` logs ([ADR 0013](docs/adr/0013-working-memory-storage.md)) | Done |
-| What gets promoted by default | Nothing (current) vs agent-suggested evergreen candidates; proposed: nothing, plus `monk promote --suggest` ([plan](plans/261209-0653-close-open-roadmap-items/phase-02-promotion-candidates.md)) | End of phase 2 |
+| What gets promoted by default | Nothing (current) vs agent-suggested evergreen candidates; proposed: nothing, plus `monk promote --suggest` ([plan](plans/261209-0653-close-open-roadmap-items/phase-02-promotion-candidates.md)) | End of phase 2.5 |
+| Long-term memory storage | Decided: a local Relate store shared by vaults; Neo4j an optional backup over TLS ([ADR 0029](docs/adr/0029-relate-first-memory-neo4j-backup.md)) | Done |
+| Research model and the default type pack | ADR 0030 proposes a research pack; does `monk init` use it by default, offer it, or leave it to `monk types add`? Can users add relation types? | Start of phase 7 |
 | Sync (ADR 0010) | Git and file-sync tools first, then P2P CRDT (Loro or Automerge over iroh) vs CRDT from the start | Start of phase 5 |
 
 ## Risks
@@ -351,4 +445,7 @@ Planned in [review and digests](plans/261209-0653-review-and-digests/plan.md):
 | Prompt injection from note contents | Notes are treated as data; write tools stay behind approval |
 | Parity scope creep stalls the core | Headless first; each phase has exit criteria; Obsidian formats instead of new ones |
 | Obsidian changes a file format (`.base`, properties) | Compatibility tests on sample files; formats parsed behind one module each |
-| Note bodies leaving the machine | The agent sends only the excerpts it reads; Neo4j stays local; bodies are not promoted by default |
+| Note bodies leaving the machine | The agent sends only the excerpts it reads; long-term memory is local; bodies are not promoted by default |
+| A remote Neo4j backup exposes notes | Opt-in and an explicit command; TLS required off this machine (Monk never passes `--allow-plaintext`); bodies not promoted by default; `[memory] allow_remote = false` keeps it local |
+| The memory store is lost (it is curated, not rebuildable) | `monk memory snapshot`, the Neo4j backup, and its last time in `monk doctor`; scheduled backups planned |
+| Research scope creep (reference manager, ELN, data platform) | Plain notes and links first; import and link, never replace Zotero or a data store; each phase 7 group ships alone |

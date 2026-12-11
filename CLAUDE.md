@@ -4,107 +4,183 @@ Guidance for Claude Code working in this repository.
 
 ## What this is
 
-Monk is a local-first second brain in Rust. It is an Obsidian/AnyType
-alternative. A Markdown vault is the source of truth. **Relate** (an embedded
-openCypher engine, driven through the `relate` CLI) holds the per-vault *harness
-graph*. **Neo4j** (optional, local Docker) is *long-term memory*. A Claude agent
-(phase 3) reads freely and writes only after the user approves.
+Monk is a local-first second brain in Rust, an Obsidian/AnyType alternative
+built for researchers and scientists: it links notes, sources, claims,
+evidence, data and concepts across projects, fields and vaults. A Claude
+agent reads freely and writes only after the user approves.
+
+Storage, in order of authority:
+
+1. **The vault** (Markdown, Obsidian-compatible) is the source of truth.
+2. **Relate** holds everything else, embedded and local:
+   - the *harness graph*, one per vault, `<vault>/.monk/graph`: derived from
+     the vault (rebuilt by `monk index`) plus the agent's working memory;
+   - the *memory store*, `<data dir>/memory/graph`: long-term memory shared
+     by all the user's vaults, curated by `monk promote`.
+3. **Neo4j** is optional: a backup of the memory store, usually on another
+   machine, written by `relate push` and read back by `relate pull`
+   ([ADR 0029](docs/adr/0029-relate-first-memory-neo4j-backup.md)).
 
 Read before non-trivial work: [PLAN.md](PLAN.md) (what's done and next),
-[docs/architecture.md](docs/architecture.md), [docs/data-model.md](docs/data-model.md).
+[docs/architecture.md](docs/architecture.md),
+[docs/data-model.md](docs/data-model.md),
+[docs/storage-tiers.md](docs/storage-tiers.md).
 
 ## Commands
 
 ```bash
 cargo fmt --all
 cargo clippy --all-targets -- -D warnings
-cargo test                       # graph tests need `relate` on PATH, else they skip
-cargo run -q -p monk-cli -- --vault /tmp/monk-demo index    # after: cp -r examples/vault /tmp/monk-demo && cargo run -q -p monk-cli -- init /tmp/monk-demo
+cargo test                                   # graph and memory tests need `relate` on PATH, else they skip
+MONK_RELATE_SERVE=1 cargo test -p monk-graph # the same graph tests through `relate serve`
+
+# Try it on a copy, never on examples/vault itself:
+cp -r examples/vault /tmp/monk-demo && cargo run -q -p monk-cli -- init /tmp/monk-demo
+cargo run -q -p monk-cli -- --vault /tmp/monk-demo index
 relate query "MATCH (n) RETURN count(n)" --database /tmp/monk-demo/.monk/graph --read-only --mode table
+
+# Long-term memory: keep tests out of the real data folder.
+export MONK_DATA_DIR=/tmp/monk-data
+cargo run -q -p monk-cli -- --vault /tmp/monk-demo promote --folder People --apply
+cargo run -q -p monk-cli -- --vault /tmp/monk-demo recall 'MATCH (n:Note) RETURN n.vault, count(*)'
+cargo run -q -p monk-cli -- --vault /tmp/monk-demo memory status   # also: path, snapshot, backup, restore
 ```
 
-A change is done when fmt, clippy (no warnings) and test all pass. If `relate`
-is missing, say that the graph tests were skipped; don't report them as passing.
+A change is done when fmt, clippy (no warnings) and test all pass. Report
+skipped tests as skipped, never as passing:
+
+- graph and memory tests skip without `relate` on PATH;
+- the Neo4j backup test skips unless `MONK_TEST_NEO4J_ENV` names an env file
+  for a **scratch** Neo4j 2026.x (`docker compose up -d` gives a local one).
 
 ## Layout
 
+Details per crate are in [docs/architecture.md](docs/architecture.md).
+
 | Crate | Job |
 |---|---|
-| `monk-core` | `Note`, `NoteId`, `Link`, `Config` (`.monk/config.toml`), `brand` (product, AMOCA Inc., `com.amoca.monk`, `user_agent()`; ADR 0024). Plain data |
-| `monk-vault` | Scan, parse (frontmatter, tags, links), resolve links, watch for changes, `.base` views, history, projects (`project.rs`: `.gitignore`-aware listing; state and trash outside the folder, ADR 0026). Writes only through `edit` (reviewed, hash-checked patches and file moves) |
-| `monk-graph` | `Relate` client (a `relate query` process, or HTTP to a running `relate serve`: `serve.rs`, [ADR 0014](docs/adr/0014-relate-transport.md)), `schema.rs`, `sync_vault`, `index_vault` (scan + sync + lock retry), `queries`, `map` (subgraphs for views), `semantic` (chunks, vector search, link suggestions) |
-| `monk-view` | Render map subgraphs: `map.html` template (offline, CSP-locked), Mermaid mindmap, JSON, and node positions computed in Rust (`layout.rs`) for the app's graph view |
-| `monk-git` | Built-in git through the `git` program: commits, log, pulls planned with `merge-tree` and written as `FileOp`s, push ([ADR 0010](docs/adr/0010-sync-with-git-and-file-sync-tools.md)) |
-| `monk-publish` | Static site from `publish: true` notes, single-note HTML/PDF export |
-| `monk-agent` | The agent: Messages API client (SSE, retries, refusals; the Claude API or a local server, `connect`), credentials and the OS keychain, read tools, write proposals, approvals logged to `.monk/agent/approvals.jsonl`, sessions, `monk mcp` (writes queued in `.monk/agent/pending/`), Claude Code as the agent under its own sign-in (`claude_code.rs`, ADR 0028), evals ([docs/agent.md](docs/agent.md)) |
-| `monk-embed` | Embeddings: note chunking, the local Model2Vec model (fetched only by `monk model fetch`, checked against pinned digests), a hashed fallback ([ADR 0012](docs/adr/0012-embedding-provider.md)) |
-| `monk-memory` | Long-term memory: promote notes into Neo4j (`relate push` from a staging store), recall read-only over the HTTP Query API ([docs/memory.md](docs/memory.md)) |
-| `monk-cli` | The `monk` binary. Argument parsing and printing only |
-| `monk-app` | The desktop app's core, no GUI: vault state, saves, `.base` views, capture, watching, graph sync (owns a `relate serve`), `init_vault`, recent vaults, `monk://` deep links (and `handoff` to an open window), settings (paged by section; `ai.rs` for the AI page: connection test, keys, embedding download), the SGLang server it starts and stops (`sglang.rs`, ADR 0022), the agent's tools over MCP for Claude Code (`mcp.rs`, `monk-app --mcp`), embeds and hover previews, typed property fields, the media asset server (`assets.rs`, behind the `monkfile:` protocol), base view edits, tabs and splits (`layout.rs`), the graph view's query, canvas edits, projects and workspace trust (`project.rs`), search and replace across files (`grep.rs`), the window's language servers (`lsp.rs`: trust, problems, requests, server edits planned as reviewed file changes) and `code.toml` (`code.rs`) |
-| `monk-lsp` | The Language Server Protocol client: a server's process and JSON-RPC over its stdio (threads, no async), UTF-8/UTF-16 positions (`pos.rs`), document sync, the known servers and root finding (`servers.rs`), a fake server for tests (feature `fake`; ADR 0027) |
-| `monk-editor` | The editor model, no GUI: blocks, moves, live-preview rendering, slash menu, fuzzy matching, the table grid, Vim keys, the editor engine (`engine/`: rope, cursors, undo, tree-sitter Markdown and code (`engine/code.rs`, `coding.rs`), display chunks; ADR 0023) and source mode on it (`source.rs`), the code editor's model (`code.rs`), languages and their grammars (`lang.rs`; ADR 0027), find and replace (`find.rs`), the completion list and snippets (`complete.rs`, `snippet.rs`), and the bundled renderers (`highlight.rs`, `math.rs`, `mermaid.rs`; ADR 0014) |
+| `monk-core` | Plain data: `Note`, `Link`, `Config` (`.monk/config.toml`), `paths` (the user's data folder), `brand` (AMOCA Inc., `com.amoca.monk`, `user_agent()`; ADR 0024) |
+| `monk-vault` | Scan and parse Markdown, resolve links, watch, `.base` views, history, projects. **The only writer of vault files** (`edit.rs`) |
+| `monk-graph` | The `Relate` client (a `relate query` process, or HTTP to `relate serve`; ADR 0014), harness `schema.rs`, `sync_vault`, `index_vault`, `queries`, `map`, `semantic` |
+| `monk-memory` | Long-term memory: the memory store (`store.rs`), `promote`, read-only `recall`, Neo4j `backup` and `restore`, snapshots ([docs/memory.md](docs/memory.md)) |
+| `monk-embed` | Note chunks and embeddings: local Model2Vec (fetched only by `monk model fetch`), hashed fallback (ADR 0012) |
+| `monk-agent` | The agent: Messages API client, credentials and keychain, tools, write proposals and approvals (`.monk/agent/approvals.jsonl`), sessions, `monk mcp`, Claude Code as a provider (ADR 0028), evals ([docs/agent.md](docs/agent.md)) |
+| `monk-view` | Render map subgraphs: offline `map.html`, Mermaid, JSON, layout in Rust |
+| `monk-git` | Built-in git through the `git` program; pulls planned with `merge-tree`, written as `FileOp`s (ADR 0010) |
+| `monk-publish` | Static site from `publish: true` notes; single-note HTML/PDF export |
+| `monk-editor` | Editor model, no GUI: blocks, live preview, Vim, the engine (rope, cursors, undo, tree-sitter; ADR 0023), code editor, languages (ADR 0027), find, completion, bundled renderers |
+| `monk-lsp` | Language Server Protocol client over stdio, threads, no async (ADR 0027) |
+| `monk-app` | The desktop app's core, no GUI: vault state, saves, views, capture, graph sync (owns a `relate serve`), settings, SGLang (ADR 0022), MCP for Claude Code (`monk-app --mcp`), assets, layout, projects and trust (ADR 0026), search and replace, language servers |
+| `monk-cli` | The `monk` binary: argument parsing and printing only |
 | `monk-desktop` | The `monk-app` binary: Dioxus components that draw state and forward events ([docs/app.md](docs/app.md)) |
 
 ## Rules
 
-- **The vault is the source of truth.** Nothing writes, moves or deletes
-  vault files except `monk-vault/src/edit.rs`: `Vault::apply_patch` for a
-  `Patch`, `Vault::apply_op` for a `FileOp` (move, trash, restore, put), both for a
-  change the user has seen: dry run by default, hash-checked, atomic, with
-  the replaced version saved to `.monk/history/` first ([ADR 0005](docs/adr/0005-vault-edits-are-reviewed-patches.md),
-  [ADR 0008](docs/adr/0008-history-snapshots.md)). `fix-links`, `mv`, `rm`,
-  `trash restore`, `restore`, `conflicts resolve` and `git pull` use them;
-  the agent will too. Git never writes the working tree (ADR 0010), and Monk
-  commits only in a vault where `[git] enabled` is set. Deletes go to
-  `.trash/`, never `remove_file`. The vault projection
-  (`Note`, `Tag`, `Missing`, `LINKS_TO`, `TAGGED`) must stay rebuildable with
-  `monk index`.
-- **Cypher takes values only as `$params`** (`monk_graph::params!`). Never
-  `format!` values into a statement. `Relate::transaction` collapses whitespace
-  inside statements.
-- **Schema changes go in two places:** `crates/monk-graph/src/schema.rs` and
-  `docs/data-model.md`. Every label that may be promoted to Neo4j needs a
-  uniqueness constraint (it is `relate push`'s merge key).
-- **Reads that a user or agent types use `Relate::read_only()`.**
-- **One writer per Relate store.** Exit code 5 / `conflict` means another
-  process holds it. The app and `monk watch` hold it in `relate serve`; other
-  writable handles go through that server. Run the graph tests both ways
-  (`MONK_RELATE_SERVE=1 cargo test -p monk-graph`).
-- Library crates use `thiserror`; only `monk-cli` uses `anyhow`. No `unsafe`
-  (workspace `forbid`). Add new dependencies to `[workspace.dependencies]`.
-- User-visible changes update `docs/` (and the README's command table) in the
-  same change. Hard-to-reverse decisions get an ADR in `docs/adr/`.
-- Tick items in `PLAN.md` when they land.
-- Test on a **copy** of `examples/vault`, never in place.
-- `map.html` and `monk publish`'s pages must stay self-contained: no CDN, no
-  remote fonts, no `fetch`. The CSP blocks them anyway, and tests assert there
-  is no `https://` in the pages. A published page never shows a note that is
-  not published (only the link text) or a `%%comment%%`.
-  Insert note text with `textContent`, never `innerHTML`. The same goes for the
-  desktop app: its stylesheet is compiled in and ASCII-only, and its only
-  JavaScript is `monk-desktop/src/bridge.rs`.
-- App logic goes in `monk-app` or `monk-editor` (unit-tested, no GUI), never in
-  `monk-desktop` components. Text fields in the app are uncontrolled
-  (`initial_value`, read in `oninput`): a controlled `value` loses keystrokes
-  in the desktop webview. Test the UI with `dioxus-ssr` (`monk-desktop/src/ui/tests.rs`).
+### Vault and writes
 
-## Claude API (agent work, phase 3)
+- **The vault is the source of truth.** Nothing writes, moves or deletes
+  vault files except `monk-vault/src/edit.rs`: `Vault::apply_patch` (a
+  `Patch`) and `Vault::apply_op` (a `FileOp`: move, trash, restore, put),
+  for a change the user has seen: dry run by default, hash-checked, atomic,
+  the replaced version saved to `.monk/history/` first (ADR 0005, 0008).
+  The agent, `fix-links`, `mv`, `rm`, `restore`, `conflicts resolve` and
+  `git pull` all go through them. Git never writes the working tree
+  (ADR 0010); Monk commits only where `[git] enabled`.
+- Deletes go to `.trash/`, never `remove_file`.
+- The vault projection (`Note`, `Tag`, `Missing`, `LINKS_TO`, `TAGGED`, …)
+  must stay rebuildable with `monk index`.
+- Test on a **copy** of `examples/vault`, never in place.
+
+### Graphs and storage (Relate first)
+
+- **Every feature works with no Neo4j.** Use Relate for any graph Monk
+  needs. Neo4j is touched only by `monk memory backup`, `monk memory
+  restore` and `monk recall --neo4j`, always through `relate push`/`pull`
+  or the HTTP Query API in `monk-memory`.
+- **Cypher takes values only as `$params`** (`monk_graph::params!`). Never
+  `format!` values into a statement. `Relate::transaction` collapses
+  whitespace inside statements.
+- **Reads that a user or agent types use a read-only handle**
+  (`Relate::read_only()`, `MemoryStore::reader`).
+- **One writer per Relate store.** Exit code 5 / `conflict` means another
+  process holds it. The app and `monk watch` hold the harness graph in
+  `relate serve`; other writable handles go through that server. Memory
+  store writes are one transaction each and retried on `conflict`. Run the
+  graph tests both ways (`MONK_RELATE_SERVE=1 cargo test -p monk-graph`).
+- **Schema changes go in two places:** `crates/monk-graph/src/schema.rs`
+  (or `monk-memory/src/promote.rs` for long-term memory) and
+  `docs/data-model.md`. Every label that may be promoted needs a uniqueness
+  constraint: it is the merge key of a promotion and of `relate push`.
+- **Long-term memory never deletes a note**, locally or in Neo4j: a note
+  that left its vault gets `archived_at`. Bodies are promoted only on
+  request.
+- **A remote Neo4j needs TLS** (`neo4j+s://`, `bolt+s://`, `https://`).
+  Plaintext is for loopback only; never pass `--allow-plaintext`. Neo4j
+  credentials live in an env file (`<data dir>/memory/neo4j.env` or
+  `<vault>/.monk/neo4j.env`), never in `config.toml`.
+
+### Research model (ADR 0030, proposed; phase 7)
+
+- Research structure is ordinary notes: types in `.monk/types/*.toml`,
+  relations as link-valued frontmatter properties. A vault must still open
+  in Obsidian and its `[@citekey]` citations still build with Pandoc.
+- Typed relation edges (`SUPPORTS`, `OPPOSES`, `CITES`, …) are derived from
+  those links by sync and rebuilt by `monk index`; never the only copy.
+- Identifiers (`doi`, `arxiv`, `pmid`, `isbn`, `orcid`, `wikidata`) are
+  normalised and become entity keys in long-term memory, so the same paper
+  or concept merges across vaults.
+- The network only on an explicit command (like `monk model fetch`): DOI,
+  arXiv and OpenAlex lookups, Zotero sync. Send `brand::user_agent()` and
+  nothing about the user; cache in `.monk/cache/`. Imports are reviewed
+  file operations.
+- Cross-domain links are suggestions the user accepts, never silent writes.
+
+### Pages, app and code
+
+- `map.html` and `monk publish`'s pages stay self-contained: no CDN, no
+  remote fonts, no `fetch` (the CSP blocks them; tests assert no `https://`).
+  A published page never shows an unpublished note (only the link text) or
+  a `%%comment%%`. Insert note text with `textContent`, never `innerHTML`.
+  The desktop app's stylesheet is compiled in and ASCII-only, and its only
+  JavaScript is `monk-desktop/src/bridge.rs`.
+- App logic goes in `monk-app` or `monk-editor` (unit-tested, no GUI),
+  never in `monk-desktop` components. Text fields are uncontrolled
+  (`initial_value`, read in `oninput`): a controlled `value` loses
+  keystrokes in the webview. Test the UI with `dioxus-ssr`
+  (`monk-desktop/src/ui/tests.rs`).
+- Library crates use `thiserror`; only `monk-cli` uses `anyhow`. No
+  `unsafe` (workspace `forbid`). New dependencies go in
+  `[workspace.dependencies]`.
+
+### Docs, decisions and the plan
+
+- User-visible changes update `docs/` (and the README's command table) in
+  the same change. Diagrams in `docs/diagrams/` are SVG with text labels and
+  a `<desc>`; keep both true.
+- Hard-to-reverse decisions get an ADR in `docs/adr/` (from `template.md`)
+  and a row in `docs/adr/README.md`. The next free number is **0031**;
+  0011, 0015, 0016 and 0018–0020 are reserved by plans in `plans/`.
+- Tick items in `PLAN.md` when they land, with what was checked and what
+  was not (e.g. "not yet run against a real Neo4j").
+
+## Claude API (agent work)
 
 Rust has no official Anthropic SDK: use raw HTTPS (`reqwest`) to
-`/v1/messages`, and never an OpenAI-compatible shim. Defaults are in
-[docs/agent.md](docs/agent.md): `claude-opus-5-5`, adaptive thinking (don't send
-`budget_tokens`), explicit `output_config.effort`, streaming, `strict` tools
-with `tool_choice: auto` (forced tool choice returns a 400), and handling of
-`stop_reason: "refusal"`. API details drift, so load the `claude-api` skill
-before writing request code. `[agent] provider = "local"` sends the same
-Messages API to LM Studio or Ollama on this machine with only the common
-fields (ADR 0021). A Claude key is never sent there, and keys typed in the
-app live in the OS keychain (`monk_agent::keychain`), never the vault.
+`/v1/messages`, never an OpenAI-compatible shim. Defaults are in
+[docs/agent.md](docs/agent.md): `claude-opus-5-5`, adaptive thinking (don't
+send `budget_tokens`), explicit `output_config.effort`, streaming, `strict`
+tools with `tool_choice: auto` (forced tool choice returns a 400), and
+handling of `stop_reason: "refusal"`. API details drift, so load the
+`claude-api` skill before writing request code. `[agent] provider =
+"local"` sends the same Messages API to LM Studio or Ollama on this machine
+with only the common fields (ADR 0021); a Claude key is never sent there.
+Keys typed in the app live in the OS keychain (`monk_agent::keychain`),
+never the vault.
 
 ## Skills in this repo
 
 - `monk-dev`: implementing a PLAN.md item end to end (code, tests, docs, plan).
-- `monk-graph`: querying or changing Monk's graphs (harness schema, Relate CLI, Neo4j promotion).
+- `monk-graph`: querying or changing Monk's graphs (harness schema, memory store, Neo4j backup).
 - `monk-vault-notes`: reading or writing notes inside a Monk vault without breaking its conventions.
 
 The global `relate` skill covers the Relate CLI and Cypher dialect in depth.

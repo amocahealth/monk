@@ -377,8 +377,9 @@ pub(crate) enum Cmd {
         #[arg(long)]
         apply: bool,
     },
-    /// Copy curated notes into long-term memory (Neo4j), keyed by vault
-    /// and note id. Shows what would go; pushes only with --apply.
+    /// Copy curated notes into long-term memory (a local store shared by
+    /// your vaults), keyed by vault and note id. Shows what would change;
+    /// writes only with --apply.
     Promote {
         /// A scope from [memory.scopes] in .monk/config.toml.
         scope: Option<String>,
@@ -401,7 +402,7 @@ pub(crate) enum Cmd {
         apply: bool,
     },
     /// Run a read-only Cypher query against long-term memory, print JSON
-    /// rows. Neo4j refuses writes in it.
+    /// rows. The store is opened read-only, so it refuses writes.
     Recall {
         cypher: String,
         /// A parameter, `name=value`; the value is read as JSON if it can be.
@@ -410,6 +411,9 @@ pub(crate) enum Cmd {
         /// Rows at most (default: [memory] row_limit).
         #[arg(short, long)]
         limit: Option<usize>,
+        /// Ask the Neo4j backup instead of the local store.
+        #[arg(long)]
+        neo4j: bool,
     },
     /// Ask the agent one question about your notes. It reads freely; any
     /// change it proposes waits for your approval on the terminal.
@@ -493,8 +497,29 @@ pub(crate) enum ModelCmd {
 
 #[derive(Subcommand)]
 pub(crate) enum MemoryCmd {
-    /// Whether Neo4j answers, and what each vault has promoted.
+    /// What each vault has promoted, and the last backup.
     Status,
+    /// Print where the memory store is.
+    Path,
+    /// Copy the memory store to the Neo4j backup ([neo4j] in the config;
+    /// TLS for a server on another machine). Shows relate push's plan;
+    /// writes only with --apply.
+    Backup {
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Pull long-term memory back from the Neo4j backup. Shows what it
+    /// holds; replaces the memory store only with --apply, keeping the old
+    /// one beside it.
+    Restore {
+        /// Pull from the Neo4j backup (the only source for now).
+        #[arg(long, required = true)]
+        from_neo4j: bool,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Copy the memory store into a single `.rl` file under `snapshots/`.
+    Snapshot,
 }
 
 #[derive(Subcommand)]

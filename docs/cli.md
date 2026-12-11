@@ -781,31 +781,55 @@ monk query "MATCH (n:Note) WHERE NOT EXISTS { (n)--() } RETURN n.id AS orphan"
 
 ## `monk promote [SCOPE] [--tag T] [--folder F] [--id ID] [--query NAME] [--with-body] [--apply]`
 
-Copies notes into long-term memory (Neo4j), keyed `<vault>:<note id>`, with
-their tags, typed-note entities and links ([memory.md](memory.md)). `SCOPE`
-names a `[memory.scopes]` entry; the flags add to it, and a note matching
-any of them goes (`--folder /` is every note). Without `--apply` it lists
-the notes and prints `relate push`'s plan; with it, it pushes, removes links
-the notes no longer have, and marks promoted notes that left the vault
-`archived_at`. Bodies go only with `--with-body` or `bodies = true`. Needs
-`[neo4j] enabled` and Neo4j 2026.x.
+Copies notes into long-term memory, the memory store shared by your vaults
+(`<data dir>/memory/graph`), keyed `<vault>:<note id>`, with their tags,
+typed-note entities and links ([memory.md](memory.md)). `SCOPE` names a
+`[memory.scopes]` entry; the flags add to it, and a note matching any of
+them goes (`--folder /` is every note). Without `--apply` it lists the notes
+and says how many are new, updated or kept (the stored copy is newer), how
+many stale links would go and which notes would be archived; with it, it
+writes all of that in one transaction. Bodies go only with `--with-body` or
+`bodies = true`. Needs no Neo4j.
 
-## `monk recall <CYPHER> [-p NAME=VALUE]... [-l N]`
+## `monk recall <CYPHER> [-p NAME=VALUE]... [-l N] [--neo4j]`
 
-Runs a query against long-term memory in a read session (Neo4j refuses
-writes) and prints rows as JSON lines, at most `-l` rows (default
+Runs a query against long-term memory, opened read-only (a write is
+refused), and prints rows as JSON lines, at most `-l` rows (default
 `[memory] row_limit`). `-p` values are read as JSON when they parse.
+`--neo4j` asks the Neo4j backup instead, in a read session.
 
-## `monk memory status`
+## `monk memory status | path | snapshot`
 
-Where Neo4j is, this vault's name in memory, and per vault how many notes
-are promoted, how many archived, and when it last promoted.
+`status`: where the memory store is, this vault's name in memory, per vault
+how many notes are promoted, how many archived and when it last promoted,
+and when the store was last backed up. `path`: the store's folder.
+`snapshot`: a copy of the store in one file,
+`<data dir>/memory/snapshots/<time>.rl` (`relate clone`).
+
+## `monk memory backup [--apply]`
+
+Copies the memory store into the Neo4j backup (`[neo4j] enabled`, the env
+file in [configuration.md](configuration.md#neo4j-env-file); Neo4j 2026.x).
+Without `--apply` it prints `relate push`'s plan; with it, it pushes (notes
+replaced, newer wins; entities and tags gain properties), removes the
+relationships the pushed notes no longer have, and records the time. A
+server on another machine must use TLS (`neo4j+s://`, `bolt+s://`,
+`https://`).
+
+## `monk memory restore --from-neo4j [--apply]`
+
+Pulls long-term memory from the Neo4j backup (`relate pull`) into a new
+store beside the memory store and prints what each holds. With `--apply`
+the pulled store replaces the memory store, which is kept as
+`graph.before-restore-<time>`. Also how memory promoted into Neo4j before
+[ADR 0029](adr/0029-relate-first-memory-neo4j-backup.md) moves into the
+memory store.
 
 ## `monk ask <QUESTION> [--thinking]` / `monk chat [--thinking]`
 
 The agent ([agent.md](agent.md)): Claude reads the vault with its tools
-(search, read, links, read-only Cypher, and long-term memory when Neo4j is
-enabled) and answers with `[[wikilink]]` citations, streamed. A change it
+(search, read, links, read-only Cypher, and long-term memory once something
+is promoted) and answers with `[[wikilink]]` citations, streamed. A change it
 wants (an edit as a diff, a new note, something to remember) is shown on the
 terminal and waits for `a`pprove, `e`dit (in `$EDITOR`) or `r`eject with an
 optional reason that goes back to Claude. Without a terminal (piped input),
@@ -831,7 +855,7 @@ the keychain.
 
 Serves the agent's tools to other agents over the Model Context Protocol on
 stdin/stdout: `search_notes`, `semantic_search` (when a model is set up),
-`read_note`, `note_links`, `graph_query`, `recall` (when Neo4j is on), and
+`read_note`, `note_links`, `graph_query`, `recall` (once something is promoted), and
 the write tools `propose_edit`, `create_note` and `remember`. It speaks MCP
 2026-07-28 (stateless, `server/discover`) and, after `initialize`, 2025-11-25
 and earlier. Each call re-indexes what changed first. No Claude key is
@@ -890,8 +914,10 @@ Run it before and after changing the prompt, the tools or `[agent] model`.
 
 ## `monk doctor`
 
-Checks the vault, the `relate` binary and its version, that Neo4j answers
-with the configured credentials (if enabled), the embedding model
+Checks the vault, the `relate` binary and its version, the memory store
+(where it is, how many notes from how many vaults), that the Neo4j backup
+answers with the configured credentials over an allowed transport and when
+it last ran (if set up), the embedding model
 (information only), and the agent's server (the Claude API or a local
 server, its address and model) and where its credentials come from
 (information only: the agent is optional). Exits non-zero if any check

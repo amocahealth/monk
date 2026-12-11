@@ -1,4 +1,6 @@
-# Local Neo4j for Monk's long-term memory (optional; see docs/storage-tiers.md).
+# A local Neo4j for trying out the long-term memory backup and for its tests
+# (optional; see docs/memory.md). Long-term memory itself is a Relate store
+# and needs no server; real backups belong on another machine, over TLS.
 #
 #   cp .env.example .env      # then set NEO4J_PASSWORD
 #   docker compose up -d

@@ -23,9 +23,14 @@ pub enum MemoryError {
         /// Neo4j's message.
         message: String,
     },
-    /// `relate push` failed.
-    #[error("relate push failed: {0}")]
-    Push(String),
+    /// A `relate` command (`push`, `pull`, `clone`) failed.
+    #[error("relate {command} failed: {message}")]
+    Relate {
+        /// The subcommand.
+        command: &'static str,
+        /// Why, as relate says it.
+        message: String,
+    },
     /// A Relate store could not be read or written.
     #[error(transparent)]
     Graph(#[from] monk_graph::GraphError),

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" width="960" height="430" role="img" aria-labelledby="title desc">
   <title id="title">How Monk fits together</title>
-  <desc id="desc">You write Markdown notes in the vault, the source of truth. monk index derives the Relate harness graph from it. The agent reads the harness graph and Neo4j long-term memory freely, proposes edits that you approve before they are written to the vault, and writes approved working memory to the harness graph. monk promote copies curated notes from the harness graph into Neo4j with relate push.</desc>
+  <desc id="desc">You write Markdown notes in the vault, the source of truth. monk index derives the Relate harness graph from it. The agent reads the harness graph and long-term memory (a Relate store shared by vaults) freely, proposes edits that you approve before they are written to the vault, and writes approved working memory to the harness graph. monk promote copies curated notes into long-term memory; monk memory backup can copy that to an optional Neo4j with relate push.</desc>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
     .h { font-size: 19px; font-weight: 700; }
@@ -55,8 +55,8 @@
 
   <!-- Neo4j -->
   <rect class="neo" x="700" y="290" width="230" height="100" rx="10"/>
-  <text class="t" x="718" y="318">Neo4j long-term memory</text>
-  <text class="s" x="718" y="338">optional, local Docker</text>
+  <text class="t" x="718" y="318">Long-term memory (Relate)</text>
+  <text class="s" x="718" y="338">shared by vaults; Neo4j backup optional</text>
   <text class="s" x="718" y="358">curated, across vaults</text>
   <text class="s" x="718" y="375">and years</text>
 
@@ -86,7 +86,7 @@
   <!-- harness -> neo4j -->
   <path class="e" d="M630,300 L696,330"/>
   <text class="l" x="520" y="358">monk promote</text>
-  <text class="ls" x="520" y="374">relate push, opt-in scopes</text>
+  <text class="ls" x="520" y="374">one transaction, opt-in scopes</text>
 
   <!-- neo4j -> agent: recall -->
   <path class="e" d="M880,290 L880,192"/>

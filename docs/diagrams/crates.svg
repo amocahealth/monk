@@ -71,7 +71,7 @@
   <!-- row 3 -->
   <rect class="neo" x="40" y="360" width="210" height="56" rx="8"/>
   <text class="n" x="54" y="384">monk-memory</text>
-  <text class="j" x="54" y="404">promote to, recall from Neo4j</text>
+  <text class="j" x="54" y="404">memory store, Neo4j backup</text>
   <rect class="graph" x="290" y="360" width="210" height="56" rx="8"/>
   <text class="n" x="304" y="384">monk-view</text>
   <text class="j" x="304" y="404">map pages, Mermaid, layout</text>
@@ -111,7 +111,7 @@
   <text class="pi" x="833" y="258">HTTPS, only when you ask</text>
   <text class="pi" x="833" y="274">monk-agent</text>
   <text class="pm" x="833" y="304">Neo4j Query API</text>
-  <text class="pi" x="833" y="322">HTTP, optional</text>
+  <text class="pi" x="833" y="322">HTTPS, backup only</text>
   <text class="pi" x="833" y="338">monk-memory</text>
   <text class="pm" x="833" y="368">git</text>
   <text class="pi" x="833" y="386">monk-git, opt-in per vault</text>

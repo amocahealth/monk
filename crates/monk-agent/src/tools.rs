@@ -7,7 +7,6 @@
 use monk_core::Note;
 use monk_graph::working::{EntityRow, MemoryRecord, ObservationRow};
 use monk_graph::{Relate, queries};
-use monk_memory::QueryApi;
 use monk_vault::{Patch, Vault};
 use serde_json::{Map, Value, json};
 
@@ -34,8 +33,9 @@ pub struct Tools {
     pub graph: Relate,
     /// The most rows a graph query or recall returns.
     pub query_rows: usize,
-    /// Long-term memory, when `[neo4j] enabled`.
-    pub memory: Option<QueryApi>,
+    /// Long-term memory: a read-only handle on the memory store, when
+    /// there is one (docs/adr/0029).
+    pub memory: Option<Relate>,
     /// Semantic search, when `[embed]` has a model (docs/adr/0012).
     pub embedder: Option<Box<dyn monk_embed::Embedder>>,
     notes: Option<Vec<Note>>,
@@ -63,7 +63,7 @@ impl Tools {
         graph: Relate,
         query_timeout_secs: u64,
         query_rows: usize,
-        memory: Option<QueryApi>,
+        memory: Option<Relate>,
     ) -> Tools {
         Tools {
             vault,
@@ -71,7 +71,7 @@ impl Tools {
                 .read_only()
                 .with_timeout(format!("{query_timeout_secs}s")),
             query_rows,
-            memory,
+            memory: memory.map(|m| m.read_only().with_timeout(format!("{query_timeout_secs}s"))),
             embedder: None,
             notes: None,
         }
@@ -159,7 +159,7 @@ impl Tools {
         if self.memory.is_some() {
             out.push(tool(
                 "recall",
-                "Run a read-only openCypher query on long-term memory (Neo4j), which spans the user's vaults: (:Note {key, vault, source_id, title, tags, updated_at})-[:MENTIONS|ABOUT]->(:Entity {key, kind, name}), (:Note)-[:LINKS_TO]->(:Note), (:Note)-[:TAGGED]->(:Tag). Use for what other vaults or past years hold. params_json is a JSON object.",
+                "Run a read-only openCypher query on long-term memory (a local store that spans the user's vaults): (:Note {key, vault, source_id, title, tags, updated_at})-[:MENTIONS|ABOUT]->(:Entity {key, kind, name}), (:Note)-[:LINKS_TO]->(:Note), (:Note)-[:TAGGED]->(:Tag). Use for what other vaults or past years hold. params_json is a JSON object.",
                 json!({"cypher": s, "params_json": s}),
                 &["cypher", "params_json"],
             ));
@@ -317,31 +317,19 @@ impl Tools {
                 }
             }
             "recall" => {
-                let Some(api) = &self.memory else {
-                    return Ok(Outcome::Failed("long-term memory is not configured".into()));
+                let Some(memory) = &self.memory else {
+                    return Ok(Outcome::Failed(
+                        "long-term memory is empty: nothing promoted yet".into(),
+                    ));
                 };
                 let cypher = need!("cypher");
                 let params = match params_of(str_of("params_json")) {
-                    Ok(p) => Value::Object(p),
+                    Ok(p) => p,
                     Err(e) => return Ok(Outcome::Failed(e)),
                 };
-                match monk_memory::recall::recall(api, cypher, &params, self.query_rows) {
+                match monk_memory::recall::recall(memory, cypher, &params, self.query_rows) {
                     Ok(r) => {
-                        let rows = r
-                            .rows
-                            .values
-                            .iter()
-                            .map(|row| {
-                                Value::Object(
-                                    r.rows
-                                        .fields
-                                        .iter()
-                                        .cloned()
-                                        .zip(row.iter().cloned())
-                                        .collect(),
-                                )
-                            })
-                            .collect();
+                        let rows = r.rows.into_iter().map(Value::Object).collect();
                         Ok(Outcome::Done(rows_text(rows, self.query_rows)))
                     }
                     Err(e) => Ok(Outcome::Failed(e.to_string())),

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 520" width="1060" height="520" role="img" aria-labelledby="title desc">
-  <title id="title">Promotion into Neo4j and recall from it</title>
-  <desc id="desc">Each vault has its own name in memory. monk promote selects notes by a scope, builds them in Neo4j's shape in a scratch Relate store inside .monk/, and merges that into Neo4j with relate push on unique keys. Note keys name the vault; entity keys do not, so the same person in a work vault and a home vault becomes one Entity node. monk recall and the agent's recall tool read Neo4j in a read session, with a row limit and a timeout.</desc>
+  <title id="title">Promotion into long-term memory and recall from it</title>
+  <desc id="desc">Each vault has its own name in memory. monk promote selects notes by a scope, and merges them into the memory store, a Relate store in the user's data folder, in one transaction on unique keys. Note keys name the vault; entity keys do not, so the same person in a work vault and a home vault becomes one Entity node. monk recall and the agent's recall tool read the store read-only, with a row limit and a timeout. monk memory backup copies it to an optional Neo4j.</desc>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
     .h { font-size: 19px; font-weight: 700; }
@@ -47,10 +47,10 @@
 
   <!-- scratch -->
   <rect class="scratch" x="306" y="150" width="236" height="140" rx="10"/>
-  <text class="t" x="324" y="176">Scratch Relate store</text>
-  <text class="b" x="324" y="200">the selection, built in</text>
-  <text class="b" x="324" y="218">Neo4j's shape</text>
-  <text class="b" x="324" y="242">in .monk/, removed after</text>
+  <text class="t" x="324" y="176">One transaction</text>
+  <text class="b" x="324" y="200">the selection, merged into</text>
+  <text class="b" x="324" y="218">the memory store</text>
+  <text class="b" x="324" y="242">newer wins on updated_at</text>
   <text class="b" x="324" y="266">provenance on every note:</text>
   <text class="ms" x="324" y="282">vault source_id promoted_at</text>
 
@@ -59,14 +59,14 @@
 
   <!-- push -->
   <path class="e" d="M542,226 L640,226"/>
-  <text class="ms" x="550" y="214" style="font-weight:700">relate push</text>
+  <text class="ms" x="550" y="214" style="font-weight:700">MERGE</text>
   <text class="s" x="550" y="246">merge on</text>
   <text class="s" x="550" y="262">unique keys</text>
 
   <!-- Neo4j -->
   <rect class="neo" x="644" y="80" width="396" height="312" rx="10"/>
-  <text class="t" x="662" y="106">Neo4j</text>
-  <text class="s" x="712" y="106">keys: Note.key, Entity.key, Tag.name</text>
+  <text class="t" x="662" y="106">Memory store</text>
+  <text class="s" x="782" y="106">keys: Note.key, Entity.key, Tag.name</text>
 
   <path class="ep" d="M830,156 L884,214"/>
   <text class="el" x="862" y="176">ABOUT</text>
@@ -91,10 +91,10 @@
   <!-- recall -->
   <rect class="rec" x="330" y="404" width="340" height="80" rx="10"/>
   <text class="t" x="348" y="430">monk recall, the agent's recall tool</text>
-  <text class="b" x="348" y="452">a read session: Neo4j refuses writes</text>
+  <text class="b" x="348" y="452">read-only: the store refuses writes</text>
   <text class="b" x="348" y="470">[memory] row_limit and timeout_secs</text>
   <path class="e" d="M842,392 L842,444 L674,444"/>
   <text class="l" x="760" y="436">rows + provenance</text>
 
-  <text class="s" x="28" y="508">Talks to Neo4j 2026.x over its HTTP Query API; a server not on this machine is refused unless [memory] allow_remote = true.</text>
+  <text class="s" x="28" y="508">A Relate store in the data folder. Optional: monk memory backup copies it to Neo4j 2026.x (TLS off this machine); restore pulls it back.</text>
 </svg>

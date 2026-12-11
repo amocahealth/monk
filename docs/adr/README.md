@@ -9,7 +9,7 @@ with a new one.
 |---|---|---|
 | [0001](0001-markdown-is-the-source-of-truth.md) | Markdown files are the source of truth | Accepted |
 | [0002](0002-relate-as-the-harness-graph.md) | Relate (embedded) is the harness graph | Accepted |
-| [0003](0003-neo4j-for-long-term-memory.md) | Neo4j is the long-term memory | Accepted |
+| [0003](0003-neo4j-for-long-term-memory.md) | Neo4j is the long-term memory | Superseded in part by 0029 |
 | [0004](0004-agent-on-the-messages-api.md) | The agent runs its own loop on the Claude Messages API | Accepted |
 | [0005](0005-vault-edits-are-reviewed-patches.md) | Vault edits are reviewed, hash-checked, atomic patches | Accepted |
 | [0006](0006-types-and-property-types.md) | Types live in `.monk/types/`, property value types in `.obsidian/types.json` | Accepted |
@@ -29,3 +29,5 @@ with a new one.
 | [0026](0026-projects.md) | Any folder opens as a project, its state kept outside it; language servers run only in trusted folders | Accepted (to be built) |
 | [0027](0027-code-intelligence.md) | Code is coloured by tree-sitter in Rust; language servers over LSP; extensions from Open VSX, used declaratively | Accepted |
 | [0028](0028-claude-code-provider.md) | The agent can run as Claude Code under its own sign-in (a subscription), with only Monk's MCP tools; `auto`, the default, picks it when signed in | Accepted |
+| [0029](0029-relate-first-memory-neo4j-backup.md) | Long-term memory is a local Relate store shared by the user's vaults; Neo4j is an optional backup, remote over TLS | Accepted |
+| [0030](0030-research-knowledge-model.md) | A research knowledge model: a type pack, typed relations from link properties, citekeys, identifier keys, network only on request | Proposed |

@@ -3,9 +3,10 @@
 The schema lives in code in `crates/monk-graph/src/schema.rs`. This page is
 the prose version. **Change both together.**
 
-Monk has two graphs with two schemas. The harness graph in `.monk/graph` is
-one vault's, mostly derived from it; Neo4j long-term memory holds what you
-promote from every vault ([below](#neo4j-long-term-memory)).
+Monk has two graphs with two schemas, both Relate stores. The harness graph
+in `.monk/graph` is one vault's, mostly derived from it; the memory store in
+the user's data folder holds what you promote from every vault, and can be
+backed up to Neo4j ([below](#long-term-memory-the-memory-store-mirrored-to-neo4j)).
 
 ![The harness graph's schema: Note at the centre, linked to Tag, Type, Missing, File, Block, Date, Task and Canvas (the vault projection), Chunk and SUGGESTED_LINK (semantic search), and Entity, Observation and Session (the agent's working memory).](diagrams/harness-schema.svg)
 
@@ -128,8 +129,9 @@ rewritten whenever any of them, or what they resolve to, changed;
 | `note_title` | range | `Note.title` |
 | `note_text` | full-text | `Note.title`, `Note.body` |
 
-Every label that may be promoted to Neo4j **must** have a uniqueness constraint:
-`relate push` uses it as the merge key.
+Every label that may be promoted to long-term memory **must** have a
+uniqueness constraint: it is the merge key there, and `relate push`'s when
+the memory store is backed up to Neo4j.
 
 ## Harness graph: agent working memory
 
@@ -161,7 +163,7 @@ Code: `crates/monk-graph/src/working.rs`.
 ## Semantic search
 
 Written by `monk index` when an embedder is set up ([ADR 0012](adr/0012-embedding-provider.md)).
-Derived from the vault, so `monk index` rebuilds it; never promoted to Neo4j.
+Derived from the vault, so `monk index` rebuilds it; never promoted to long-term memory.
 Code: `crates/monk-graph/src/semantic.rs`.
 
 | Label | Key | Properties |
@@ -184,10 +186,13 @@ dimension) drops every chunk and the vector index, then rebuilds them.
 `SUGGESTED_LINK` edges survive re-indexing (sync never deletes them, except
 with their note), so a dismissal holds until the store is rebuilt.
 
-## Neo4j long-term memory
+## Long-term memory: the memory store, mirrored to Neo4j
 
-Written by `monk promote` ([memory.md](memory.md)). Its own schema, not the
-harness graph's: keys name the vault. Code: `crates/monk-memory/src/promote.rs`.
+Written by `monk promote` into the memory store, `<data dir>/memory/graph`
+([memory.md](memory.md), [ADR 0029](adr/0029-relate-first-memory-neo4j-backup.md)).
+`monk memory backup` copies it, unchanged, into Neo4j. Its own schema, not
+the harness graph's: keys name the vault. Code:
+`crates/monk-memory/src/promote.rs`, `store.rs`.
 
 | Label | Key | Properties |
 |---|---|---|
@@ -206,11 +211,13 @@ Every relationship carries `promoted_at`, the run that wrote it; a
 promotion removes the pushed notes' relationships from earlier runs.
 Times are ISO-8601 UTC strings (`2026-12-08T06:20:44Z`).
 
-| Constraint | Kind | On |
+| Constraint or index | Kind | On |
 |---|---|---|
 | `monk_note_key` | uniqueness | `Note.key` |
 | `monk_entity_key` | uniqueness | `Entity.key` |
 | `monk_tag_name` | uniqueness | `Tag.name` |
+| `monk_note_text` | full-text (memory store only) | `Note.title`, `Note.body` |
 
-They are `relate push`'s merge keys. An entity key does not name a vault,
+The constraints are the merge keys of a promotion and of `relate push`
+(created in Neo4j by the first backup). An entity key does not name a vault,
 so entities shared between vaults merge into one node; a note key does.

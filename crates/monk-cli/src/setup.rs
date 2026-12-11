@@ -69,12 +69,16 @@ pub(crate) fn doctor(flag: Option<PathBuf>) -> Result<()> {
         Err(e) => check(false, "relate", e.to_string()),
     }
 
+    let (ok, detail) = memory::doctor_memory(&cfg);
+    check(ok, "memory", detail);
     match &root {
         Some(root) if cfg.neo4j.enabled => {
             let (ok, detail) = memory::doctor_line(root, &cfg);
-            check(ok, "neo4j", detail);
+            check(ok, "neo4j backup", detail);
         }
-        _ => println!("[skip] neo4j: disabled (set neo4j.enabled = true in .monk/config.toml)"),
+        _ => println!(
+            "[skip] neo4j backup: not set up (optional; [neo4j] enabled = true, see docs/memory.md)"
+        ),
     }
 
     if let Some(root) = &root {

@@ -178,14 +178,21 @@ impl Default for ZettelConfig {
     }
 }
 
-/// Long-term memory in Neo4j (`monk promote`, `monk recall`).
+/// Long-term memory (`monk promote`, `monk recall`, `monk memory`): a
+/// Relate store shared by the user's vaults, optionally backed up to Neo4j
+/// (docs/adr/0029).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MemoryConfig {
     /// This vault's name in long-term memory; empty uses the vault
     /// folder's name. Promoted notes are keyed `<vault>:<note id>`.
     pub vault: String,
-    /// Let Monk talk to a Neo4j that is not on this machine.
+    /// The memory store's folder. Empty: `<data dir>/memory/graph`; a
+    /// relative path is taken from `<data dir>/memory`.
+    pub store: PathBuf,
+    /// Let the Neo4j backup be on another machine (over TLS only: a
+    /// plaintext connection off this machine is always refused). Off:
+    /// loopback only.
     pub allow_remote: bool,
     /// Promote note bodies too. Off: titles, tags, properties and links only.
     pub bodies: bool,
@@ -201,7 +208,8 @@ impl Default for MemoryConfig {
     fn default() -> Self {
         MemoryConfig {
             vault: String::new(),
-            allow_remote: false,
+            store: PathBuf::new(),
+            allow_remote: true,
             bodies: false,
             row_limit: 1000,
             timeout_secs: 30,
@@ -299,15 +307,18 @@ impl Default for GraphConfig {
     }
 }
 
-/// Neo4j long-term memory. Credentials never live in this file: `env_file`
-/// points at a dotenv file with `NEO4J_URI`, `NEO4J_USERNAME`,
-/// `NEO4J_PASSWORD` and optionally `NEO4J_DATABASE`.
+/// The Neo4j backup of long-term memory (`monk memory backup|restore`,
+/// docs/adr/0029). Credentials never live in this file: `env_file` points
+/// at a dotenv file with `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`
+/// and optionally `NEO4J_DATABASE`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Neo4jConfig {
-    /// Use long-term memory. Off by default.
+    /// A Neo4j backup is set up. Off by default: long-term memory needs
+    /// no Neo4j.
     pub enabled: bool,
-    /// The dotenv file with the connection settings.
+    /// The dotenv file with the connection settings, relative to the
+    /// vault. When it does not exist, `<data dir>/memory/neo4j.env` is used.
     pub env_file: PathBuf,
 }
 
@@ -646,9 +657,29 @@ impl Config {
         vault_root.join(&self.graph.path)
     }
 
-    /// Absolute path of the Neo4j dotenv file for this vault.
+    /// The Neo4j dotenv file: the vault's `[neo4j] env_file` when it
+    /// exists, else the one shared by every vault, `<data dir>/memory/neo4j.env`.
     pub fn neo4j_env_path(&self, vault_root: &Path) -> PathBuf {
-        vault_root.join(&self.neo4j.env_file)
+        let own = vault_root.join(&self.neo4j.env_file);
+        if own.is_file() {
+            return own;
+        }
+        let shared = crate::paths::memory_dir().join("neo4j.env");
+        if shared.is_file() { shared } else { own }
+    }
+
+    /// The long-term memory store's folder ([`MemoryConfig::store`]).
+    pub fn memory_store_path(&self) -> PathBuf {
+        self.memory_store_path_in(&crate::paths::memory_dir())
+    }
+
+    /// [`Config::memory_store_path`] with `memory_dir` as the memory folder.
+    pub fn memory_store_path_in(&self, memory_dir: &Path) -> PathBuf {
+        if self.memory.store.as_os_str().is_empty() {
+            memory_dir.join("graph")
+        } else {
+            memory_dir.join(&self.memory.store)
+        }
     }
 }
 
@@ -725,6 +756,21 @@ mod tests {
     fn missing_file_gives_defaults() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Config::load(dir.path()).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn memory_store_path() {
+        let mut cfg = Config::default();
+        let mem = Path::new("/data/monk/memory");
+        assert_eq!(cfg.memory_store_path_in(mem), mem.join("graph"));
+        cfg.memory.store = "lab".into();
+        assert_eq!(cfg.memory_store_path_in(mem), mem.join("lab"));
+        cfg.memory.store = "/srv/memory".into();
+        assert_eq!(cfg.memory_store_path_in(mem), Path::new("/srv/memory"));
+        assert!(
+            Config::default().memory.allow_remote,
+            "TLS backups may be remote"
+        );
     }
 
     #[test]

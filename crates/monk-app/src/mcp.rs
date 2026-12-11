@@ -6,7 +6,6 @@
 //! reviews after the answer.
 
 use std::path::Path;
-use std::time::Duration;
 
 use monk_agent::Tools;
 use monk_agent::claude_code::McpCommand;
@@ -23,15 +22,11 @@ pub const FLAG: &str = "--mcp";
 /// long-term memory and semantic search when they are set up.
 pub fn tools(root: &Path, relate: &Relate, cfg: &Config) -> Result<Tools, AppError> {
     let vault = Vault::open(root)?;
-    let memory = cfg
-        .neo4j
-        .enabled
-        .then(|| monk_memory::Neo4jEnv::load(&cfg.neo4j_env_path(root)).ok())
-        .flatten()
-        .filter(|env| env.check_local(cfg.memory.allow_remote).is_ok())
-        .and_then(|env| {
-            monk_memory::QueryApi::new(&env, Duration::from_secs(cfg.memory.timeout_secs)).ok()
-        });
+    let memory = monk_memory::MemoryStore::reader(
+        &cfg.graph.relate_bin,
+        &cfg.memory_store_path(),
+        cfg.memory.timeout_secs,
+    );
     let mut tools = Tools::new(
         vault,
         relate.clone(),

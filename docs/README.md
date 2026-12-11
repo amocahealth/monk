@@ -12,7 +12,7 @@ Monk understands and what it never does to your files. Then read
 [cli.md](cli.md) or [app.md](app.md), and [configuration.md](configuration.md)
 when you want to change a default. [agent.md](agent.md) covers asking your
 notes questions, and [memory.md](memory.md) covers keeping knowledge across
-vaults in Neo4j.
+vaults in long-term memory, and backing it up to Neo4j.
 
 **You work on Monk.** Read [architecture.md](architecture.md) first: the crates,
 how data moves, and the rules every change keeps. Then read
@@ -26,12 +26,12 @@ the [ADRs](adr/) say why the big decisions went the way they did.
 | Page | Read it when you want to |
 |---|---|
 | [architecture.md](architecture.md) | Understand the crates and how data moves between them |
-| [storage-tiers.md](storage-tiers.md) | Know what lives in the vault, in Relate, in Neo4j and in `.monk/`, and why |
+| [storage-tiers.md](storage-tiers.md) | Know what lives in the vault, in Relate (harness graph, memory store), in the Neo4j backup and in `.monk/`, and why |
 | [data-model.md](data-model.md) | Write Cypher against Monk's graphs, or change the schema |
 | [vault-format.md](vault-format.md) | Know which Markdown syntax Monk understands |
 | [agent.md](agent.md) | Use or work on the Claude agent |
-| [memory.md](memory.md) | Promote notes into Neo4j and recall them |
-| [configuration.md](configuration.md) | Configure a vault, Neo4j or credentials |
+| [memory.md](memory.md) | Promote notes into long-term memory, recall them, back them up to Neo4j |
+| [configuration.md](configuration.md) | Configure a vault, long-term memory and its backup, or credentials |
 | [cli.md](cli.md) | Use the `monk` command |
 | [app.md](app.md) | Use or build the desktop app (`monk-app`) |
 | [themes.md](themes.md) | Use an Obsidian theme in the app, or write one that suits Monk |
@@ -57,7 +57,7 @@ explained on the page that uses it.
 | [storage-tiers.svg](diagrams/storage-tiers.svg) | Vault, harness graph and long-term memory side by side | [storage-tiers.md](storage-tiers.md) |
 | [monk-folder.svg](diagrams/monk-folder.svg) | What is in `.monk/`, what syncs and what stays local | [storage-tiers.md](storage-tiers.md#whats-in-monk) |
 | [harness-schema.svg](diagrams/harness-schema.svg) | Labels and relationships in `.monk/graph` | [data-model.md](data-model.md) |
-| [promotion.svg](diagrams/promotion.svg) | `monk promote` into Neo4j, and recall | [memory.md](memory.md) |
+| [promotion.svg](diagrams/promotion.svg) | `monk promote` into the memory store, recall, and the Neo4j backup | [memory.md](memory.md) |
 | [git-pull.svg](diagrams/git-pull.svg) | A reviewed `monk git pull` | [cli.md](cli.md#monk-git--built-in-git) |
 | [app.svg](diagrams/app.svg) | How the desktop app is layered, and what its page may load | [app.md](app.md) |
 

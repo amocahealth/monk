@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 530" width="1060" height="530" role="img" aria-labelledby="title desc">
-  <title id="title">Monk's three storage tiers</title>
-  <desc id="desc">The vault holds your files; you own it and it is the source. The harness graph in .monk/graph is owned by Monk and lives as long as the vault: its vault projection is rebuilt by monk index, and its working memory is replayed from logs in .monk/agent/. Neo4j long-term memory is owned by you through Monk, lasts years across vaults and cannot be rebuilt because it is curated; monk promote copies chosen notes into it and never deletes one.</desc>
+  <title id="title">Monk's storage tiers</title>
+  <desc id="desc">The vault holds your files; you own it and it is the source. The harness graph in .monk/graph is owned by Monk and lives as long as the vault: its vault projection is rebuilt by monk index, and its working memory is replayed from logs in .monk/agent/. Long-term memory, a Relate store in the data folder shared by your vaults, is owned by you through Monk, lasts years and cannot be rebuilt because it is curated; monk promote copies chosen notes into it and never deletes one, and monk memory backup can copy it to an optional Neo4j over TLS.</desc>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
     .h { font-size: 19px; font-weight: 700; }
@@ -26,7 +26,7 @@
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606d"/></marker>
   </defs>
   <rect class="card" x="0.5" y="0.5" width="1059" height="529" rx="12"/>
-  <text class="h" x="28" y="36">Three tiers, three owners</text>
+  <text class="h" x="28" y="36">Three tiers on this machine, one optional backup</text>
   <text class="s" x="28" y="57">Knowledge moves left to right. Only the left tier is the truth; the middle one can be thrown away and rebuilt.</text>
 
   <!-- arrows between tiers -->
@@ -83,8 +83,8 @@
   <!-- Neo4j -->
   <rect class="neo" x="734" y="124" width="302" height="384" rx="10"/>
   <path class="nh" d="M734,134 a10,10 0 0 1 10,-10 h282 a10,10 0 0 1 10,10 v42 h-302 z"/>
-  <text class="ht" x="752" y="148">Long-term memory (Neo4j)</text>
-  <text class="hm" x="752" y="167">local server, optional</text>
+  <text class="ht" x="752" y="148">Long-term memory (Relate)</text>
+  <text class="hm" x="752" y="167">&lt;data dir&gt;/memory/graph, shared</text>
   <text class="k" x="752" y="204">OWNER</text>
   <text class="b" x="752" y="222">You, through Monk</text>
   <text class="k" x="752" y="252">LIFETIME</text>
@@ -97,6 +97,6 @@
   <text class="b" x="752" y="402">entities shared between vaults</text>
   <text class="b" x="752" y="420">titles, tags, properties, links;</text>
   <text class="b" x="752" y="438">bodies only if you ask</text>
-  <text class="s" x="752" y="474">Never deletes a note: one that left</text>
-  <text class="s" x="752" y="490">its vault gets archived_at.</text>
+  <text class="s" x="752" y="474">Never deletes a note. Backed up, if you/text>
+  <text class="s" x="752" y="490">like, to Neo4j over TLS (relate push).</text>
 </svg>

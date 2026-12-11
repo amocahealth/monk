@@ -1,6 +1,6 @@
 # 0003. Neo4j is the long-term memory
 
-- Status: Accepted
+- Status: Superseded in part by [0029](0029-relate-first-memory-neo4j-backup.md)
 - Date: 2026-12-07
 
 ## Context
@@ -38,3 +38,11 @@ As built in `monk-memory` ([memory.md](../memory.md)):
   `relate push` uses), not Bolt: no Bolt client dependency.
 - `relate push` needs Neo4j 2026.x; `docker-compose.yml` pins
   `neo4j:2026.10-community`.
+
+## Update (2026-12-12)
+
+[ADR 0029](0029-relate-first-memory-neo4j-backup.md) moves long-term memory
+into a local Relate store shared by the user's vaults. Promotion, recall
+and the agent use it; Neo4j becomes an optional backup, usually remote and
+over TLS, written with `relate push` and read back with `relate pull`. The
+schema, the provenance and the never-delete rule above still hold.

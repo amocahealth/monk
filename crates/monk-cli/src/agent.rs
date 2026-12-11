@@ -3,7 +3,6 @@
 
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
-use std::time::Duration;
 
 use anyhow::{Context, Result};
 use monk_agent::{Agent, Approver, Decision, Display, Ending, Events, Proposal, RejectAll, Tools};
@@ -210,16 +209,11 @@ fn build_with(root: &Path, relate: &Relate, approver: Box<dyn Approver>) -> Resu
 /// The agent's tools over an up-to-date graph: indexed and embedded first,
 /// with long-term memory and semantic search when they are set up.
 fn tools(root: &Path, relate: &Relate, cfg: &Config) -> Result<Tools> {
-    let memory = if cfg.neo4j.enabled {
-        monk_memory::Neo4jEnv::load(&cfg.neo4j_env_path(root))
-            .ok()
-            .filter(|env| env.check_local(cfg.memory.allow_remote).is_ok())
-            .and_then(|env| {
-                monk_memory::QueryApi::new(&env, Duration::from_secs(cfg.memory.timeout_secs)).ok()
-            })
-    } else {
-        None
-    };
+    let memory = monk_memory::MemoryStore::reader(
+        &cfg.graph.relate_bin,
+        &cfg.memory_store_path(),
+        cfg.memory.timeout_secs,
+    );
     let vault = Vault::open(root)?;
     let outcome = monk_graph::index_vault(&vault, relate, crate::LOCK_RETRIES)?;
     let mut tools = Tools::new(

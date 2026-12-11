@@ -10,6 +10,8 @@ pub mod config;
 pub mod net;
 /// Notes, their links, tasks and blocks.
 pub mod note;
+/// The user's data folder and long-term memory's place in it.
+pub mod paths;
 pub mod process;
 pub mod property;
 

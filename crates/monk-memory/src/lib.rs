@@ -1,20 +1,28 @@
-//! Long-term memory (docs/adr/0003, docs/memory.md): curated notes from
-//! one or more vaults, promoted into a local Neo4j with their provenance,
-//! and recalled read-only across vaults.
+//! Long-term memory (docs/adr/0029, docs/memory.md): curated notes from
+//! one or more vaults, promoted into a Relate store shared by the user's
+//! vaults with their provenance, recalled read-only across vaults, and
+//! optionally backed up to Neo4j.
 //!
-//! - [`env`](mod@env): where Neo4j is and who may talk to it (loopback only unless
-//!   `[memory] allow_remote`).
+//! - [`MemoryStore`]: the store, `<data dir>/memory/graph` by default.
+//! - [`promote`]: scope → note ids → rows → one transaction into the store.
+//! - [`recall`]: read-only queries with a row cap and a timeout.
+//! - [`backup`]: `relate push` into Neo4j; [`restore`]: `relate pull` back,
+//!   and `relate clone` snapshots.
+//! - [`env`](mod@env): where Neo4j is, and whether Monk may talk to it
+//!   (loopback, or another machine over TLS).
 //! - [`QueryApi`]: Neo4j's HTTP Query API v2, the transport `relate push`
 //!   uses too.
-//! - [`promote`]: scope → note ids → a staging graph → `relate push`.
-//! - [`recall`]: read-only queries with a row cap and a timeout.
 
+pub mod backup;
 pub mod env;
 mod error;
 pub mod promote;
 mod query_api;
 pub mod recall;
+pub mod restore;
+mod store;
 
 pub use env::Neo4jEnv;
 pub use error::MemoryError;
 pub use query_api::{QueryApi, Rows};
+pub use store::{MemoryStore, VaultStatus, status};

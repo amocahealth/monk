@@ -434,10 +434,15 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             cypher,
             params,
             limit,
-        } => memory::recall_cmd(root, &cypher, &params, limit)?,
-        Cmd::Memory {
-            action: MemoryCmd::Status,
-        } => memory::status_cmd(root)?,
+            neo4j,
+        } => memory::recall_cmd(root, &cypher, &params, limit, neo4j)?,
+        Cmd::Memory { action } => match action {
+            MemoryCmd::Status => memory::status_cmd(root)?,
+            MemoryCmd::Path => memory::path_cmd(root)?,
+            MemoryCmd::Backup { apply } => memory::backup_cmd(root, apply)?,
+            MemoryCmd::Restore { apply, .. } => memory::restore_cmd(root, apply)?,
+            MemoryCmd::Snapshot => memory::snapshot_cmd(root)?,
+        },
         Cmd::Ask { question, thinking } => {
             let question = question.join(" ");
             anyhow::ensure!(

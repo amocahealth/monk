@@ -8,10 +8,14 @@ Monk is an alternative to Obsidian and AnyType, written in Rust. Your notes stay
 plain Markdown files in a folder you own. Monk turns that folder into a queryable
 knowledge graph and adds a Claude-powered agent that can search, connect and
 tidy your notes. Any change it wants to make to a file waits for your approval.
+Everything runs on your machine, on an embedded graph engine: no server to
+start. It is being built as a second brain for researchers, one that links
+papers, claims, evidence, data and concepts across projects and fields
+([PLAN.md](PLAN.md), phase 7).
 
 > **Status: early (v0.1).** The vault indexer, the Relate harness graph, the
 > `monk` CLI and a first desktop app ([docs/app.md](docs/app.md)) work today.
-> Neo4j long-term memory ([docs/memory.md](docs/memory.md)) and the agent
+> Long-term memory across vaults ([docs/memory.md](docs/memory.md)) and the agent
 > (`monk ask`, `monk chat`, [docs/agent.md](docs/agent.md)) work, with
 > semantic search (a local model), link suggestions and an MCP server for
 > other agents (`monk mcp`); more of the app is planned. See
@@ -26,13 +30,13 @@ tidy your notes. Any change it wants to make to a file waits for your approval.
 | Storage | Markdown files | Its own object store | **Markdown files** (works on an existing Obsidian vault) |
 | Graph | A picture you look at | Typed relations | **A database you query** (openCypher) |
 | AI | Through plugins | Limited | **Built-in agent with typed tools and an approval step for file changes** |
-| Long-term memory | — | — | **Neo4j, across vaults and years** |
+| Long-term memory | — | — | **Across vaults and years, local; optional Neo4j backup** |
 | Runtime | Electron | Electron + Go | **One Rust binary** plus the `relate` engine |
 | Lock-in | None | Export needed | **None: delete `.monk/` and you have a plain folder again** |
 
 ## How it works
 
-![How Monk fits together: you write the Markdown vault; monk index derives the Relate harness graph; the agent reads the graph and Neo4j freely, and proposes diffs that you approve before they are written; monk promote copies curated notes into Neo4j.](docs/diagrams/overview.svg)
+![How Monk fits together: you write the Markdown vault; monk index derives the Relate harness graph; the agent reads the graph and long-term memory freely, and proposes diffs that you approve before they are written; monk promote copies curated notes into long-term memory, which can be backed up to Neo4j.](docs/diagrams/overview.svg)
 
 - **Markdown vault**: the source of truth. Obsidian conventions: `[[wikilinks]]`,
   `![[embeds]]`, `#tags`, YAML frontmatter, `aliases`.
@@ -40,10 +44,12 @@ tidy your notes. Any change it wants to make to a file waits for your approval.
   ([RelateDB](https://relatedb.ai)) stored in `<vault>/.monk/graph`. It is a
   derived index, rebuilt from the Markdown at any time, and it holds the agent's
   working memory. It needs no server and no setup.
-- **Neo4j long-term memory** (optional): a local Neo4j server holding curated
-  knowledge that outlives any single vault: people, projects, concepts and how
-  they connect over time. Selected parts of the harness graph get promoted into
-  it. Nothing is deleted there automatically.
+- **Long-term memory**: a second Relate store, in your data folder and shared
+  by all your vaults, holding curated knowledge that outlives any single vault:
+  people, projects, papers, concepts and how they connect over time. You
+  promote notes into it; nothing is deleted there automatically. It can be
+  backed up to a Neo4j server (optional, over TLS), which is also where Neo4j
+  Browser and Bloom come in.
 - **Agent**: Claude, called over the Messages API, with typed tools over the
   vault and both graphs. It reads freely. Changing a note, or anything else, is
   shown to you as a diff first.
@@ -104,7 +110,7 @@ monk links "Some Note"     # outgoing links and backlinks
 monk map "Some Note" --open   # mind map + graph view in your browser
 monk search 'tag:book -[status:read] "the end"'
 monk query "MATCH (n:Note)-[:TAGGED]->(:Tag {name: 'project'}) RETURN n.title LIMIT 10"
-monk doctor                # check toolchain, vault, Neo4j
+monk doctor                # check toolchain, vault, long-term memory
 ```
 
 To try it on the example vault without touching your own notes:
@@ -114,15 +120,21 @@ cp -r examples/vault /tmp/monk-demo && monk init /tmp/monk-demo
 monk --vault /tmp/monk-demo index && monk --vault /tmp/monk-demo links Monk
 ```
 
-### Optional: Neo4j long-term memory
+### Long-term memory, and its optional Neo4j backup
 
 ```bash
-cp .env.example .env              # set NEO4J_PASSWORD
-docker compose up -d              # Neo4j 2026.10 on 127.0.0.1:7687
-cp .env ~/notes/.monk/neo4j.env   # Monk and `relate push` read this
+monk promote --tag evergreen --apply     # into the memory store; no setup needed
+monk recall 'MATCH (n:Note) RETURN n.vault AS vault, count(*) AS notes'
+
+# Optional backup to a Neo4j 2026.x server (TLS for another machine):
+$EDITOR ~/.local/share/monk/memory/neo4j.env   # NEO4J_URI=neo4j+s://..., NEO4J_PASSWORD=...
 # then set `neo4j.enabled = true` in ~/notes/.monk/config.toml
+monk memory backup --apply
 monk doctor
 ```
+
+`docker compose up -d` starts a local Neo4j on `127.0.0.1` for trying the
+backup out ([docs/memory.md](docs/memory.md)).
 
 ## Commands
 
@@ -144,9 +156,10 @@ monk doctor
 | `monk export --bundle DIR \| --json FILE` | All notes (or `--folder`/`--tag`) as a Markdown bundle with attachments, link-checked, or as JSON |
 | `monk import notion\|logseq\|anytype <PATH> [--apply]` | Import another app's export: links, properties, types, journals and attachments follow |
 | `monk canvas <FILE> [-f html]` | What a `.canvas` shows, or the canvas as an offline page |
-| `monk promote [SCOPE] [--tag/--folder/--id/--query] [--apply]` | Copy curated notes into long-term memory (Neo4j), with provenance |
-| `monk recall <CYPHER> [-p K=V]` | Read-only query across every vault's long-term memory |
-| `monk memory status` | What each vault has promoted |
+| `monk promote [SCOPE] [--tag/--folder/--id/--query] [--apply]` | Copy curated notes into long-term memory (a local store shared by your vaults), with provenance |
+| `monk recall <CYPHER> [-p K=V] [--neo4j]` | Read-only query across every vault's long-term memory (or its Neo4j backup) |
+| `monk memory status` / `path` / `snapshot` | What each vault has promoted and the last backup; where the store is; a one-file copy of it |
+| `monk memory backup [--apply]` / `restore --from-neo4j [--apply]` | Copy long-term memory to the Neo4j backup, or pull it back (the replaced store is kept) |
 | `monk ask "<QUESTION>"` | Ask the agent about your notes; answers cite them, and any change waits for your approval |
 | `monk chat` | A conversation with the agent, saved as a session |
 | `monk mcp` | Serve Monk's tools to other agents (Claude Code, ...) over MCP; their writes wait for `monk proposals review` |
@@ -175,7 +188,7 @@ monk doctor
 | `monk search <QUERY>` | Search with Obsidian's syntax (`tag:`, `path:`, `line:`, `[prop:value]`, `/regex/`, `OR`, `-`), showing matching lines; `--semantic` finds notes by meaning |
 | `monk stats` | Notes, tags, links, missing links |
 | `monk query <CYPHER> [--write]` | Raw openCypher on the harness graph, read-only by default |
-| `monk doctor` | Check `relate`, the vault, Neo4j, the embedding model, and the agent's model server and credentials |
+| `monk doctor` | Check `relate`, the vault, long-term memory and its Neo4j backup, the embedding model, and the agent's model server and credentials |
 
 Full reference: [docs/cli.md](docs/cli.md).
 
@@ -188,7 +201,7 @@ crates/
   monk-embed/    note chunks, the local embedding model, a hashed fallback
   monk-graph/    Relate client (process or relate serve), schema, sync, queries, semantic search
   monk-view/     maps: offline HTML mind map and graph, Mermaid, JSON, layout
-  monk-memory/   Neo4j long-term memory: promote and recall
+  monk-memory/   long-term memory: the memory store, promote, recall; Neo4j backup and restore
   monk-git/      built-in git: commits, reviewed pulls, push
   monk-agent/    the Claude agent: tool loop, approvals, sessions, MCP server, evals
   monk-publish/  static site and single-note HTML/PDF export
@@ -209,11 +222,11 @@ Start at [docs/README.md](docs/README.md), which suggests a reading order for
 users and for contributors.
 
 - [Architecture](docs/architecture.md): crates, data flow, design rules
-- [Storage tiers](docs/storage-tiers.md): the vault, the Relate harness graph, Neo4j, and what is in `.monk/`
+- [Storage tiers](docs/storage-tiers.md): the vault, the Relate harness graph, long-term memory, the Neo4j backup, and what is in `.monk/`
 - [Data model](docs/data-model.md): graph labels, relationships, constraints
 - [Vault format](docs/vault-format.md): which Markdown conventions Monk understands
 - [Agent](docs/agent.md): the Claude agent's tools, approval flow and model settings
-- [Long-term memory](docs/memory.md): promotion into Neo4j and recall
+- [Long-term memory](docs/memory.md): promotion, recall, snapshots, and the Neo4j backup
 - [Desktop app](docs/app.md) · [Configuration](docs/configuration.md) · [CLI](docs/cli.md) · [Development](docs/development.md)
 - [Feature parity](docs/parity.md): every Obsidian and AnyType feature, and how Monk does it locally
 - [Decisions (ADRs)](docs/adr/) · [Plan and roadmap](PLAN.md)
