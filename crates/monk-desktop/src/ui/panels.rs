@@ -5,9 +5,14 @@ use dioxus::prelude::*;
 use monk_editor::path::base_name;
 use monk_vault::FileKind;
 
+use monk_app::appearance::Which;
+use monk_app::commands::Hotkeys;
+
 use crate::actions;
+use crate::actions::look;
 use crate::session::Session;
 use crate::state::{Modal, Panel, Ui, View};
+use crate::ui::icons::Icon;
 use crate::ui::{panes, views};
 
 #[component]
@@ -18,39 +23,85 @@ pub fn Sidebar() -> Element {
     let mut captured = use_signal(|| 0u64);
     let open_path = ui.view.read().path().map(str::to_owned);
     let files = ui.files.read().clone();
-
-    let (s_today, s_graph) = (s.clone(), s.clone());
+    let collapsed = ui.collapsed.read().clone();
+    let width = ui.appearance.read().sidebar.width;
+    let keys = Hotkeys::new(&s.app.config().app.hotkeys);
+    let key = |id: &str| keys.chord(id).map(|c| c.label()).unwrap_or_default();
+    let initial = s
+        .name
+        .chars()
+        .next()
+        .map(|c| c.to_uppercase().to_string())
+        .unwrap_or_default();
+    let nav = [
+        ("search", "Search", "search.open"),
+        ("today", "Today", "daily.open"),
+        ("plus", "New note", "note.new"),
+        ("graph", "Graph", "graph.open"),
+        ("command", "Commands", "palette.open"),
+        ("settings", "Settings", "settings.open"),
+    ];
+    let vault_key = key("vault.switch");
+    let hide_key = key("sidebar.toggle");
     rsx! {
-        aside { class: "sidebar",
-            div { class: "vault-name", title: "{s.app.root().display()}", "{s.name}" }
-            div { class: "actions",
-                button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::NewNote); }, title: "Ctrl+N", "New note" }
-                button { onclick: move |_| actions::daily(&s_today, ui), title: "Ctrl+D", "Today" }
-                button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Switcher); }, title: "Ctrl+O", "Open…" }
-                button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Palette); }, title: "Ctrl+P", "Commands" }
-                button { onclick: move |_| actions::run_command(&s_graph, ui, "graph.open"), title: "Ctrl+G", "Graph" }
+        aside { class: "sidebar", style: "width: {width}px", "aria-label": "Files",
+            Resizer { which: Which::Sidebar }
+            div { class: "sidebar-head",
+                button {
+                    class: "vault-switch",
+                    title: "{s.app.root().display()}\nSwitch vault ({vault_key})",
+                    onclick: move |_| { let mut m = ui.modal; m.set(Modal::Vaults); },
+                    span { class: "vault-badge", "aria-hidden": "true", "{initial}" }
+                    span { class: "vault-name", "{s.name}" }
+                    Icon { name: "updown" }
+                }
+                button {
+                    class: "icon-button",
+                    title: "Hide the sidebar ({hide_key})",
+                    "aria-label": "Hide the sidebar",
+                    onclick: move |_| look::toggle_side(ui, Which::Sidebar),
+                    Icon { name: "sidebar-left" }
+                }
             }
-            div { class: "actions",
-                button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Vaults); }, title: "Ctrl+Shift+O", "Vaults" }
-                button { onclick: move |_| { let mut m = ui.modal; m.set(Modal::Settings(monk_app::settings::Section::General)); }, title: "Ctrl+,", "Settings" }
+            nav { class: "side-nav", "aria-label": "Vault actions",
+                for (icon, label, id) in nav {
+                    {
+                        let s = s.clone();
+                        let k = key(id);
+                        rsx! {
+                            button {
+                                key: "{id}",
+                                class: "nav-row",
+                                title: "{label} ({k})",
+                                onclick: move |_| actions::run_command(&s, ui, id),
+                                Icon { name: icon }
+                                span { class: "nav-label", "{label}" }
+                                span { class: "nav-key", "{k}" }
+                            }
+                        }
+                    }
+                }
             }
             // Dioxus honours keys only in lists: a list of one.
             for k in [captured()] {
                 Capture { key: "{k}", focus: k > 0, on_done: move |()| captured += 1 }
             }
             panes::Widgets {}
-            nav { class: "files",
-                for f in files {
+            div { class: "section-title", "Files" }
+            nav { class: "files", "aria-label": "Files in the vault",
+                for f in files.into_iter().filter(|f| !hidden(&collapsed, &f.path)) {
                     {
                         let depth = f.path.matches('/').count();
                         let name = f.path.rsplit('/').next().unwrap_or(&f.path).to_owned();
-                        let pad = format!("padding-left: {}px", 8 + depth * 14);
+                        let pad = format!("padding-left: {}px", 6 + depth * 14);
                         let folder = f.kind == FileKind::Folder;
+                        let closed = folder && collapsed.contains(&f.path);
                         let current = open_path.as_deref() == Some(f.path.as_str());
-                        let class = match (folder, current) {
-                            (true, _) => "file folder",
-                            (false, true) => "file current",
-                            (false, false) => "file",
+                        let class = match (folder, closed, current) {
+                            (true, true, _) => "file folder closed",
+                            (true, false, _) => "file folder",
+                            (false, _, true) => "file current",
+                            (false, _, false) => "file",
                         };
                         let s = s.clone();
                         let path = f.path.clone();
@@ -60,7 +111,17 @@ pub fn Sidebar() -> Element {
                                 class,
                                 style: "{pad}",
                                 title: "{f.path}",
-                                onclick: move |e| if !folder {
+                                role: if folder { "button" } else { "link" },
+                                "aria-expanded": folder.then_some(if closed { "false" } else { "true" }),
+                                onclick: move |e| {
+                                    if folder {
+                                        let mut c = ui.collapsed;
+                                        let mut set = c.write();
+                                        if !set.remove(&path) {
+                                            set.insert(path.clone());
+                                        }
+                                        return;
+                                    }
                                     let m = e.modifiers();
                                     if m.ctrl() || m.meta() {
                                         actions::open_in_tab(&s, ui, &path);
@@ -68,12 +129,45 @@ pub fn Sidebar() -> Element {
                                         actions::open(&s, ui, &path);
                                     }
                                 },
-                                "{name}"
+                                if folder {
+                                    Icon { name: "chevron-down", class: "chevron" }
+                                } else {
+                                    span { class: "file-spacer" }
+                                }
+                                span { class: "file-name", "{name}" }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/// Whether `path` is inside a closed folder.
+fn hidden(collapsed: &std::collections::BTreeSet<String>, path: &str) -> bool {
+    collapsed.iter().any(|c| {
+        path.len() > c.len() && path.starts_with(c.as_str()) && path.as_bytes()[c.len()] == b'/'
+    })
+}
+
+/// The inner edge of a side: drag to resize it, double-click for its
+/// default width. The move and the release are the window's (`ui::App`).
+#[component]
+pub(crate) fn Resizer(which: Which) -> Element {
+    let ui = use_context::<Ui>();
+    let dragging = ui.resizing.read().is_some_and(|(w, _, _)| w == which);
+    rsx! {
+        div {
+            class: if dragging { "resizer dragging" } else { "resizer" },
+            role: "separator",
+            "aria-orientation": "vertical",
+            title: "Drag to resize; double-click for the default width",
+            onmousedown: move |e| {
+                e.prevent_default();
+                look::resize_start(ui, which, e.client_coordinates().x);
+            },
+            ondoubleclick: move |_| look::reset_width(ui, which),
         }
     }
 }
@@ -84,8 +178,10 @@ pub fn RightPanel() -> Element {
     let ui = use_context::<Ui>();
     let panel = *ui.panel.read();
     let mut tab = ui.panel;
+    let width = ui.appearance.read().panel.width;
     rsx! {
-        aside { class: "panel",
+        aside { class: "panel", style: "width: {width}px",
+            Resizer { which: Which::Panel }
             div { class: "tabs panel-tabs",
                 for (p, label) in Panel::ALL {
                     button {

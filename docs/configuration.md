@@ -106,6 +106,31 @@ format = "YYYYMMDDHHmm"
 reading = "MATCH (n:Note)-[:TAGGED]->(:Tag {name: 'book'}) RETURN n.id AS id"  # `monk map --query reading`
 ```
 
+## Appearance (`appearance.toml`)
+
+The desktop app's look is the same for every vault, so it is kept in the
+user's config folder (`~/.config/monk/` on Linux, beside `recent.json`; see
+[app.md](app.md#vaults)), not in `.monk/config.toml`. Settings › Appearance
+writes it; a missing or broken file means the defaults.
+
+```toml
+theme = "marine"             # marine | classic | an installed theme's id | vault:<folder> (.obsidian/themes/)
+mode = "system"              # system | light | dark
+accent = ""                  # "" keeps the theme's accent; or "#rrggbb"
+zoom = 1.0                   # 0.5 .. 2.0, in the app's zoom steps
+
+[sidebar]
+open = true
+width = 248                  # 180 .. 480
+
+[panel]                      # the right panel
+open = true
+width = 300                  # 220 .. 520
+```
+
+Installed themes are in `themes/<id>/` in the same folder, and the theme
+store's cached list is `themes/community.json` ([themes.md](themes.md)).
+
 ## Environment variables
 
 | Variable | Used by | Meaning |

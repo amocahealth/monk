@@ -25,3 +25,4 @@ with a new one.
 | [0022](0022-managed-sglang-server.md) | The app starts and stops an SGLang server the user installed (Linux GPU only), in its own process group | Accepted |
 | [0023](0023-rust-editor-engine.md) | Source mode runs on a Rust editor engine: a rope, cursors, undo and tree-sitter Markdown | Accepted |
 | [0024](0024-product-identity-and-license.md) | "Monk" by AMOCA Inc.: proprietary licence, bundle and keychain id `com.amoca.monk` (migrated) | Accepted |
+| [0025](0025-obsidian-themes-and-appearance.md) | Obsidian themes apply through their variables; theme, mode, zoom and layout are app-wide | Accepted |

@@ -113,10 +113,11 @@ a vault off the list and leaves the folder alone.
 **Settings** (Ctrl/Cmd+, or the sidebar button) edits the commonly changed
 keys of `.monk/config.toml`, a page per section: General (attachment and
 daily-note folders, capture), Editor (Vim keys, templates, tasks,
-history), Graph, AI, Embeddings, Git, Appearance (CSS snippets) and About
+history), Graph, AI, Embeddings, Git, Appearance (themes, mode, accent,
+zoom and CSS snippets; see [Appearance](#appearance)) and About
 (the version, AMOCA Inc.'s copyright and the licence; read-only). Each
 value is checked against its type and allowed values. Edits on several
-pages are saved together: **Review changes** shows the change as a diff of
+pages (all but Appearance, which applies at once) are saved together: **Review changes** shows the change as a diff of
 the file, and **Save** writes it, but only if the file has not changed
 since the diff was made. The file's comments and layout are kept. The other
 keys are in [configuration.md](configuration.md).
@@ -310,6 +311,9 @@ The status line shows *Edited*, *Saving…* or *Saved*.
 | Ctrl/Cmd+Tab, Ctrl/Cmd+Shift+Tab | Next, previous tab |
 | Ctrl/Cmd+\\ | Split right |
 | Ctrl/Cmd+G | Graph view, in a new tab |
+| Ctrl/Cmd+= (or +), Ctrl/Cmd+-, Ctrl/Cmd+0 | Zoom in, out, back to 100% |
+| Ctrl/Cmd+Shift+E | Show or hide the left sidebar |
+| Ctrl/Cmd+Shift+R | Show or hide the right panel |
 | Ctrl/Cmd+Shift+A | Agent panel |
 | Esc | Close a dialog |
 
@@ -339,14 +343,64 @@ be saved (it changed on disk, or the write failed) stays on screen: tabs
 and panes do not switch away from it until it is saved or reloaded. **Save or load a workspace** (palette)
 keeps the current layout under a name and switches between saved ones.
 
-**CSS snippets** restyle the app: put `.css` files in `.monk/snippets/`
-and turn them on in Settings (the switch writes `[app] snippets` and takes
-effect at once; **Reload** reads edited files again, as does the palette's
-**Reload CSS snippets**). A snippet may not load anything: one with
+## Appearance
+
+Monk's look is **Marine** by default: navy with a cyan accent and glow in
+dark mode, a marine-blue accent in light mode. It follows the system's
+light or dark setting. **Settings › Appearance** (also *Open appearance
+settings* in the palette) sets, for every vault at once:
+
+- **Theme**: Marine, Classic (Monk's earlier look), a theme installed from
+  the store, or one in the vault's `.obsidian/themes/`. Each card shows a
+  small preview in the theme's colours.
+- **Mode**: System, Light or Dark (the palette's *Switch light and dark mode*
+  cycles them).
+- **Accent**: the theme's own, one of eight colours, or any `#rrggbb`.
+- **Zoom**, and whether the sidebar and right panel are shown.
+
+These apply at once and are kept in `appearance.toml` in your config folder
+(see [Vaults](#vaults)), not in the vault.
+
+**Themes from Obsidian.** **Browse themes…** (or *Browse themes* in the
+palette) opens the store: Obsidian's list of community themes, with search,
+Dark and Light filters, and each theme's screenshot and a live preview.
+**Install and use** downloads it from GitHub; **Update** fetches it again,
+**Remove** deletes it. Monk takes a theme's colours, fonts, sizes and radii,
+which is most of how a theme looks, but not its layout rules or Style
+Settings options: Monk's window is not built like Obsidian's. How a theme
+is read and which variables apply where is in [themes.md](themes.md).
+
+The store is the only part of the app that goes online by itself, and only
+to GitHub: it fetches the list when you open it and the copy is a day old
+(or on **Refresh**), a screenshot when you pick a theme, and the theme
+when you install it. Nothing from the vault is sent. Offline, the store
+shows the list it has; installed themes never need the network.
+
+**Zoom** works as in Notion: Ctrl/Cmd+= (or +) and Ctrl/Cmd+- step from
+50% to 200%, Ctrl/Cmd+0 goes back to 100%, and Ctrl/Cmd with the scroll
+wheel zooms too (over the graph or a canvas, the wheel zooms the board
+instead). When the zoom is not 100% the top bar shows it; click it to
+reset. The level is kept between runs, and applies to the welcome screen
+too.
+
+**Layout.** The sidebar and right panel each hide with their button
+(Ctrl/Cmd+Shift+E and Ctrl/Cmd+Shift+R), and come back from the top bar.
+Drag a side's inner edge to resize it, double-click the edge to reset its
+width. Folders in the file list fold with their arrow. The top bar shows
+where the note is (folder › note) and whether it is saved.
+
+**CSS snippets** restyle the app further: put `.css` files in
+`.monk/snippets/` and turn them on under Appearance (the switch writes
+`[app] snippets` and takes effect at once; **Reload** reads edited files
+again, as does the palette's **Reload CSS snippets**). They come after the
+theme, so a snippet wins. A snippet may not load anything: one with
 `@import`, `image-set()` or a `url()` other than a `data:` image is refused
 with the reason, after its comments and escapes are taken out, and the
-page's CSP would block such a load anyway. The app's class names are not
-Obsidian's, so Obsidian themes do not apply.
+page's CSP would block such a load anyway. Monk's class names are not
+Obsidian's, so a snippet written for Obsidian's rules does not apply;
+one that sets [Obsidian's variables](themes.md#the-names-monk-reads) does.
+
+## Views, panels and files
 
 **The graph view** (Ctrl/Cmd+G, or **Graph** in the sidebar) opens in a
 tab of its own. It draws notes and their links from the harness graph:
@@ -392,12 +446,14 @@ settings** opens their page. For the Claude API the panel needs
 credentials: save a key in AI settings, run `ant auth login`, or set
 `ANTHROPIC_API_KEY`. Without them it says so and sends nothing.
 
-The sidebar shows bookmarked notes, pinned bases (bookmarked `.base` files)
+The sidebar starts with the vault's name (click it for other vaults) and
+a list of actions (search, today's note, new note, graph, commands,
+settings), each with its key. Under them it shows bookmarked notes, pinned bases (bookmarked `.base` files)
 and recent notes above the file list. Bookmarks live in
 `.monk/bookmarks.toml`; recent notes and the layout live in
 `.monk/workspace.json`, which git ignores.
 
-- **Quick capture**: the box under the buttons. Ctrl/Cmd+Enter puts the text
+- **Quick capture**: the box under the actions. Ctrl/Cmd+Enter puts the text
   in the vault: a new note in `Inbox/`, or a line in today's daily note,
   as `[app] capture` says (see [configuration.md](configuration.md)).
   `[app] capture_hotkey` (default Ctrl/Cmd+Alt+Space) is a system-wide
@@ -454,10 +510,13 @@ and recent notes above the file list. Bookmarks live in
 ## Security
 
 The window's Content Security Policy allows only Dioxus's own script and its
-websocket on `127.0.0.1`, inline styles, `data:` images, and audio, video
+websocket on `127.0.0.1`, inline styles, `data:` images and fonts (a theme's
+embedded fonts), and audio, video
 and PDFs from the app's `monkfile:` protocol. That protocol serves only
 files the app shared for an embed, by number (never by path), with byte
-ranges for seeking. Nothing is fetched: no CDN, no fonts, no remote images.
+ranges for seeking. The page fetches nothing: no CDN, no remote fonts, no remote
+images (the theme store's downloads are made by the app, not the page, and a
+theme brings only checked variables and `data:` fonts; see [themes.md](themes.md)).
 Remote images in notes show as links. The page cannot navigate away. Note
 text is always inserted as text, never parsed as HTML (a test checks this).
 Math is a tree of MathML elements built in Rust from an allowlist, and

@@ -66,6 +66,26 @@ pub const COMMANDS: &[Command] = &[
     c("workspace.manage", "Save or load a workspace", ""),
     c("graph.open", "Open the graph view", "Mod+G"),
     c("snippets.reload", "Reload CSS snippets", ""),
+    c("view.zoom_in", "Zoom in", "Mod+="),
+    c("view.zoom_out", "Zoom out", "Mod+-"),
+    c("view.zoom_reset", "Reset zoom", "Mod+0"),
+    c(
+        "sidebar.toggle",
+        "Show or hide the left sidebar",
+        "Mod+Shift+E",
+    ),
+    c(
+        "panel.toggle",
+        "Show or hide the right panel",
+        "Mod+Shift+R",
+    ),
+    c(
+        "theme.mode",
+        "Switch light and dark mode (system, light, dark)",
+        "",
+    ),
+    c("theme.browse", "Browse themes", ""),
+    c("settings.appearance", "Open appearance settings", ""),
     c("agent.open", "Ask the agent", "Mod+Shift+A"),
 ];
 
@@ -124,6 +144,20 @@ impl Chord {
             }
         }
         Some(chord)
+    }
+
+    /// The same key as most layouts type it: `+` is `=` (Shift+= on many
+    /// keyboards, or the keypad) and `_` is `-`, so `Mod+Shift+=`,
+    /// `Mod++` and the keypad's plus all zoom in like `Mod+=`.
+    pub fn normalized(mut self) -> Chord {
+        let base = match self.key.as_str() {
+            "+" => "=",
+            "_" => "-",
+            _ => return self,
+        };
+        self.key = base.to_owned();
+        self.shift = false;
+        self
     }
 
     /// As the palette shows it: `Ctrl+Shift+F`.
@@ -262,6 +296,7 @@ impl Hotkeys {
                 Some(text) => Chord::parse(text),
                 None => Chord::parse(cmd.keys),
             }
+            .map(Chord::normalized)
         };
         let (user, default): (Vec<&Command>, Vec<&Command>) =
             COMMANDS.iter().partition(|c| overrides.contains_key(c.id));
@@ -284,7 +319,7 @@ impl Hotkeys {
 
     /// The command a chord runs.
     pub fn command(&self, chord: &Chord) -> Option<&'static str> {
-        self.by_chord.get(chord).copied()
+        self.by_chord.get(&chord.clone().normalized()).copied()
     }
 
     /// The chord that runs a command, for the palette.
@@ -360,6 +395,25 @@ mod tests {
         let keys = Hotkeys::new(&BTreeMap::new());
         assert!(keys.conflicts.is_empty(), "{:?}", keys.conflicts);
         assert_eq!(keys.command(&chord("Mod+P")), Some("palette.open"));
+    }
+
+    #[test]
+    fn zoom_keys_work_on_every_layout() {
+        let keys = Hotkeys::new(&BTreeMap::new());
+        for (typed, id) in [
+            ("Mod+=", "view.zoom_in"),
+            ("Mod+Shift++", "view.zoom_in"),
+            ("Mod++", "view.zoom_in"),
+            ("Mod+-", "view.zoom_out"),
+            ("Mod+Shift+_", "view.zoom_out"),
+            ("Mod+0", "view.zoom_reset"),
+            ("Mod+Shift+E", "sidebar.toggle"),
+            ("Mod+Shift+R", "panel.toggle"),
+        ] {
+            assert_eq!(keys.command(&chord(typed)), Some(id), "{typed}");
+        }
+        // Split right keeps Mod+\.
+        assert_eq!(keys.command(&chord("Mod+\\")), Some("split.right"));
     }
 
     #[test]

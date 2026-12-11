@@ -23,6 +23,7 @@ use std::process::ExitCode;
 
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
+use monk_app::appearance::Appearance;
 use monk_app::deeplink;
 use monk_app::handoff::Handoff;
 use monk_app::recent::Recent;
@@ -89,8 +90,9 @@ fn main() -> ExitCode {
         eprintln!("monk-app: cannot remember this vault: {e}");
     }
     let name = session.name.clone();
+    let look = theme_css(recent.dir(), Some(&root));
     dioxus::LaunchBuilder::desktop()
-        .with_cfg(desktop_config(&format!("{name} — Monk")))
+        .with_cfg(desktop_config(&format!("{name} — Monk"), &look))
         .with_context(session)
         .with_context(store)
         .with_context(ui::StartNote(note))
@@ -99,8 +101,9 @@ fn main() -> ExitCode {
 }
 
 fn welcome(why: Option<String>, store: RecentStore) -> ExitCode {
+    let look = theme_css(store.0.dir(), None);
     dioxus::LaunchBuilder::desktop()
-        .with_cfg(desktop_config("Monk"))
+        .with_cfg(desktop_config("Monk", &look))
         .with_context(ui::vaults::WelcomeNote(why))
         .with_context(store)
         .launch(ui::vaults::Welcome);
@@ -139,13 +142,24 @@ fn start(args: Vec<String>, recent: &Recent) -> Result<Start, String> {
     }
 }
 
+/// The chosen theme's CSS (`appearance.toml` in the config folder), for
+/// the page's head: the window is in its colours from the first paint.
+fn theme_css(config_dir: &std::path::Path, vault: Option<&std::path::Path>) -> String {
+    let (css, problem) = Appearance::load(config_dir).css(config_dir, vault);
+    if let Some(p) = problem {
+        eprintln!("monk-app: {p}");
+    }
+    css
+}
+
 /// Content Security Policy of the page. Scripts are Dioxus's own
 /// interpreter (inline, plus `eval` for the caret bridge), which receives
 /// its DOM updates over a websocket on loopback (a random port and a
 /// secret key per window); images are `data:` URLs made by Rust from vault
 /// files; audio, video and PDFs come from the `monkfile` protocol, which
-/// serves only files the app shared for an embed. Nothing else loads: no
-/// network, no `file:`, no remote fonts.
+/// serves only files the app shared for an embed; a theme's fonts are
+/// `data:` URLs (docs/adr/0025). Nothing else loads: no network, no
+/// `file:`, no remote fonts.
 pub fn csp() -> String {
     let files = actions::ASSET_SOURCE;
     format!(
@@ -153,6 +167,7 @@ pub fn csp() -> String {
          script-src 'self' 'unsafe-inline' 'unsafe-eval' dioxus:; \
          style-src 'self' 'unsafe-inline'; \
          img-src data:; \
+         font-src data:; \
          media-src {files}; \
          object-src {files}; \
          connect-src 'self' dioxus: ipc: ws://127.0.0.1:*; \
@@ -160,18 +175,21 @@ pub fn csp() -> String {
     )
 }
 
-/// The window and page: CSP, the stylesheet (compiled in), and a
-/// navigation handler that refuses every page change, so a link can never
-/// replace the app. Web links open in the system browser instead (see
-/// `open::external`).
-fn desktop_config(title: &str) -> Config {
+/// The window and page: CSP, the stylesheet (compiled in), the theme's
+/// variables (`look`, see [`theme_css`]), and a navigation handler that
+/// refuses every page change, so a link can never replace the app. Web
+/// links open in the system browser instead (see `open::external`).
+fn desktop_config(title: &str, look: &str) -> Config {
     let head = format!(
         "<meta charset=\"utf-8\">\
          <meta http-equiv=\"Content-Security-Policy\" content=\"{}\">\
          <meta name=\"color-scheme\" content=\"light dark\">\
-         <style>{}</style>",
+         <style>{}</style><style id=\"monk-theme\">{}</style>",
         csp(),
-        include_str!("../assets/monk.css")
+        include_str!("../assets/monk.css"),
+        // A theme's text cannot close the element (monk_app::theme refuses
+        // `</style`), and it is ASCII (CSS escapes).
+        look
     );
     let config = Config::new()
         .with_window(
@@ -291,6 +309,38 @@ mod tests {
             assert!(!page.contains("@import") && !page.contains("url("));
         }
         assert!(csp.contains("default-src 'none'"));
+        // Theme fonts are data: URLs, and nothing else.
+        assert!(csp.contains("font-src data:;"));
+    }
+
+    /// Every variable the stylesheet reads (without a fallback) is set by
+    /// Monk's base layer, so any theme, however few names it sets, leaves
+    /// nothing undefined.
+    #[test]
+    fn the_stylesheet_reads_only_variables_the_base_defines() {
+        let css = include_str!("../assets/monk.css");
+        let base = monk_app::theme::base();
+        let defined = |name: &str| {
+            [&base.base, &base.light, &base.dark]
+                .iter()
+                .any(|v| v.iter().any(|(n, _)| n == name))
+        };
+        // Variables a rule sets for its own children.
+        let local = ["--callout-color", "--edge"];
+        for use_ in css.split("var(").skip(1) {
+            let name = use_.split([',', ')']).next().unwrap().trim();
+            assert!(defined(name) || local.contains(&name), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_default_look_is_ascii_and_marine() {
+        let dir = tempfile::tempdir().unwrap();
+        let css = theme_css(dir.path(), None);
+        assert!(css.is_ascii());
+        assert!(css.contains("--color-base-00: #07111c;"), "Marine dark");
+        assert!(css.contains("@media (prefers-color-scheme: dark)"));
+        assert!(!css.contains("</style"));
     }
 
     /// The webview may read the page as Latin-1 (the charset meta can come

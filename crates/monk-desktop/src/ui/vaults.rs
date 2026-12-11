@@ -26,6 +26,30 @@ pub(crate) struct RecentStore(pub Recent);
 pub fn Welcome() -> Element {
     let note = use_context::<WelcomeNote>();
     let mut notice = use_signal(|| note.0.clone());
+    // The zoom is the one every window uses; its keys work here too.
+    let dir = use_context::<RecentStore>().0.dir().to_path_buf();
+    let mut look = use_signal(|| monk_app::appearance::Appearance::load(&dir));
+    use_hook(|| {
+        crate::actions::look::apply_zoom_level(look.peek().zoom);
+        crate::bridge::keep_keys();
+    });
+    let zoom_keys = move |e: KeyboardEvent| {
+        let keys = monk_app::commands::Hotkeys::new(&Default::default());
+        let Some(id) = crate::actions::chord_of(&e).and_then(|c| keys.command(&c)) else {
+            return;
+        };
+        let z = look.peek().zoom;
+        let z = match id {
+            "view.zoom_in" => monk_app::appearance::zoom_in(z),
+            "view.zoom_out" => monk_app::appearance::zoom_out(z),
+            "view.zoom_reset" => 1.0,
+            _ => return,
+        };
+        e.prevent_default();
+        look.write().zoom = z;
+        _ = look.peek().save(&dir);
+        crate::actions::look::apply_zoom_level(z);
+    };
     // A link the system sends this window (macOS, when a link started the
     // app) opens in a window of its own, as a picked vault does.
     use_future(move || async move {
@@ -45,7 +69,7 @@ pub fn Welcome() -> Element {
         }
     });
     rsx! {
-        main { class: "welcome",
+        main { class: "welcome", tabindex: "-1", onkeydown: zoom_keys,
             h1 { "Monk" }
             p { class: "muted",
                 "A second brain in a folder of Markdown notes. Pick a vault, or make one from any folder."
