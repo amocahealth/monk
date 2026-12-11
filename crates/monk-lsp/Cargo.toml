@@ -1,0 +1,27 @@
+[package]
+name = "monk-lsp"
+description = "Language servers for Monk's code editor: JSON-RPC over stdio, the LSP client, server lookup, snippets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+# A fake language server, for other crates' tests.
+fake = []
+
+[dependencies]
+monk-core.workspace = true
+lsp-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

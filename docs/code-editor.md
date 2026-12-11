@@ -7,8 +7,10 @@ adds a `.gitignore`-aware file tree and search and replace across files.
 The editor is built on the same Rust editor engine as source mode
 ([ADR 0023](adr/0023-rust-editor-engine.md)) and colours code with
 tree-sitter ([ADR 0027](adr/0027-code-intelligence.md)). Language servers
-and extensions from Open VSX are next ([PLAN.md](../PLAN.md), the code
-editor phase).
+(rust-analyzer, gopls, clangd, pyright, ...) add problems, completion,
+hover, go to definition, references, rename, formatting and code actions.
+Extensions from Open VSX are next ([PLAN.md](../PLAN.md), the code editor
+phase).
 
 ## Which files
 
@@ -87,6 +89,79 @@ In a code tab these keys go to the editor first: Ctrl/Cmd+D, for one, adds
 a cursor there instead of opening today's note. Keys the editor does not use
 (Ctrl/Cmd+P, Ctrl/Cmd+O, Ctrl/Cmd+W, ...) still reach the app.
 
+## Language servers
+
+A language server is a program that knows a language: rust-analyzer for
+Rust, gopls for Go, and so on. Monk runs one per language and folder as a
+child process and talks to it over the Language Server Protocol, as Zed and
+VS Code do. Monk does not ship servers: it uses the ones on your `PATH`, or
+the command you name in **Settings › Code**.
+
+| Language | Server Monk looks for |
+|---|---|
+| Rust | `rust-analyzer` |
+| Go | `gopls` |
+| C, C++ | `clangd` |
+| Python | `pyright-langserver`, else `basedpyright-langserver` |
+| JavaScript, TypeScript | `typescript-language-server` |
+| TOML | `taplo` |
+| Shell | `bash-language-server` |
+| JSON, YAML, CSS, HTML | `vscode-json-language-server`, `yaml-language-server`, `vscode-css-language-server`, `vscode-html-language-server` |
+
+**Trust first.** A language server runs code from the folder it serves
+(build scripts, procedural macros), so Monk starts one only in a folder you
+trust ([ADR 0026](adr/0026-projects.md)). The first time a code file opens
+in a folder you have not trusted, and a server would serve it, a banner
+asks: **Trust folder** starts the server and remembers the folder in
+`trust.toml`; **Not now** keeps the folder restricted for this window: the
+editor works, and no server starts. Settings › Code lists the trusted
+folders and removes them.
+
+Each server serves the nearest folder that is its project: for Rust the
+outermost folder with a `Cargo.toml` (the workspace), for Go the nearest
+`go.mod`, for Python a `pyproject.toml`, and so on; else the vault or
+project. A server that exits on its own is started again after 1, 2 and 4
+seconds, at most three times. Servers stop with the window.
+
+What a server gives:
+
+- **Problems**: errors and warnings are underlined, marked in the gutter and
+  counted in the status bar; hovering one shows its message. The
+  **Problems** pane lists them for every open file; F8 and Shift+F8 step
+  through the open file's.
+- **Completion** opens as you type a name, or after a character the server
+  names (`.` or `::` in Rust), or with Ctrl+Space. The list filters as you
+  type; Enter or Tab inserts, Esc closes. The selected item's documentation
+  shows beside the list. A snippet (`println!("$1")`) puts the caret in its
+  first field; Tab and Shift+Tab move between fields. Imports a completion
+  brings are added too, in the same undo step.
+- **Hover**: rest the mouse on a name, or press Ctrl/Cmd+K then
+  Ctrl/Cmd+I, for its type and documentation.
+- **Go to definition** (F12, or Ctrl/Cmd+click) opens the file at the
+  definition. **References** (Shift+F12) lists every use in the Search
+  pane, each opening at its line.
+- **Rename** (F2) asks for the new name, then shows every file's change.
+  Nothing is written until you press **Apply to N files**, and then each file is saved
+  hash-checked, with its old version in the history, so a file that changed
+  in the meantime is left alone. **Code actions** (Ctrl/Cmd+.) and edits a
+  server asks for on its own are reviewed the same way.
+- **Format** (Shift+Alt+F) formats the file as one undo step.
+- While a server works (rust-analyzer indexing), the status bar says so.
+
+| Key | Does |
+|---|---|
+| Ctrl+Space | Complete |
+| F12, Ctrl/Cmd+click | Go to definition |
+| Shift+F12 | Find references |
+| F2 | Rename |
+| Ctrl/Cmd+. | Code actions |
+| Shift+Alt+F | Format the file |
+| Ctrl/Cmd+K Ctrl/Cmd+I | Hover at the caret |
+| F8, Shift+F8 | Next, previous problem |
+
+Not there yet: signature help, inlay hints, symbols (in the Outline and
+with Ctrl/Cmd+T), format on save, servers from extensions.
+
 ## How it is drawn
 
 Lines are 20 pixels high, so the editor knows which lines are in view from
@@ -108,3 +183,7 @@ always inserted as text, never as HTML.
 | `crates/monk-vault/src/project.rs` | A project's file list, following `.gitignore`, and the watcher's ignore rules |
 | `crates/monk-app/src/project.rs`, `grep.rs` | A project's state folder and workspace trust; search and reviewed replace across files |
 | `crates/monk-desktop/src/ui/search.rs`, `actions/search.rs` | A project's Search pane |
+| `crates/monk-lsp/` | The LSP client: JSON-RPC over stdio, position encodings (UTF-8, UTF-16), document sync, the known servers and how a server's root is found; a fake server for tests |
+| `crates/monk-app/src/lsp.rs`, `code.rs` | The window's servers: trust, start and restart, problems, requests, edits turned into reviewed file changes; `code.toml` |
+| `crates/monk-editor/src/complete.rs`, `snippet.rs` | The completion list and snippets with tab stops |
+| `crates/monk-desktop/src/actions/lsp.rs` | Asking the servers and drawing their answers |

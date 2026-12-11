@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 66356356bf8c647c9c825d619a57ecd008dc3329cbf01f47f3c504ad669b8551 # shrinks to start = "a\na", cmds = [Cmd(Insert("*")), Cmd(AddCursor { above: false })]
+cc 910b6be61ebc549cbeee84dd1b062acdb6d0f7c9c57987397058ef8c90ad4291 # shrinks to start = "", ops = [Reload("\r\n"), Cmd(Insert("a")), Begin, Cmd(Insert("a")), Begin, External(1, 3, "中"), Cmd(Backspace)]

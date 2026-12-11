@@ -91,6 +91,22 @@ pub fn ProjectSearch() -> Element {
         if let Some(plan) = &g.review {
             Review { plan: plan.clone() }
         } else {
+            if let Some(title) = &g.title {
+                div { class: "grep-title",
+                    span { "{title}" }
+                    button {
+                        class: "icon-button",
+                        title: "Clear",
+                        onclick: move |_| {
+                            let mut grep = ui.grep;
+                            let mut g = grep.write();
+                            g.title = None;
+                            g.files.clear();
+                        },
+                        "\u{00d7}"
+                    }
+                }
+            }
             div { class: "grep-results", "aria-label": "{total} results",
                 for f in g.files.iter() {
                     div { key: "{f.path}", class: "grep-file",
@@ -172,27 +188,35 @@ fn Review(plan: Vec<monk_app::grep::FileChange>) -> Element {
                 button { onclick: move |_| act::cancel_replace(ui), "Cancel" }
                 button { class: "primary", onclick: move |_| act::apply_replace(&s, ui), "Replace in {files} files" }
             }
-            for c in plan.iter() {
-                div { key: "{c.path}", class: "grep-file",
-                    div { class: "grep-path",
-                        span { class: "grep-name", "{c.path}" }
-                        span { class: "grep-count", "{c.count}" }
-                    }
-                    div { class: "diff",
-                        for (h, hunk) in c.hunks.iter().enumerate() {
-                            for (i, (n, line)) in hunk.numbered().into_iter().enumerate() {
-                                {
-                                    let (class, mark, text) = match line {
-                                        DiffLine::Added(t) => ("diff-line add", "+", t.clone()),
-                                        DiffLine::Removed(t) => ("diff-line del", "-", t.clone()),
-                                        DiffLine::Context(t) => ("diff-line", " ", t.clone()),
-                                    };
-                                    rsx! {
-                                        div { key: "{h}-{i}", class,
-                                            span { class: "diff-n", "{n}" }
-                                            span { class: "diff-mark", "{mark}" }
-                                            span { "{text}" }
-                                        }
+            Diffs { plan: plan.clone() }
+        }
+    }
+}
+
+/// Each file's change, as numbered lines added and removed.
+#[component]
+pub(crate) fn Diffs(plan: Vec<monk_app::grep::FileChange>) -> Element {
+    rsx! {
+        for c in plan.iter() {
+            div { key: "{c.path}", class: "grep-file",
+                div { class: "grep-path",
+                    span { class: "grep-name", "{c.path}" }
+                    span { class: "grep-count", "{c.count}" }
+                }
+                div { class: "diff",
+                    for (h, hunk) in c.hunks.iter().enumerate() {
+                        for (i, (n, line)) in hunk.numbered().into_iter().enumerate() {
+                            {
+                                let (class, mark, text) = match line {
+                                    DiffLine::Added(t) => ("diff-line add", "+", t.clone()),
+                                    DiffLine::Removed(t) => ("diff-line del", "-", t.clone()),
+                                    DiffLine::Context(t) => ("diff-line", " ", t.clone()),
+                                };
+                                rsx! {
+                                    div { key: "{h}-{i}", class,
+                                        span { class: "diff-n", "{n}" }
+                                        span { class: "diff-mark", "{mark}" }
+                                        span { "{text}" }
                                     }
                                 }
                             }

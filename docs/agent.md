@@ -90,7 +90,9 @@ current Anthropic documentation and don't rely on memory.
 
 | Provider | Server | Request | Credentials |
 |---|---|---|---|
-| `anthropic` (default) | The Claude API, or `[agent] base_url` / `ANTHROPIC_BASE_URL` | Everything in the table above | As above |
+| `auto` (default) | Claude Code when it is installed and signed in, in the app; else as `anthropic`. The `monk` CLI always uses the API | As the one it picks | As the one it picks |
+| `claude-code` | Claude Code (`claude -p`) on this machine, with only Monk's tools ([below](#claude-code)) | Claude Code's own | Claude Code's own sign-in; Monk sends none |
+| `anthropic` | The Claude API, or `[agent] base_url` / `ANTHROPIC_BASE_URL` | Everything in the table above | As above |
 | `local` | LM Studio (0.4.1+, `http://localhost:1234`, the default) or Ollama (0.14+, `http://localhost:11434`), through their Anthropic-compatible `/v1/messages` | `model`, `max_tokens`, `stream`, `system` as text, `messages`, `tools` (no `strict`). No thinking, effort, fallbacks, caching, `tool_choice` or beta header | The key saved for the local server, else none. A Claude key is never sent |
 | `sglang` | SGLang on this machine (`http://127.0.0.1:30000`), started and stopped by the app ([ADR 0022](adr/0022-managed-sglang-server.md)) | As `local` | None |
 
@@ -101,6 +103,33 @@ good as the model. Choose one that supports tools, and lower
 `[agent] max_tokens` to fit its context. `GET /v1/models` lists either
 server's models: the app's **Test connection** uses it, and `monk doctor`
 shows the server and where its credentials come from.
+
+### Claude Code
+
+With `[agent] provider = "claude-code"`, or `auto` when Claude Code is
+signed in, the app's agent panel hands each question to Claude Code. This
+uses whatever Claude Code is signed in with, such as a Claude subscription
+([ADR 0028](adr/0028-claude-code-provider.md)). Monk checks the sign-in
+with `claude auth status` and never reads its credentials. It looks for
+`claude` on `PATH` and in `~/.local/bin`, `~/.claude/local`,
+`~/.npm-global/bin`, `~/.bun/bin`, `/usr/local/bin` and `/opt/homebrew/bin`.
+
+Claude Code runs with none of its own tools (`--tools ""`) and with Monk's
+MCP server only (`--strict-mcp-config`). That server is the app itself,
+`monk-app --mcp VAULT`, serving the same tools as `monk mcp`. It cannot
+edit files or run commands. `propose_edit`, `create_note` and `remember`
+queue a proposal, and the panel shows each one for approval after the
+answer, before the question ends. Approvals are logged as usual. A
+follow-up resumes the same Claude Code session; **New chat** starts
+another. `[agent] model` is passed if it names a Claude model (else Claude
+Code's own choice), with `[agent] effort`. Refusal fallbacks, `max_steps`
+and Monk's session transcripts don't apply: Claude Code keeps the
+conversation.
+
+Other agent programs that come with a subscription (the Antigravity CLI
+`agy`, the Cursor CLI, Grok Build) are listed on the AI page when found,
+but not run. Each can write files by itself without asking, which would
+bypass Monk's review.
 
 ### SGLang
 

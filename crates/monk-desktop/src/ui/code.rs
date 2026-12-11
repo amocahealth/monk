@@ -7,12 +7,14 @@
 
 use dioxus::prelude::*;
 use monk_editor::code::LINE_PX;
+use monk_editor::complete::{DocBlock, doc_blocks};
 use monk_editor::engine::display::{Chunk, SegKind};
 use monk_editor::find::Query;
 
 use crate::actions::code as act;
+use crate::actions::lsp;
 use crate::session::Session;
-use crate::state::{CodeBar, Ui};
+use crate::state::{CodeBar, CodeHover, CodeList, ListKind, Modal, Panel, Ui};
 
 /// The open code file.
 #[component]
@@ -27,9 +29,24 @@ pub(crate) fn CodeView(path: String) -> Element {
     let height = total as f64 * LINE_PX;
     let caret_top = line as f64 * LINE_PX;
     let bar = *ui.code_bar.read();
+    let servers = ui.lsp.read().clone();
+    let list = ui.code_list.read().clone();
+    let hover = ui.code_hover.read().clone();
     let (s_key, s_in, s_end, s_rep) = (s.clone(), s.clone(), s.clone(), s.clone());
+    let (s_yes, s_no) = (s.clone(), s.clone());
+    let mut panel = ui.panel;
+    let mut look = ui.appearance;
     rsx! {
         div { class: "code-wrap",
+            if let Some(server) = &servers.trust {
+                div { class: "trust-banner", role: "alert",
+                    span {
+                        "Language servers run code from this folder (build scripts, macros). Trust it to start {server}?"
+                    }
+                    button { class: "primary", onclick: move |_| lsp::trust(&s_yes, ui, true), "Trust folder" }
+                    button { onclick: move |_| lsp::trust(&s_no, ui, false), "Not now" }
+                }
+            }
             if let Some(bar) = bar {
                 CodeBarView { bar }
             }
@@ -57,6 +74,12 @@ pub(crate) fn CodeView(path: String) -> Element {
                         oncompositionupdate: move |e| act::composing(ui, Some(&e.data().data())),
                         oncompositionend: move |e| act::composed(&s_end, ui, &e.data().data()),
                     }
+                    if let Some(list) = list {
+                        ListView { list, line, col }
+                    }
+                    if let Some(hover) = hover {
+                        HoverBox { hover }
+                    }
                 }
             }
             input {
@@ -68,6 +91,19 @@ pub(crate) fn CodeView(path: String) -> Element {
                 oninput: move |e| act::report(&s_rep, ui, &e.value()),
             }
             div { class: "code-status muted",
+                if let Some(status) = &servers.status {
+                    span { class: "lsp-status", role: "status", "{status}" }
+                }
+                button {
+                    class: "problems-count",
+                    title: "Problems (F8 goes to the next)",
+                    onclick: move |_| {
+                        panel.set(Panel::Problems);
+                        look.with_mut(|a| a.panel.open = true);
+                    },
+                    span { class: "count sq-error", "\u{2715} {servers.errors}" }
+                    span { class: "count sq-warning", "\u{26a0} {servers.warnings}" }
+                }
                 span { "{lang}" }
                 span { "Ln {line + 1}, Col {col + 1}" }
                 if cursors > 1 {
@@ -93,7 +129,13 @@ fn CodeChunk(chunk: Chunk) -> Element {
                     class: if line.segs.iter().any(|s| s.kind == SegKind::Caret { primary: true }) { "code-line current" } else { "code-line" },
                     key: "{i}",
                     "data-line": "{first + i}",
-                    span { class: "gutter", "{first + i + 1}" }
+                    span {
+                        class: match line.mark {
+                            Some(m) => format!("gutter mark sq-{}", m.css()),
+                            None => "gutter".to_owned(),
+                        },
+                        "{first + i + 1}"
+                    }
                     span { class: "code-text",
                         for (k, seg) in line.segs.iter().enumerate() {
                             match seg.kind {
@@ -106,7 +148,7 @@ fn CodeChunk(chunk: Chunk) -> Element {
                                 SegKind::Text => rsx! {
                                     span {
                                         key: "{k}",
-                                        class: seg_class(seg.class.map(|c| c.css()), seg.selected),
+                                        class: seg_class(seg.class.map(|c| c.css()), seg.selected, seg.mark.map(|m| m.css())),
                                         "data-at": "{seg.at}",
                                         "{seg.text}"
                                     }
@@ -123,12 +165,223 @@ fn CodeChunk(chunk: Chunk) -> Element {
     }
 }
 
-fn seg_class(css: Option<&str>, selected: bool) -> String {
-    match (css, selected) {
-        (Some(c), true) => format!("{c} sel"),
-        (Some(c), false) => c.to_owned(),
-        (None, true) => "sel".to_owned(),
-        (None, false) => String::new(),
+fn seg_class(css: Option<&str>, selected: bool, mark: Option<&str>) -> String {
+    let mut out = css.unwrap_or_default().to_owned();
+    if selected {
+        out.push_str(" sel");
+    }
+    if let Some(m) = mark {
+        out.push_str(" squiggle sq-");
+        out.push_str(m);
+    }
+    out.trim().to_owned()
+}
+
+/// The new name for the symbol under the caret (F2).
+#[component]
+fn RenameBar() -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let name = ui
+        .code_rename
+        .read()
+        .as_ref()
+        .map(|(_, n)| n.clone())
+        .unwrap_or_default();
+    let mut typed = use_signal(|| name.clone());
+    rsx! {
+        div { class: "code-bar", role: "dialog", "aria-label": "Rename symbol",
+            input {
+                class: "code-bar-input",
+                "aria-label": "New name",
+                initial_value: "{name}",
+                onmounted: move |e| async move {
+                    _ = e.set_focus(true).await;
+                },
+                oninput: move |e| typed.set(e.value()),
+                onkeydown: move |e| {
+                    e.stop_propagation();
+                    match e.key() {
+                        Key::Enter => lsp::rename(&s, ui, &typed.peek()),
+                        Key::Escape => act::close_bar(ui),
+                        _ => {}
+                    }
+                },
+            }
+            span { class: "muted", "Enter to review the rename, Esc to cancel" }
+        }
+    }
+}
+
+/// The list under the caret: completions, or code actions.
+#[component]
+fn ListView(list: CodeList, line: usize, col: usize) -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let top = (line + 1) as f64 * LINE_PX;
+    let label = match list.kind {
+        ListKind::Completion => "Completions",
+        ListKind::Actions => "Code actions",
+    };
+    rsx! {
+        div {
+            class: "code-list",
+            style: "top: {top}px; left: calc(var(--gutter) + {col + 1}ch)",
+            role: "listbox",
+            "aria-label": "{label}",
+            div { class: "code-list-items",
+                for (i, (kind, text, detail, deprecated)) in list.rows.into_iter().enumerate() {
+                    {
+                        let s = s.clone();
+                        rsx! {
+                            div {
+                                key: "{i}",
+                                class: if i == list.selected { "code-item selected" } else { "code-item" },
+                                role: "option",
+                                "aria-selected": "{i == list.selected}",
+                                // Keep the keyboard in the text.
+                                onmousedown: move |e| {
+                                    e.prevent_default();
+                                    lsp::pick(&s, ui, i);
+                                },
+                                if let Some(k) = kind {
+                                    span { class: "code-kind {k}", "{k}" }
+                                }
+                                span { class: if deprecated { "code-label deprecated" } else { "code-label" }, "{text}" }
+                                if let Some(d) = detail {
+                                    span { class: "code-detail", "{d}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(doc) = list.doc {
+                div { class: "code-doc", Doc { markdown: doc } }
+            }
+        }
+    }
+}
+
+/// What is shown about a place: its problems, then the server's words.
+#[component]
+fn HoverBox(hover: CodeHover) -> Element {
+    let top = (hover.line + 1) as f64 * LINE_PX;
+    rsx! {
+        div {
+            class: "code-hover",
+            role: "tooltip",
+            style: "top: {top}px; left: calc(var(--gutter) + {hover.col + 1}ch)",
+            for (i, (sev, message, source)) in hover.problems.iter().enumerate() {
+                div { key: "p{i}", class: "hover-problem sq-{sev}",
+                    span { "{message}" }
+                    if let Some(src) = source {
+                        span { class: "muted", " ({src})" }
+                    }
+                }
+            }
+            if let Some(md) = &hover.markdown {
+                Doc { markdown: md.clone() }
+            }
+        }
+    }
+}
+
+/// A language server's Markdown, as text: code apart, prose as it is.
+#[component]
+fn Doc(markdown: String) -> Element {
+    rsx! {
+        for (i, b) in doc_blocks(&markdown).into_iter().enumerate() {
+            match b {
+                DocBlock::Code(code) => rsx! { pre { key: "{i}", class: "doc-code", "{code}" } },
+                DocBlock::Text(text) => rsx! { p { key: "{i}", class: "doc-text", "{text}" } },
+                DocBlock::Rule => rsx! { hr { key: "{i}" } },
+            }
+        }
+    }
+}
+
+/// Every file's problems (the Problems pane).
+#[component]
+pub(crate) fn Problems() -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let all = ui.problems.read().clone();
+    if all.is_empty() {
+        let note = if s.lsp.is_trusted() {
+            "No problems reported. Language servers report them for the code files you open."
+        } else {
+            "No problems reported. Language servers start once you trust this folder."
+        };
+        return rsx! { p { class: "muted", "{note}" } };
+    }
+    rsx! {
+        div { class: "problems", role: "list",
+            for (path, list) in all {
+                div { key: "{path}", class: "grep-file",
+                    div { class: "grep-path", title: "{path}",
+                        span { class: "grep-name", "{path}" }
+                        span { class: "grep-count", "{list.len()}" }
+                    }
+                    for p in list {
+                        {
+                            let (s, path, from, to) = (s.clone(), path.clone(), p.from, p.to);
+                            let (s2, path2) = (s.clone(), path.clone());
+                            rsx! {
+                                div {
+                                    key: "{p.from}-{p.message}",
+                                    class: "grep-line problem",
+                                    role: "link",
+                                    tabindex: "0",
+                                    onclick: move |_| lsp::open_problem(&s, ui, &path, from, to),
+                                    onkeydown: move |e| {
+                                        if e.key() == Key::Enter {
+                                            e.prevent_default();
+                                            lsp::open_problem(&s2, ui, &path2, from, to);
+                                        }
+                                    },
+                                    span { class: "sev sq-{p.severity.name()}", "{p.severity.name()}" }
+                                    span { class: "grep-text", "{p.message}" }
+                                    span { class: "grep-n", "{p.line}:{p.column}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Edits a language server made across files (a rename, a code action):
+/// every change shown before anything is written.
+#[component]
+pub(crate) fn ReviewDialog() -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let Some(r) = ui.review.read().clone() else {
+        return rsx! {};
+    };
+    let count: usize = r.plan.iter().map(|c| c.count).sum();
+    let files = r.plan.len();
+    let mut modal = ui.modal;
+    rsx! {
+        div { class: "review", role: "dialog", "aria-label": "{r.title}",
+            h2 { "{r.title}" }
+            p { class: "muted",
+                "{count} edits in {files} files. Nothing is written until you press Apply; a file changed since is left alone."
+            }
+            div { class: "actions",
+                button { onclick: move |_| { lsp::cancel_review(ui); modal.set(Modal::None); }, "Cancel" }
+                button {
+                    class: "primary",
+                    onmounted: move |e| async move { _ = e.set_focus(true).await; },
+                    onclick: move |_| lsp::apply_review(&s, ui),
+                    "Apply to {files} files"
+                }
+            }
+            crate::ui::search::Diffs { plan: r.plan.clone() }
+        }
     }
 }
 
@@ -137,6 +390,9 @@ fn seg_class(css: Option<&str>, selected: bool) -> String {
 fn CodeBarView(bar: CodeBar) -> Element {
     let s = use_context::<Session>();
     let ui = use_context::<Ui>();
+    if bar == CodeBar::Rename {
+        return rsx! { RenameBar {} };
+    }
     if bar == CodeBar::GoTo {
         let (line, _, _) = *ui.code_caret.read();
         let s2 = s.clone();

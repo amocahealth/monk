@@ -17,6 +17,7 @@ monk-view.workspace = true
 monk-agent.workspace = true
 monk-embed = { workspace = true, features = ["model2vec", "fetch"] }
 monk-memory.workspace = true
+monk-lsp.workspace = true
 chrono.workspace = true
 ignore.workspace = true
 serde.workspace = true
@@ -30,6 +31,7 @@ regex.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+monk-lsp = { workspace = true, features = ["fake"] }
 
 [lints]
 workspace = true

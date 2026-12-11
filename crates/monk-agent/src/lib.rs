@@ -12,9 +12,12 @@
 //! - [`Agent`]: sessions, the tool loop, refusals.
 //! - [`mcp`]: the same tools for other agents; their writes wait in
 //!   [`pending`] for review.
+//! - [`claude_code`]: Claude Code, under its own sign-in, as the agent,
+//!   with only those MCP tools (docs/adr/0028).
 
 mod agent;
 pub mod approval;
+pub mod claude_code;
 mod client;
 mod credentials;
 mod error;

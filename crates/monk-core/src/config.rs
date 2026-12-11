@@ -324,10 +324,13 @@ impl Default for Neo4jConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AgentConfig {
-    /// `anthropic` (the Claude API), `local` (a model server on this
-    /// machine with an Anthropic-compatible Messages API: LM Studio,
-    /// Ollama; docs/adr/0021) or `sglang` (an SGLang server Monk starts
-    /// and stops, see [`SglangConfig`]; docs/adr/0022).
+    /// `auto` (the default: Claude Code when it is installed and signed
+    /// in on this machine, else the Claude API; docs/adr/0028),
+    /// `claude-code` (the `claude` program and its own sign-in, such as a
+    /// Claude subscription), `anthropic` (the Claude API), `local` (a model
+    /// server on this machine with an Anthropic-compatible Messages API:
+    /// LM Studio, Ollama; docs/adr/0021) or `sglang` (an SGLang server Monk
+    /// starts and stops, see [`SglangConfig`]; docs/adr/0022).
     pub provider: String,
     /// The server's base URL. Empty: `ANTHROPIC_BASE_URL`, else the Claude
     /// API, for `anthropic`; [`LOCAL_SERVER`] for `local`;
@@ -356,7 +359,7 @@ pub struct AgentConfig {
 impl Default for AgentConfig {
     fn default() -> Self {
         AgentConfig {
-            provider: PROVIDER_ANTHROPIC.into(),
+            provider: PROVIDER_AUTO.into(),
             base_url: String::new(),
             allow_remote: false,
             model: "claude-opus-5-5".into(),
@@ -370,6 +373,12 @@ impl Default for AgentConfig {
     }
 }
 
+/// `[agent] provider` that picks for the user: Claude Code when it is
+/// signed in on this machine, else the Claude API.
+pub const PROVIDER_AUTO: &str = "auto";
+/// `[agent] provider` for the `claude` program (Claude Code) and its own
+/// sign-in.
+pub const PROVIDER_CLAUDE_CODE: &str = "claude-code";
 /// `[agent] provider` for the Claude API.
 pub const PROVIDER_ANTHROPIC: &str = "anthropic";
 /// `[agent] provider` for a model server on this machine.
@@ -385,7 +394,33 @@ pub const LOCAL_SERVER: &str = "http://localhost:1234";
 
 impl AgentConfig {
     /// The providers `[agent] provider` may name.
-    pub const PROVIDERS: &[&str] = &[PROVIDER_ANTHROPIC, PROVIDER_LOCAL, PROVIDER_SGLANG];
+    pub const PROVIDERS: &[&str] = &[
+        PROVIDER_AUTO,
+        PROVIDER_CLAUDE_CODE,
+        PROVIDER_ANTHROPIC,
+        PROVIDER_LOCAL,
+        PROVIDER_SGLANG,
+    ];
+
+    /// Claude Code runs the conversation, under its own sign-in.
+    pub fn is_claude_code(&self) -> bool {
+        self.provider == PROVIDER_CLAUDE_CODE
+    }
+
+    /// Claude Code if it is signed in, else the Claude API.
+    pub fn is_auto(&self) -> bool {
+        self.provider == PROVIDER_AUTO
+    }
+
+    /// The provider whose server and saved key a Messages API request
+    /// uses: `auto` falls back to `anthropic`.
+    pub fn api_provider(&self) -> &str {
+        if self.is_auto() {
+            PROVIDER_ANTHROPIC
+        } else {
+            &self.provider
+        }
+    }
 
     /// A model server rather than the Claude API: it gets the Messages
     /// API's common fields only, and never a Claude key.
@@ -408,6 +443,13 @@ impl AgentConfig {
                 self.provider,
                 Self::PROVIDERS.join(", ")
             ));
+        }
+        if self.is_claude_code() {
+            return Err(
+                "Claude Code runs on this machine under its own sign-in and has no server address; \
+                 ask in the Monk app, or set [agent] provider = \"auto\" or \"anthropic\" for the CLI"
+                    .into(),
+            );
         }
         let set = self.base_url.trim();
         let url = if !set.is_empty() {
@@ -661,6 +703,22 @@ mod tests {
         g.base_url = "http://10.0.0.5:30000".into();
         g.allow_remote = true;
         assert!(g.endpoint(None).unwrap_err().contains("this machine only"));
+    }
+
+    #[test]
+    fn auto_is_the_default_and_claude_code_has_no_server() {
+        let a = AgentConfig::default();
+        assert!(a.is_auto() && !a.is_local() && !a.is_claude_code());
+        assert_eq!(a.api_provider(), PROVIDER_ANTHROPIC);
+        // Without Claude Code, `auto` is the Claude API.
+        assert_eq!(a.endpoint(None).unwrap(), ANTHROPIC_API);
+        let c = AgentConfig {
+            provider: PROVIDER_CLAUDE_CODE.into(),
+            ..AgentConfig::default()
+        };
+        assert!(c.is_claude_code() && !c.is_local());
+        assert_eq!(c.api_provider(), PROVIDER_CLAUDE_CODE);
+        assert!(c.endpoint(None).unwrap_err().contains("own sign-in"));
     }
 
     #[test]

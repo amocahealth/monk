@@ -24,6 +24,7 @@ monk-publish = { path = "crates/monk-publish" }
 monk-memory = { path = "crates/monk-memory" }
 monk-agent = { path = "crates/monk-agent" }
 monk-embed = { path = "crates/monk-embed", default-features = false }
+monk-lsp = { path = "crates/monk-lsp" }
 
 anyhow = "1"
 blake3 = "1"
@@ -40,6 +41,8 @@ toml_edit = "0.25"
 walkdir = "2"
 # Projects: the file list and search follow .gitignore (docs/adr/0026-projects.md).
 ignore = "0.4"
+# Language servers (docs/adr/0027-code-intelligence.md): the protocol's types.
+lsp-types = "0.97"
 yaml-rust2 = "0.10"
 pulldown-cmark = { version = "0.13", default-features = false }
 # Bundled renderers in the editor (docs/adr/0014-relate-transport.md, "Bundled renderers").

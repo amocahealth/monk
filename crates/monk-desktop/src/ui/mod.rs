@@ -59,6 +59,7 @@ pub fn App() -> Element {
         let s = s.clone();
         move || {
             actions::refresh_lists(&s, ui);
+            actions::lsp::start(&s, ui);
             if s.app.is_project() {
                 actions::project_start(ui);
             }
@@ -415,6 +416,7 @@ fn Modals() -> Element {
         Modal::Palette => rsx! { palette::Palette {} },
         Modal::Workspaces => rsx! { layout::Workspaces {} },
         Modal::Themes => rsx! { Shade { themes::ThemeStore {} } },
+        Modal::Review => rsx! { Shade { code::ReviewDialog {} } },
         Modal::Menu { x, y, block } => rsx! { BlockMenu { x, y, block } },
     }
 }

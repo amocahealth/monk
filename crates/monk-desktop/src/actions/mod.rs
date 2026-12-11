@@ -31,6 +31,7 @@ pub(crate) mod code;
 mod complete;
 mod hover;
 pub(crate) mod look;
+pub(crate) mod lsp;
 pub(crate) mod search;
 mod source;
 
@@ -213,7 +214,7 @@ fn show(s: &Session, mut ui: Ui, path: &str) -> bool {
     let code = matches!(&view, View::Note(n) if n.is_code());
     ui.view.set(view);
     if code {
-        code::opened(ui);
+        code::opened(s, ui);
     }
     // Only a convenience: a vault that cannot be written still opens.
     _ = s.app.touch_recent(path);
@@ -794,6 +795,7 @@ pub(crate) fn capture(s: &Session, ui: Ui, text: &str) -> bool {
 /// The vault changed on disk (our own saves included).
 pub(crate) fn on_changes(s: &Session, mut ui: Ui, changes: &Changes) {
     IMAGES.with_borrow_mut(HashMap::clear);
+    lsp::on_disk(s, ui, &changes.paths);
     refresh_lists(s, ui);
     ui.rev.with_mut(|r| *r += 1);
     drop_gone_tabs(s, ui, changes);
@@ -821,7 +823,7 @@ pub(crate) fn on_changes(s: &Session, mut ui: Ui, changes: &Changes) {
                         hash: doc.hash,
                     }));
                     if code {
-                        code::opened(ui);
+                        code::opened(s, ui);
                     }
                 }
                 (Status::Saved, None) => ui.status.set(Status::Conflict { current: None }),

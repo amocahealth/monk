@@ -50,6 +50,7 @@ pub(crate) fn run(s: &Session, mut ui: Ui) {
         g.review = None;
         g.running = false;
         g.status = None;
+        g.title = None;
         if g.query.text.is_empty() {
             return;
         }

@@ -671,7 +671,15 @@ proptest! {
         prop_assert_eq!(e.syntax().sexp(), Syntax::new(e.buffer()).sexp());
         let (chunks, _) = display::chunks(&e, &Options::default(), &mut cache);
         let text = e.text();
-        let lines: Vec<&str> = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+        // `\r` belongs to the line break only before `\n`: a lone one at
+        // the end is text.
+        let parts: Vec<&str> = text.split('\n').collect();
+        let last = parts.len() - 1;
+        let lines: Vec<&str> = parts
+            .iter()
+            .enumerate()
+            .map(|(i, l)| if i < last { l.strip_suffix('\r').unwrap_or(l) } else { l })
+            .collect();
         prop_assert_eq!(display::line_texts(&chunks), lines);
     }
 

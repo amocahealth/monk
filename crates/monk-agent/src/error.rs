@@ -20,6 +20,10 @@ pub enum AgentError {
     /// The event stream broke or held something that does not parse.
     #[error("bad response stream: {0}")]
     Stream(String),
+
+    /// Claude Code (`claude`) failed or is not set up; the text says why.
+    #[error("Claude Code: {0}")]
+    ClaudeCode(String),
     /// A harness graph query or write failed.
     #[error(transparent)]
     Graph(#[from] monk_graph::GraphError),

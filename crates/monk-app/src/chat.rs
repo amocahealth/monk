@@ -7,6 +7,12 @@
 //! anything is written). The same panel reviews the writes `monk mcp`
 //! queued, through `monk_agent::pending::review`.
 //!
+//! With `[agent] provider = "claude-code"` (or `auto`, when Claude Code is
+//! signed in on this machine) the worker runs Claude Code instead
+//! (`monk_agent::claude_code`), with Monk's MCP tools only: the writes it
+//! asks for are queued, and the panel reviews them before the question
+//! ends (docs/adr/0028).
+//!
 //! [`ChatLog`] is the panel's state, built from the events alone, so it
 //! is tested without a window.
 
@@ -15,14 +21,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
 
 use monk_agent::approval::{Approver, Decision, Proposal};
+use monk_agent::claude_code::{self, ClaudeCode};
 use monk_agent::pending::{self, Reviewed};
 use monk_agent::{Agent, Client, Display, Ending, Events, Session, Tools};
 use monk_core::Config;
 use monk_graph::Relate;
-use monk_vault::Vault;
 use monk_vault::diff::{Hunk, line_diff};
 use serde_json::Value;
 
@@ -186,7 +191,8 @@ impl ChatHandle {
 }
 
 /// How the worker reaches the model. Both `None` in the app: the server
-/// and credentials come from `[agent]`, as for `monk ask`.
+/// and credentials come from `[agent]`, as for `monk ask`. Either set means
+/// the Messages API, never Claude Code.
 #[derive(Debug, Clone, Default)]
 pub struct ChatSetup {
     /// Credentials to use instead of `[agent]`'s.
@@ -270,7 +276,7 @@ impl Display for Relay {
 }
 
 /// What a missing setup looks like to the user.
-const NO_CREDENTIALS: &str = "No Claude credentials. Save an API key in Settings, AI (or run `ant auth login`, or set ANTHROPIC_API_KEY) and ask again.";
+const NO_CREDENTIALS: &str = "No Claude credentials. Sign in to Claude Code (`claude auth login`) or save an API key in Settings, AI (or run `ant auth login`, or set ANTHROPIC_API_KEY) and ask again.";
 
 /// What the panel says when SGLang does not answer.
 const SGLANG_DOWN: &str =
@@ -306,6 +312,28 @@ impl App {
     }
 }
 
+/// Who answers: Monk's own loop on the Messages API, or Claude Code.
+enum Brain {
+    Api(Box<Agent>),
+    Code(ClaudeCode),
+}
+
+/// How a question ended, as the panel says it.
+fn ending_words(ending: &Ending) -> String {
+    match ending {
+        Ending::Answered => "answered".into(),
+        Ending::Refused { category } => format!(
+            "declined by a safety check{}",
+            category
+                .as_ref()
+                .map(|c| format!(" ({c})"))
+                .unwrap_or_default()
+        ),
+        Ending::Truncated => "cut off at the length limit".into(),
+        Ending::OutOfSteps => "stopped: too many steps".into(),
+    }
+}
+
 struct Worker {
     root: PathBuf,
     relate: Option<Relate>,
@@ -325,14 +353,19 @@ impl Worker {
 
     fn run(self, jobs: Receiver<Job>) {
         let next = Arc::new(AtomicU64::new(1));
-        let mut agent: Option<Agent> = None;
+        let mut brain: Option<Brain> = None;
         let mut session: Option<Session> = None;
         while let Ok(job) = jobs.recv() {
             match job {
-                Job::NewSession => session = None,
+                Job::NewSession => {
+                    session = None;
+                    if let Some(Brain::Code(c)) = brain.as_mut() {
+                        c.reset();
+                    }
+                }
                 Job::Reload => {
                     // Thinking from one model is not for another: start over.
-                    agent = None;
+                    brain = None;
                     session = None;
                     (self.emit)(ChatEvent::Reset(RELOADED.into()));
                 }
@@ -343,16 +376,23 @@ impl Worker {
                     Err(e) => (self.emit)(ChatEvent::Failed(e)),
                 },
                 Job::Ask(question) => {
-                    if agent.is_none() {
-                        match self.agent(&next) {
-                            Ok(a) => agent = Some(a),
+                    if brain.is_none() {
+                        match self.brain(&next) {
+                            Ok(b) => brain = Some(b),
                             Err(e) => {
                                 (self.emit)(ChatEvent::Failed(e));
                                 continue;
                             }
                         }
                     }
-                    let Some(a) = agent.as_mut() else { continue };
+                    let a = match brain.as_mut() {
+                        Some(Brain::Api(a)) => a,
+                        Some(Brain::Code(c)) => {
+                            self.ask_claude_code(c, &question, &next);
+                            continue;
+                        }
+                        None => continue,
+                    };
                     if session.is_none() {
                         match a.start(&question) {
                             Ok(s) => session = Some(s),
@@ -366,21 +406,65 @@ impl Worker {
                     let mut relay = Relay(self.emit.clone());
                     match a.ask(s, &question, &mut relay) {
                         Ok(turn) => (self.emit)(ChatEvent::Answered {
-                            ending: match turn.ending {
-                                Ending::Answered => "answered".into(),
-                                Ending::Refused { category } => format!(
-                                    "declined by a safety check{}",
-                                    category.map(|c| format!(" ({c})")).unwrap_or_default()
-                                ),
-                                Ending::Truncated => "cut off at the length limit".into(),
-                                Ending::OutOfSteps => "stopped: too many steps".into(),
-                            },
+                            ending: ending_words(&turn.ending),
                         }),
                         Err(e) => (self.emit)(ChatEvent::Failed(self.explain(&e))),
                     }
                 }
             }
         }
+    }
+
+    /// Ask Claude Code. The writes it queued are reviewed here, one
+    /// proposal at a time, before the question ends.
+    fn ask_claude_code(&self, c: &mut ClaudeCode, question: &str, next: &Arc<AtomicU64>) {
+        let before = pending::list(&self.root).map_or(0, |l| l.len());
+        let mut relay = Relay(self.emit.clone());
+        let ending = match c.ask(question, &mut relay) {
+            Ok(e) => e,
+            Err(e) => return (self.emit)(ChatEvent::Failed(e.to_string())),
+        };
+        let after = pending::list(&self.root).map_or(0, |l| l.len());
+        if after > before
+            && let Err(e) = self.review(next)
+        {
+            return (self.emit)(ChatEvent::Failed(e));
+        }
+        (self.emit)(ChatEvent::Answered {
+            ending: ending_words(&ending),
+        });
+    }
+
+    /// Who answers, from `[agent]`: Claude Code for `claude-code`, and for
+    /// `auto` when it is signed in; else Monk's own loop.
+    fn brain(&self, next: &Arc<AtomicU64>) -> Result<Brain, String> {
+        let cfg = Config::load(&self.root).map_err(|e| e.to_string())?;
+        let code = cfg.agent.is_claude_code() || cfg.agent.is_auto();
+        // A server or credentials set in `ChatSetup` mean the Messages API.
+        let overridden = self.setup.credentials.is_some() || self.setup.base_url.is_some();
+        if code && !overridden {
+            match claude_code::status() {
+                Ok(st) => {
+                    // Claude Code's tools read the harness graph.
+                    self.graph()?;
+                    let mcp = crate::mcp::command(&self.root).map_err(|e| e.to_string())?;
+                    return Ok(Brain::Code(ClaudeCode::new(
+                        st.program,
+                        mcp,
+                        self.root.clone(),
+                        &cfg.agent,
+                    )));
+                }
+                Err(why) if cfg.agent.is_claude_code() => {
+                    return Err(format!(
+                        "{why}. Or choose another model server in Settings, AI."
+                    ));
+                }
+                // `auto`: the Claude API instead.
+                Err(_) => {}
+            }
+        }
+        self.agent(next).map(|a| Brain::Api(Box::new(a)))
     }
 
     /// A failed question in words: SGLang that is not running says how
@@ -399,31 +483,9 @@ impl Worker {
             .ok_or_else(|| "The agent needs the `relate` program on PATH.".to_owned())
     }
 
-    /// The agent's tools, as `monk ask` builds them: the vault, the graph,
-    /// long-term memory and semantic search when they are set up.
+    /// The agent's tools (see [`crate::mcp::tools`]).
     fn tools(&self, cfg: &Config) -> Result<Tools, String> {
-        let relate = self.graph()?;
-        let vault = Vault::open(&self.root).map_err(|e| e.to_string())?;
-        let memory = cfg
-            .neo4j
-            .enabled
-            .then(|| monk_memory::Neo4jEnv::load(&cfg.neo4j_env_path(&self.root)).ok())
-            .flatten()
-            .filter(|env| env.check_local(cfg.memory.allow_remote).is_ok())
-            .and_then(|env| {
-                monk_memory::QueryApi::new(&env, Duration::from_secs(cfg.memory.timeout_secs)).ok()
-            });
-        let mut tools = Tools::new(
-            vault,
-            relate.clone(),
-            cfg.agent.query_timeout_secs,
-            cfg.agent.query_rows,
-            memory,
-        );
-        if let Ok(embedder) = monk_embed::open(&cfg.embed, &self.root) {
-            tools = tools.with_embedder(embedder);
-        }
-        Ok(tools)
+        crate::mcp::tools(&self.root, self.graph()?, cfg).map_err(|e| e.to_string())
     }
 
     fn agent(&self, next: &Arc<AtomicU64>) -> Result<Agent, String> {

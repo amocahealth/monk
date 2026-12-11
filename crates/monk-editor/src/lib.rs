@@ -26,6 +26,7 @@
 
 pub mod blocks;
 pub mod code;
+pub mod complete;
 pub mod engine;
 pub mod find;
 pub mod fuzzy;
@@ -37,6 +38,7 @@ pub mod mermaid;
 pub mod path;
 pub mod render;
 pub mod slash;
+pub mod snippet;
 pub mod source;
 pub mod table;
 pub mod vim;

@@ -139,12 +139,13 @@ it but your own edits, so `git status` shows only those:
   first group.
 - A project has no graph, no indexing and no agent: Today, New note, Graph,
   capture, Backlinks, Links, Mentions, Tags and Agent are left out, and
-  Settings shows only Appearance and About. Markdown files open in the note
+  Settings shows only Appearance, Code and About. Markdown files open in the note
   editor.
 
-Language servers will run only in folders you trust (ADR 0026); the list is
-`trust.toml` in your config folder. Nothing asks yet, as no language server
-runs yet ([PLAN.md](../PLAN.md), phase 4.6).
+Language servers run only in folders you trust (ADR 0026): the first time
+one would start, a banner asks, and **Not now** keeps the folder restricted
+for the window. The list is `trust.toml` in your config folder; Settings ›
+Code shows it ([code-editor.md](code-editor.md#language-servers)).
 
 ## Settings
 
@@ -152,10 +153,13 @@ runs yet ([PLAN.md](../PLAN.md), phase 4.6).
 keys of `.monk/config.toml`, a page per section: General (attachment and
 daily-note folders, capture), Editor (Vim keys, templates, tasks,
 history), Graph, AI, Embeddings, Git, Appearance (themes, mode, accent,
-zoom and CSS snippets; see [Appearance](#appearance)) and About
+zoom and CSS snippets; see [Appearance](#appearance)), Code (language
+servers per language, the trusted folders, and the running servers with
+their logs; see [code-editor.md](code-editor.md#language-servers)) and About
 (the version, AMOCA Inc.'s copyright and the licence; read-only). Each
 value is checked against its type and allowed values. Edits on several
-pages (all but Appearance, which applies at once) are saved together: **Review changes** shows the change as a diff of
+pages (all but Appearance and Code, which apply at once and are kept
+outside the vault) are saved together: **Review changes** shows the change as a diff of
 the file, and **Save** writes it, but only if the file has not changed
 since the diff was made. The file's comments and layout are kept. The other
 keys are in [configuration.md](configuration.md).
@@ -163,7 +167,10 @@ keys are in [configuration.md](configuration.md).
 **AI** (also the command palette's *Open AI settings*, and **AI settings**
 in the agent panel) sets up the agent ([agent.md](agent.md#model-servers)):
 
-- **Model server**: *Claude API*, *Local server* for LM Studio or Ollama
+- **Model server**: *Auto* (the default: Claude Code when it is signed in
+  on this machine, else the Claude API), *Claude Code* (your Claude
+  subscription through Claude Code, with no key and no address;
+  [agent.md](agent.md#claude-code)), *Claude API*, *Local server* for LM Studio or Ollama
   on this machine (presets fill in their addresses), or *SGLang*, which the
   app runs itself (Linux with an NVIDIA or AMD GPU; elsewhere the choice is
   disabled and says why). Below it, the page says where requests go and
@@ -178,7 +185,11 @@ in the agent panel) sets up the agent ([agent.md](agent.md#model-servers)):
   read ([ADR 0024](adr/0024-product-identity-and-license.md)). **Remove key**
   forgets it. For the Claude API,
   `ANTHROPIC_API_KEY` still comes first and `ant auth login` comes after.
-  Most local servers need no key.
+  Most local servers need no key. Hidden for Claude Code, which signs in by
+  itself.
+- **Other agents on this machine**: the Antigravity CLI, the Cursor CLI and
+  Grok Build, found or not. Monk does not run them yet, because each writes
+  files by itself, past Monk's review ([ADR 0028](adr/0028-claude-code-provider.md)).
 - **Limits**: effort (Claude only), answer length, steps per question,
   memory-write confirmation, graph query rows and timeout, and whether a
   local server may be on another machine.
@@ -546,7 +557,11 @@ and recent notes above the file list. Bookmarks live in
   text) open in the code editor: colours for 13 languages, several cursors
   (Ctrl/Cmd+D, Alt+click), brackets that close themselves, find and replace
   (Ctrl/Cmd+F, Ctrl/Cmd+H), go to line (Ctrl/Cmd+G). They save like notes,
-  hash-checked and with history. See [code-editor.md](code-editor.md).
+  hash-checked and with history. In a trusted folder, language servers add
+  problems, completion, hover, go to definition (F12), references
+  (Shift+F12), rename (F2, reviewed before it is written) and formatting;
+  the **Problems** pane lists every open file's errors and warnings. See
+  [code-editor.md](code-editor.md).
 - **Links**: a wikilink opens its note. A link to a note that does not exist
   creates it, as in Obsidian. Web links open in the browser.
 
@@ -575,13 +590,13 @@ These are tracked in [PLAN.md](../PLAN.md), phases 4.5 and 4.6:
 - syntax colours and several cursors inside a note's source mode (code blocks
   are coloured in live preview). Code files have both, in the code editor;
   source mode moves onto the same view once Vim runs there;
-- language servers and extensions from Open VSX
-  ([code-editor.md](code-editor.md)).
+- extensions from Open VSX, and signature help, inlay hints and symbols from
+  language servers ([code-editor.md](code-editor.md)).
 
 ## Code
 
 | Crate | Job |
 |---|---|
-| `monk-app` | Vault state behind the window: scan, saves, views (cell edits, board moves), capture, watching, graph sync, projects and workspace trust (`project.rs`), search and replace across files (`grep.rs`), the recent-vault list, deep links and their hand-off to an open window, settings, embeds, typed property fields, the media asset server, tabs and splits, the graph view's query and layout, canvas edits |
+| `monk-app` | Vault state behind the window: scan, saves, views (cell edits, board moves), capture, watching, graph sync, projects and workspace trust (`project.rs`), search and replace across files (`grep.rs`), the language servers (`lsp.rs`) and their settings (`code.rs`), the recent-vault list, deep links and their hand-off to an open window, settings, embeds, typed property fields, the media asset server, tabs and splits, the graph view's query and layout, canvas edits |
 | `monk-editor` | The editor model: blocks, moves, turn into, live-preview rendering, slash menu, triggers, fuzzy matching, tables, Vim keys, the editor engine (`engine/`: rope, cursors, undo, tree-sitter Markdown) and source mode on it (`source.rs`), and the bundled renderers (syntect highlighting, math-core MathML, mermaid-rs-renderer SVG). No GUI |
 | `monk-desktop` | The `monk-app` binary: Dioxus components (`ui/`), signals (`state.rs`), actions on them (`actions.rs`), and `bridge.rs`, which holds the app's only JavaScript (four fire-and-forget calls) |

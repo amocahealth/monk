@@ -1,7 +1,8 @@
 //! The AI and Embeddings pages of the settings view: which model server
-//! the agent talks to (the Claude API, LM Studio or Ollama on this
-//! machine, or an SGLang server Monk starts and stops), a connection test that lists the server's models to pick
-//! from, the API key kept in the system keychain, the agent's limits, and
+//! the agent talks to (Claude Code and its own sign-in, the Claude API,
+//! LM Studio or Ollama on this machine, or an SGLang server Monk starts
+//! and stops), the other agent programs found on this machine, a
+//! connection test that lists the server's models to pick from, the API key kept in the system keychain, the agent's limits, and
 //! the local embedding model's download. Config edits go into the view's
 //! `edits` like any other page; keys and downloads take effect at once.
 //! The logic is `monk_app::ai`; anything that may wait runs on a thread.
@@ -61,6 +62,16 @@ enum Test {
 
 const PROVIDERS: &[(&str, &str, &str)] = &[
     (
+        "auto",
+        "Auto",
+        "Claude Code when it is signed in on this machine, else the Claude API.",
+    ),
+    (
+        "claude-code",
+        "Claude Code",
+        "Your Claude subscription, through Claude Code on this machine. Monk sends it no key.",
+    ),
+    (
         "anthropic",
         "Claude API",
         "Anthropic's models over the internet. Needs an API key or `ant auth login`.",
@@ -115,6 +126,8 @@ pub fn AiSettings(fields: Vec<Field>, edits: Edits) -> Element {
     let provider = value(&fields, edits, "agent.provider");
     let local = provider == "local";
     let sglang_on = provider == "sglang";
+    let code = provider == "claude-code";
+    let others = use_hook(ai::other_agents);
     let model = value(&fields, edits, "agent.model");
     let row = |key: &str| fields.iter().find(|f| f.setting.key == key).cloned();
     let rest: Vec<Field> = fields
@@ -196,6 +209,7 @@ pub fn AiSettings(fields: Vec<Field>, edits: Edits) -> Element {
     };
 
     let st = status();
+    let code_answers = matches!(&st, Some(Ok(a)) if a.uses_claude_code());
     let saved_key = matches!(
         &st,
         Some(Ok(AiStatus {
@@ -225,6 +239,7 @@ pub fn AiSettings(fields: Vec<Field>, edits: Edits) -> Element {
                     }
                 }
             }
+            if !code {
             if let Some(f) = row("agent.base_url") {
                 SettingRow { key: "{f.setting.key}-{url_gen}", field: f, edits }
             }
@@ -243,6 +258,7 @@ pub fn AiSettings(fields: Vec<Field>, edits: Edits) -> Element {
                         "{name}"
                     }
                 }
+            }
             }
             div { class: "ai-status", role: "status",
                 match &st {
@@ -263,9 +279,13 @@ pub fn AiSettings(fields: Vec<Field>, edits: Edits) -> Element {
             div { class: "ai-test",
                 button { disabled: test() == Test::Running, onclick: run_test, "Test connection" }
                 match test() {
+                    Test::Idle if code => rsx! { span { class: "muted", "Checks that Claude Code is installed and signed in. Nothing is saved." } },
                     Test::Idle => rsx! { span { class: "muted", "Asks the server for its models. Nothing is saved." } },
                     Test::Running => rsx! { span { class: "muted", "Testing\u{2026}" } },
                     Test::Done(Err(e)) => rsx! { div { class: "notice", role: "alert", "{e}" } },
+                    Test::Done(Ok(models)) if models.is_empty() && (code || code_answers) => rsx! {
+                        span { class: "ok-text", "Claude Code is signed in and ready. It uses the model above if it names a Claude model, else its own." }
+                    },
                     Test::Done(Ok(models)) if models.is_empty() => rsx! {
                         span { class: "muted", if sglang_on { "Connected, but SGLang lists no model yet." } else if local { "Connected, but no model is loaded. Download or load one in LM Studio or Ollama." } else { "Connected, but the server lists no models." } }
                     },
@@ -299,6 +319,7 @@ pub fn AiSettings(fields: Vec<Field>, edits: Edits) -> Element {
 
         if sglang_on {
             SglangGroup { fields: sglang_rows, edits }
+        } else if code {
         } else {
         div { class: "setting-group",
             div { class: "setting-group-title", "API key" }
@@ -325,6 +346,24 @@ pub fn AiSettings(fields: Vec<Field>, edits: Edits) -> Element {
                 }
             }
         }
+        }
+
+        div { class: "setting-group",
+            div { class: "setting-group-title", "Other agents on this machine" }
+            p { class: "muted",
+                "Monk does not run these yet: each writes files by itself, past Monk's review of every change."
+            }
+            ul { class: "other-agents",
+                for (name, program) in others.iter() {
+                    li { key: "{name}",
+                        strong { "{name}" }
+                        match program {
+                            Some(p) => rsx! { span { class: "muted", " \u{2014} found: {p.display()}" } },
+                            None => rsx! { span { class: "muted", " \u{2014} not found" } },
+                        }
+                    }
+                }
+            }
         }
 
         div { class: "setting-group",

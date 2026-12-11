@@ -764,6 +764,8 @@ pre.diff { font-size: 0.8em; max-height: 40vh; overflow: auto; }
 .provider-card .muted { font-size: 12px; }
 .presets { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ai-status { font-size: var(--font-ui-small); }
+.other-agents { margin: 0; padding-left: 1.2em; }
+.other-agents li { margin: 0.2em 0; overflow-wrap: anywhere; }
 .ai-test { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ai-test select { flex: 1; min-width: 200px; }
 .ok-text { color: var(--text-success); font-size: var(--font-ui-small); }
@@ -939,6 +941,76 @@ pre.diff { font-size: 0.8em; max-height: 40vh; overflow: auto; }
 .code-bar-input { width: 240px; font-family: var(--monk-mono); }
 .code-bar-count { min-width: 76px; font-size: var(--font-ui-smaller); text-align: center; }
 .code-bar .chip.on { background: var(--monk-accent-soft); color: var(--monk-accent-text); border-color: var(--monk-accent); }
+
+/* Language servers (docs/adr/0027): problems, the list under the caret,
+   hover, the trust banner, the review of edits across files. */
+.sq-error { --sq: var(--monk-danger); }
+.sq-warning { --sq: var(--text-warning); }
+.sq-info { --sq: var(--monk-accent); }
+.sq-hint { --sq: var(--monk-faint); }
+.code-text .squiggle {
+  text-decoration: underline wavy var(--sq);
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+}
+.code-text .squiggle.sq-hint { text-decoration-style: dotted; }
+.code-line .gutter.mark { box-shadow: inset -3px 0 0 var(--sq); }
+.trust-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--monk-line);
+  background: var(--monk-accent-soft);
+  font-size: var(--font-ui-small);
+}
+.trust-banner span { flex: 1; }
+.code-list, .code-hover {
+  position: absolute;
+  z-index: 6;
+  margin-left: -1ch;
+  background: var(--monk-bg-side);
+  border: 1px solid var(--monk-line);
+  border-radius: var(--monk-radius);
+  box-shadow: var(--monk-shadow);
+  font-family: var(--monk-mono);
+  font-size: 12px;
+  line-height: 18px;
+}
+.code-list { display: flex; align-items: flex-start; max-width: 720px; }
+.code-list-items { max-height: 252px; min-width: 260px; max-width: 420px; overflow-y: auto; padding: 2px 0; }
+.code-item { display: flex; gap: 8px; align-items: baseline; padding: 1px 8px; white-space: nowrap; cursor: pointer; }
+.code-item.selected { background: var(--monk-accent-soft); color: var(--monk-accent-text); }
+.code-kind { flex: 0 0 52px; color: var(--monk-faint); font-size: 11px; }
+.code-label { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.code-label.deprecated { text-decoration: line-through; }
+.code-detail { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; text-align: right; color: var(--monk-muted); }
+.code-doc { width: 300px; max-height: 252px; overflow: auto; padding: 6px 10px; border-left: 1px solid var(--monk-line); white-space: normal; }
+.code-hover { max-width: 560px; max-height: 320px; overflow: auto; padding: 6px 10px; white-space: normal; }
+.hover-problem { padding: 2px 0 2px 8px; border-left: 3px solid var(--sq); margin-bottom: 4px; white-space: pre-wrap; }
+.doc-code { margin: 4px 0; padding: 4px 6px; background: var(--monk-bg-code); border-radius: 4px; white-space: pre-wrap; font-family: var(--monk-mono); }
+.doc-text { margin: 4px 0; white-space: pre-wrap; font-family: var(--font-interface, sans-serif); }
+.code-hover hr, .code-doc hr { border: 0; border-top: 1px solid var(--monk-line); margin: 4px 0; }
+.code-status .lsp-status { color: var(--monk-accent-text); }
+.problems-count { display: inline-flex; gap: 8px; padding: 0 4px; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.problems-count .count { color: var(--sq); }
+.problem .sev { flex: 0 0 58px; color: var(--sq); font-size: var(--font-ui-smaller); }
+.grep-title { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; font-weight: 600; }
+.review { max-width: 860px; max-height: 80vh; overflow: auto; }
+.review .actions { display: flex; justify-content: flex-end; gap: 8px; margin: 8px 0; }
+
+/* Settings > Code: a row per language, trusted folders, server logs. */
+label.check { display: flex; align-items: center; gap: 6px; margin: 6px 0 10px; }
+.code-servers { width: 100%; border-collapse: collapse; font-size: var(--font-ui-small); }
+.code-servers th { text-align: left; font-weight: var(--font-semibold); color: var(--monk-muted); padding: 4px 6px; border-bottom: 1px solid var(--monk-line); }
+.code-servers td { padding: 4px 6px; border-bottom: 1px solid var(--monk-line); vertical-align: top; }
+.code-servers input[type="text"] { width: 100%; font-family: var(--monk-mono); }
+.code-servers .small { font-size: var(--font-ui-smaller); font-family: var(--monk-mono); }
+.code-servers .missing { color: var(--monk-faint); }
+.folder-row { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; }
+.folder-row button { margin-left: auto; }
+.mono { font-family: var(--monk-mono); font-size: var(--font-ui-small); }
+.server-log pre { max-height: 240px; overflow: auto; padding: 8px; border: 1px solid var(--monk-line); border-radius: var(--monk-radius); background: var(--monk-bg-code); font-family: var(--monk-mono); font-size: var(--font-ui-smaller); white-space: pre-wrap; }
 
 /* Projects (docs/adr/0026): the badge, and search across files. */
 .vault-badge.project { border-radius: 4px; background: var(--monk-bg-code); color: var(--monk-accent-text); }

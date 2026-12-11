@@ -28,3 +28,4 @@ with a new one.
 | [0025](0025-obsidian-themes-and-appearance.md) | Obsidian themes apply through their variables; theme, mode, zoom and layout are app-wide | Accepted |
 | [0026](0026-projects.md) | Any folder opens as a project, its state kept outside it; language servers run only in trusted folders | Accepted (to be built) |
 | [0027](0027-code-intelligence.md) | Code is coloured by tree-sitter in Rust; language servers over LSP; extensions from Open VSX, used declaratively | Accepted |
+| [0028](0028-claude-code-provider.md) | The agent can run as Claude Code under its own sign-in (a subscription), with only Monk's MCP tools; `auto`, the default, picks it when signed in | Accepted |

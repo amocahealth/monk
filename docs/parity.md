@@ -72,7 +72,7 @@ Status: **done**, or the phase it is planned for.
 | Math (LaTeX) | ✓ | ✓ | math-core in Rust, drawn as allowlisted MathML elements ([ADR 0014](adr/0014-relate-transport.md)) | done |
 | Mermaid diagrams | ✓ | ✓ | mermaid-rs-renderer in Rust, SVG rebuilt from an allowlist, shown as a `data:` image | done |
 | Code blocks with highlighting | ✓ | ✓ | syntect in Rust (75 languages, no TypeScript or TOML yet), token classes styled by the app | done |
-| Code files, edited as in VS Code or Zed | ✗ | ✗ | The code editor: tree-sitter colours for 13 languages, several cursors, find and replace, hash-checked saves ([code-editor.md](code-editor.md)); any folder opens as a project, with a `.gitignore`-aware tree and search and reviewed replace across files ([app.md](app.md#projects)); language servers and Open VSX extensions next | partial |
+| Code files, edited as in VS Code or Zed | ✗ | ✗ | The code editor: tree-sitter colours for 13 languages, several cursors, find and replace, hash-checked saves ([code-editor.md](code-editor.md)); any folder opens as a project, with a `.gitignore`-aware tree and search and reviewed replace across files ([app.md](app.md#projects)); language servers in trusted folders: problems, completion with snippets, hover, definition, references, reviewed rename and code actions, formatting; Open VSX extensions next | partial |
 | Table editing | ✓ | ✓ (simple tables) | Grid editor: cells, rows, columns, alignment; unchanged tables kept byte for byte | done |
 | Vim mode, spell check | ✓ | spell check | OS spell check; Vim keys in source mode, in Rust (`[app] vim`; ADR 0009 allowed a Rust-side return) | done |
 | Merge / split notes (note composer) | ✓ | none | `monk merge`, `monk extract`, links rewritten | done |
