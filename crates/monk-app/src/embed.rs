@@ -13,15 +13,29 @@ pub enum Embed {
     /// Markdown from a note: its body, a section or a block. `line` is the
     /// file line (from 1) the text starts at.
     Note {
+        /// Vault path of the note.
         path: String,
+        /// The note's title.
         title: String,
+        /// The Markdown to render.
         text: String,
+        /// File line the text starts at, from 1.
         line: usize,
     },
     /// An attachment.
-    File { path: String, kind: Media },
+    File {
+        /// Vault path of the file.
+        path: String,
+        /// How the page plays it.
+        kind: Media,
+    },
     /// The note exists but has no such heading or block.
-    NoPart { path: String, part: String },
+    NoPart {
+        /// Vault path of the note.
+        path: String,
+        /// What the link names after `#`.
+        part: String,
+    },
     /// Nothing in the vault has that name.
     Missing,
 }
@@ -29,14 +43,20 @@ pub enum Embed {
 /// The kind of an embedded attachment, by extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Media {
+    /// An image.
     Image,
+    /// Audio.
     Audio,
+    /// Video.
     Video,
+    /// A PDF.
     Pdf,
+    /// Any other file.
     Other,
 }
 
 impl Media {
+    /// The kind of `path`'s file, by its extension.
     pub fn of(path: &str) -> Media {
         let ext = path
             .rsplit_once('.')
@@ -85,6 +105,7 @@ impl Media {
 /// The part of a note a link names after `#`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Part {
+    /// The whole note.
     Whole,
     /// `#A#B`: heading `B` under heading `A`.
     Heading(Vec<String>),
@@ -187,8 +208,11 @@ impl App {
 /// section or block the link names).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Preview {
+    /// Vault path of the note.
     pub path: String,
+    /// The note's title.
     pub title: String,
+    /// The lines shown.
     pub text: String,
     /// The note goes on past `text`.
     pub more: bool,

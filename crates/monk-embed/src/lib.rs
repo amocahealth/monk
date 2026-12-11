@@ -27,25 +27,39 @@ mod fetch;
 #[cfg(feature = "fetch")]
 pub use fetch::fetch;
 
+/// Why an embedder cannot be opened or used.
 #[derive(Debug, thiserror::Error)]
 pub enum EmbedError {
+    /// `[embed] model` is `"off"`.
     #[error("semantic search is off ([embed] model = \"off\")")]
     Off,
+    /// `[embed] model` names a model Monk does not know.
     #[error("unknown embedding model {0:?}: use \"{name}\", \"hash\" or \"off\"", name = MODEL.name)]
     UnknownModel(String),
+    /// The model's files are not in this directory yet.
     #[error("the embedding model is not downloaded yet ({0}): run `monk model fetch`")]
     NotFetched(PathBuf),
+    /// A model file does not match its pinned digest.
     #[error("{file} does not match the pinned model; run `monk model fetch` again")]
-    Corrupt { file: PathBuf },
+    Corrupt {
+        /// The file that failed the check.
+        file: PathBuf,
+    },
+    /// A model file could not be read.
     #[error("cannot read {path}: {source}")]
     Io {
+        /// The file.
         path: PathBuf,
+        /// What went wrong.
         source: std::io::Error,
     },
+    /// The model files could not be loaded.
     #[error("cannot load the embedding model: {0}")]
     Model(String),
+    /// Fetching the model failed.
     #[error("download failed: {0}")]
     Download(String),
+    /// This build was compiled without the named feature.
     #[error("this build of Monk has no {0} support")]
     Unsupported(&'static str),
 }
@@ -56,7 +70,9 @@ pub trait Embedder: Send + Sync {
     /// Names the model and its version. Stored with every chunk, so a
     /// different name means every chunk is embedded again.
     fn name(&self) -> &str;
+    /// How many numbers each vector has.
     fn dim(&self) -> usize;
+    /// One unit vector per text, in order.
     fn embed(&self, texts: &[String]) -> Vec<Vec<f32>>;
 }
 

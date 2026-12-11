@@ -46,20 +46,28 @@ pub use monk_vault::periodic::Period;
 pub use monk_vault::template::render as render_template;
 pub use typed::NewNotePlan;
 
+/// Why an app operation failed.
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
+    /// Reading or scanning the vault failed.
     #[error(transparent)]
     Vault(#[from] monk_vault::VaultError),
+    /// A vault edit failed, or was refused.
     #[error(transparent)]
     Edit(#[from] monk_vault::EditError),
+    /// The config could not be read or saved.
     #[error(transparent)]
     Config(#[from] monk_core::ConfigError),
+    /// A `.base` file could not be read or run.
     #[error(transparent)]
     Base(#[from] base::BaseError),
+    /// Watching the vault failed.
     #[error(transparent)]
     Watch(#[from] monk_vault::WatchError),
+    /// A harness graph query or write failed.
     #[error(transparent)]
     Graph(#[from] monk_graph::GraphError),
+    /// The request does not make sense; the text says why.
     #[error("{0}")]
     Invalid(String),
 }
@@ -67,33 +75,48 @@ pub enum AppError {
 /// A text file opened for editing.
 #[derive(Debug, Clone, Serialize)]
 pub struct Doc {
+    /// Vault path.
     pub path: String,
+    /// The file's text.
     pub text: String,
+    /// Hash of the text as read, which a save must match.
     pub hash: String,
 }
 
 /// A note as the quick switcher and `[[` autocomplete see it.
 #[derive(Debug, Clone, Serialize)]
 pub struct NoteMeta {
+    /// Vault path.
     pub path: String,
+    /// The note's id.
     pub id: String,
+    /// The note's title.
     pub title: String,
+    /// Its frontmatter aliases.
     pub aliases: Vec<String>,
+    /// Its tags.
     pub tags: Vec<String>,
 }
 
+/// A note that links to the one shown.
 #[derive(Debug, Clone, Serialize)]
 pub struct Backlink {
+    /// Vault path of the linking note.
     pub path: String,
+    /// Its title.
     pub title: String,
     /// The first line in the source that links here, as context.
     pub line: String,
 }
 
+/// A search result.
 #[derive(Debug, Clone, Serialize)]
 pub struct Hit {
+    /// Vault path.
     pub path: String,
+    /// The note's title.
     pub title: String,
+    /// The first matching line, or the start of the body (at most 160 characters).
     pub snippet: String,
 }
 
@@ -158,6 +181,7 @@ pub fn init_vault(path: &Path) -> Result<Initialized, AppError> {
     })
 }
 
+/// An open vault: its latest scan, config and harness graph.
 pub struct App {
     root: PathBuf,
     vault: Vault,
@@ -219,14 +243,17 @@ impl App {
         Ok(app)
     }
 
+    /// The vault's folder.
     pub fn root(&self) -> &Path {
         &self.root
     }
 
+    /// The vault's config, as loaded when it was opened.
     pub fn config(&self) -> &Config {
         &self.config
     }
 
+    /// Whether the harness graph is there (`relate` was found).
     pub fn has_graph(&self) -> bool {
         self.relate.is_some()
     }
@@ -325,10 +352,12 @@ impl App {
 
     // ------------------------------------------------------------ reading
 
+    /// Every folder and file in the vault, sorted by path, for the file tree. Hidden files are left out.
     pub fn files(&self) -> Result<Vec<FileEntry>, AppError> {
         Ok(self.vault.files()?)
     }
 
+    /// Every note as the quick switcher and `[[` autocomplete see it, from the last scan.
     pub fn note_index(&self) -> Vec<NoteMeta> {
         self.notes()
             .iter()
@@ -372,6 +401,7 @@ impl App {
         map.into_iter().collect()
     }
 
+    /// Read a text file for editing.
     pub fn read(&self, path: &str) -> Result<Doc, AppError> {
         let (text, hash) = self.vault.read_text(path)?;
         Ok(Doc {
@@ -381,6 +411,7 @@ impl App {
         })
     }
 
+    /// Read a file's bytes.
     pub fn read_bytes(&self, path: &str) -> Result<Vec<u8>, AppError> {
         Ok(self.vault.read_bytes(path)?)
     }
@@ -402,6 +433,7 @@ impl App {
         }
     }
 
+    /// The notes that link to the note at `path`, each with the first line that does.
     pub fn backlinks(&self, path: &str) -> Vec<Backlink> {
         let notes = self.notes();
         let Some(target) = notes.iter().find(|n| n.path == path) else {

@@ -18,6 +18,7 @@ use monk_vault::{Applied, FileOp, Saved};
 
 use crate::{App, AppError};
 
+/// One highlight in a PDF's sidecar note.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Highlight {
     /// From 1.

@@ -92,13 +92,17 @@ pub fn select(notes: &[Note], scope: &ScopeConfig, query_ids: &BTreeSet<String>)
 /// What a promotion writes, before it is staged.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Staged {
+    /// Note rows: key, vault, source id, path, title, tags, properties and timestamps.
     pub notes: Vec<Value>,
+    /// `{key, kind, name}` entity rows, one per entity.
     pub entities: Vec<Value>,
+    /// Every tag a staged note has.
     pub tags: Vec<String>,
     /// `{from, to}` note keys.
     pub links: Vec<Value>,
     /// `{note, entity}` keys.
     pub abouts: Vec<Value>,
+    /// `{note, entity}` keys: a note links to a typed note.
     pub mentions: Vec<Value>,
     /// `{note, tag}`.
     pub tagged: Vec<Value>,

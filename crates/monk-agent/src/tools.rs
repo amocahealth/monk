@@ -28,9 +28,11 @@ pub enum Outcome {
 
 /// What the tools work on.
 pub struct Tools {
+    /// The vault the tools read and propose edits to.
     pub vault: Vault,
     /// The harness graph, read-only (snapshots beside a writer).
     pub graph: Relate,
+    /// The most rows a graph query or recall returns.
     pub query_rows: usize,
     /// Long-term memory, when `[neo4j] enabled`.
     pub memory: Option<QueryApi>,
@@ -55,6 +57,7 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 }
 
 impl Tools {
+    /// Tools over `vault` and `graph`. Graph queries are read-only and time out after `query_timeout_secs`.
     pub fn new(
         vault: Vault,
         graph: Relate,

@@ -11,19 +11,24 @@ use serde_json::{Map, Number};
 
 use crate::{App, AppError};
 
-/// The smallest a card can be made.
+/// The narrowest a card can be made.
 pub const MIN_WIDTH: f64 = 80.0;
+/// The shortest a card can be made.
 pub const MIN_HEIGHT: f64 = 40.0;
 
 /// A canvas as read, with the hash its save must match.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CanvasDoc {
+    /// Vault path of the canvas.
     pub path: String,
+    /// The canvas as parsed.
     pub canvas: Canvas,
+    /// Hash of the file as read.
     pub hash: String,
 }
 
 impl App {
+    /// Read and parse the canvas at `path`.
     pub fn canvas(&self, path: &str) -> Result<CanvasDoc, AppError> {
         let doc = self.read(path)?;
         let canvas = Canvas::parse(&doc.text)

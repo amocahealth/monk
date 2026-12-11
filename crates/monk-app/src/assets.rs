@@ -33,8 +33,11 @@ struct Shared {
 /// An HTTP answer, for the webview's protocol handler to send.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Reply {
+    /// HTTP status code.
     pub status: u16,
+    /// Response headers.
     pub headers: Vec<(&'static str, String)>,
+    /// Response body.
     pub body: Vec<u8>,
 }
 
@@ -49,6 +52,7 @@ impl Reply {
 }
 
 impl Assets {
+    /// No files shared yet.
     pub fn new() -> Assets {
         Assets::default()
     }

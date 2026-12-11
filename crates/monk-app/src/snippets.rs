@@ -15,10 +15,12 @@ pub const SNIPPETS_DIR: &str = "snippets";
 /// The largest snippet read.
 const MAX_SNIPPET: u64 = 256 * 1024;
 
+/// A CSS snippet in `.monk/snippets/`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snippet {
     /// The file name without `.css`.
     pub name: String,
+    /// Turned on in `[app] snippets`.
     pub enabled: bool,
     /// Why it is not used, if it is refused.
     pub problem: Option<String>,

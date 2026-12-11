@@ -15,6 +15,7 @@ use crate::AppError;
 /// How many vaults are remembered.
 pub const KEEP: usize = 20;
 
+/// A vault opened before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecentVault {
     /// Absolute, symlinks resolved.
@@ -67,6 +68,7 @@ pub struct Recent {
 }
 
 impl Recent {
+    /// The list in `dir`.
     pub fn new(dir: impl Into<PathBuf>) -> Recent {
         Recent { dir: dir.into() }
     }

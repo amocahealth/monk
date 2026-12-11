@@ -8,12 +8,14 @@ use model2vec_rs::model::StaticModel;
 
 use crate::{EmbedError, Embedder, MODEL, normalize};
 
+/// The local Model2Vec model. Its name is the model name and the pinned revision's first seven characters.
 pub struct Model2Vec {
     model: StaticModel,
     name: String,
 }
 
 impl Model2Vec {
+    /// Loads the model from `dir`, checking each file against its pinned BLAKE3 digest.
     pub fn load(dir: &Path) -> Result<Self, EmbedError> {
         let mut bytes = Vec::new();
         for f in MODEL.files {

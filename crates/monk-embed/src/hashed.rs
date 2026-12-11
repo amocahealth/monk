@@ -4,6 +4,7 @@
 
 use crate::{Embedder, normalize};
 
+/// The lexical embedder: each word is hashed into one of `dim` buckets.
 pub struct Hashed {
     dim: usize,
     name: String,
@@ -16,6 +17,7 @@ const STOP: &[&str] = &[
 ];
 
 impl Hashed {
+    /// An embedder with `dim` buckets (at least 1), named `hash-{dim}`.
     pub fn new(dim: usize) -> Self {
         Hashed {
             dim: dim.max(1),

@@ -26,11 +26,13 @@ pub fn draft(root: &Path, edits: &[(String, String)]) -> Result<Config, AppError
 /// What the page says about the server and its credentials.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AiStatus {
+    /// The provider is a model server on this machine.
     pub local: bool,
     /// SGLang, which Monk starts.
     pub sglang: bool,
     /// The base URL, or why it may not be used.
     pub endpoint: Result<String, String>,
+    /// The model asked for.
     pub model: String,
     /// Where the credentials come from, or what is missing.
     pub credentials: Result<Source, String>,
@@ -133,6 +135,7 @@ pub fn remove_key(provider: &str) -> Result<(), String> {
 /// Whether the local embedding model is on disk.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EmbedStatus {
+    /// The `[embed] model` setting.
     pub model: String,
     /// Where the model's files go.
     pub dir: PathBuf,
@@ -143,6 +146,7 @@ pub struct EmbedStatus {
     pub needs_download: bool,
 }
 
+/// Whether `cfg`'s model is on disk, and where it goes. Checks file sizes only.
 pub fn embed_status(root: &Path, cfg: &EmbedConfig) -> EmbedStatus {
     let dir = monk_embed::model_dir(cfg, root);
     let needs_download = cfg.model == monk_embed::MODEL.name;

@@ -13,12 +13,17 @@ use crate::AgentError;
 /// A finished response.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Message {
+    /// The response's id.
     pub id: String,
+    /// The model that answered.
     pub model: String,
+    /// The content blocks, raw.
     pub content: Vec<Value>,
+    /// Why the model stopped: `end_turn`, `tool_use`, `max_tokens`, `refusal`, ...
     pub stop_reason: Option<String>,
     /// Set on a refusal: `{type, category, explanation, ...}`.
     pub stop_details: Option<Value>,
+    /// Token counts, as the API reports them.
     pub usage: Map<String, Value>,
     /// `tool_use` ids whose streamed input was not valid JSON, with the
     /// text received. Their `input` is `{}` in `content`.
@@ -36,6 +41,7 @@ impl Message {
             .concat()
     }
 
+    /// The `tool_use` blocks.
     pub fn tool_uses(&self) -> impl Iterator<Item = &Value> {
         self.content.iter().filter(|b| b["type"] == "tool_use")
     }
@@ -43,7 +49,9 @@ impl Message {
 
 /// What a stream shows as it arrives.
 pub trait Events {
+    /// A piece of answer text arrived.
     fn text(&mut self, _text: &str) {}
+    /// A piece of thinking arrived.
     fn thinking(&mut self, _text: &str) {}
     /// A server-side fallback took over (`from` declined).
     fn fallback(&mut self, _from: &str, _to: &str) {}

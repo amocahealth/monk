@@ -15,12 +15,17 @@ use crate::AppError;
 /// A page of the settings view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Section {
+    /// Attachments, the inbox, quick capture and daily notes.
     General,
+    /// Vim keys, templates, tasks and history.
     Editor,
+    /// The harness graph: the `relate` program and its server.
     Graph,
     /// The agent: which model server, which model, its limits.
     Ai,
+    /// The embedding model and link suggestions.
     Embeddings,
+    /// Built-in git.
     Git,
     /// CSS snippets; no config keys of its own.
     Appearance,
@@ -38,6 +43,7 @@ impl Section {
         Section::Appearance,
     ];
 
+    /// The page's name in the view.
     pub fn label(self) -> &'static str {
         match self {
             Section::General => "General",
@@ -56,10 +62,13 @@ impl Section {
 pub struct Setting {
     /// Dotted: `history.save_interval_secs`.
     pub key: &'static str,
+    /// What the view calls it.
     pub label: &'static str,
+    /// One sentence on what it does.
     pub help: &'static str,
     /// The values it may take, when the set is fixed.
     pub choices: &'static [&'static str],
+    /// The page it is on.
     pub section: Section,
 }
 
@@ -80,6 +89,7 @@ const fn s(
 
 use Section::{Ai, Editor, Embeddings, General, Git, Graph};
 
+/// Every key the settings view shows, in page order.
 pub const SETTINGS: &[Setting] = &[
     s(
         General,
@@ -298,19 +308,27 @@ pub fn in_section(section: Section) -> impl Iterator<Item = &'static Setting> {
     SETTINGS.iter().filter(move |s| s.section == section)
 }
 
+/// The kind of value a setting holds, from its TOML type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
+    /// A string.
     Text,
+    /// `true` or `false`.
     Bool,
+    /// A whole number.
     Integer,
+    /// A decimal number.
     Float,
 }
 
 /// A setting and its current value (the default when the file has none).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Field {
+    /// The key and how to show it.
     pub setting: Setting,
+    /// Its value's kind.
     pub kind: Kind,
+    /// Its value, as text.
     pub value: String,
 }
 
@@ -341,10 +359,13 @@ pub fn fields(root: &Path) -> Result<Vec<Field>, AppError> {
 /// `.monk/config.toml` before and after a change, and the diff to show.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConfigChange {
+    /// The file now.
     pub old: String,
+    /// The file with the change made.
     pub new: String,
     /// BLAKE3 of `old`: the file must still hold it when the change is applied.
     pub base_hash: String,
+    /// The diff from `old` to `new`.
     pub hunks: Vec<Hunk>,
 }
 

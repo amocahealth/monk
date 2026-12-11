@@ -39,22 +39,30 @@ pub enum ChatEvent {
     Thinking(String),
     /// A tool call started: its name and a short view of its input.
     Tool {
+        /// The tool's name.
         name: String,
+        /// Its input, shortened.
         input: String,
     },
+    /// A tool call finished.
     ToolDone {
+        /// The tool's name.
         name: String,
+        /// False if the call failed.
         ok: bool,
     },
     /// The safety fallback answered instead of the first model.
     Fallback {
+        /// The model that declined.
         from: String,
+        /// The model that answered.
         to: String,
     },
     /// A write waits for the user (see [`ChatHandle::decide`]).
     Proposal(ProposalView),
     /// The question is finished.
     Answered {
+        /// `answered`, or why the question ended without an answer.
         ending: String,
     },
     /// The question or review failed; the text says why.
@@ -69,11 +77,13 @@ pub enum ChatEvent {
 /// A proposed write as the panel shows it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProposalView {
+    /// Numbers the proposal for [`ChatHandle::decide`].
     pub id: u64,
     /// `propose_edit`, `create_note` or `remember`.
     pub tool: String,
     /// The file it writes, or `working memory`.
     pub target: String,
+    /// Why the agent wants it.
     pub reason: String,
     /// What changes in the file (empty for memory).
     pub hunks: Vec<Hunk>,
@@ -115,6 +125,7 @@ impl ProposalView {
 /// The user's answer to a proposal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
+    /// Carry it out as proposed.
     Approve,
     /// Approve with this text instead (a note's whole new text).
     Edited(String),
@@ -178,7 +189,9 @@ impl ChatHandle {
 /// and credentials come from `[agent]`, as for `monk ask`.
 #[derive(Debug, Clone, Default)]
 pub struct ChatSetup {
+    /// Credentials to use instead of `[agent]`'s.
     pub credentials: Option<Credentials>,
+    /// Server to use instead of `[agent]`'s.
     pub base_url: Option<String>,
 }
 
@@ -469,21 +482,30 @@ fn client_name(p: &pending::Pending) -> &str {
 /// One line of the panel's conversation.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Entry {
+    /// The user's question.
     You(String),
     /// The agent's answer as it streams; `thinking` is its summary.
     Claude {
+        /// The answer so far.
         text: String,
+        /// The thinking summary so far.
         thinking: String,
     },
+    /// A tool call.
     Tool {
+        /// The tool's name.
         name: String,
+        /// Its input, shortened.
         input: String,
+        /// `None` while it runs, then whether it worked.
         ok: Option<bool>,
     },
     /// Something the app says: an ending other than an answer, a review
     /// result, a failure (`error`).
     Notice {
+        /// What to say.
         text: String,
+        /// It reports a failure.
         error: bool,
     },
 }
@@ -492,8 +514,11 @@ pub enum Entry {
 /// whether the agent is working.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChatLog {
+    /// The conversation, oldest first.
     pub entries: Vec<Entry>,
+    /// Proposals waiting for an answer.
     pub waiting: Vec<ProposalView>,
+    /// The agent is working on a question or review.
     pub busy: bool,
 }
 
@@ -540,6 +565,7 @@ impl ChatLog {
         }
     }
 
+    /// Take in one event from the worker.
     pub fn apply(&mut self, event: ChatEvent) {
         match event {
             ChatEvent::Text(t) => self.answer().0.push_str(&t),

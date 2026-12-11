@@ -13,7 +13,9 @@ use crate::App;
 /// One property as the panel shows it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Field {
+    /// The frontmatter key.
     pub key: String,
+    /// The property's type.
     pub ty: PropType,
     /// The value as the field's text: `a, b` for a list, `2026-12-08` for
     /// a date, `[[Note]]` for a link.

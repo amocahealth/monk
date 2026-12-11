@@ -18,10 +18,14 @@ use crate::AgentError;
 use crate::approval::{self, Approver};
 use crate::tools::{Outcome, Tools};
 
+/// A queued write tool call.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pending {
+    /// Its id, which sorts in the order the calls came.
     pub id: String,
+    /// The write tool called.
     pub tool: String,
+    /// The call's input.
     pub input: Value,
     /// When it was asked for (RFC 3339).
     pub at: String,

@@ -25,7 +25,9 @@ pub struct NewNotePlan {
     /// The type as its definition spells it (or as given, if undefined);
     /// empty for a unique note.
     pub type_name: String,
+    /// Vault path of the new note.
     pub path: String,
+    /// The new note's text.
     pub text: String,
     /// `types.json` before and after, when it changes.
     pub types_json: Option<(String, String)>,
@@ -145,7 +147,7 @@ impl App {
     fn fill_template(
         &self,
         path: Option<&str>,
-        fill: &Fill,
+        fill: &Fill<'_>,
     ) -> Result<(Option<String>, Vec<String>), AppError> {
         let Some(t) = path else {
             return Ok((None, Vec::new()));

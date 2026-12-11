@@ -1,22 +1,29 @@
 //! The one local model Monk knows, pinned by revision and file digests.
 
+/// One file of a pinned model.
 pub struct PinnedFile {
+    /// The file name in the repository and on disk.
     pub name: &'static str,
     /// BLAKE3 hex digest of the file.
     pub blake3: &'static str,
+    /// Size in bytes.
     pub size: u64,
 }
 
+/// A model pinned to one revision and its files' digests.
 pub struct PinnedModel {
+    /// The model's name, also the name of its cache directory.
     pub name: &'static str,
     /// Hugging Face repository.
     pub repo: &'static str,
     /// The commit the files are fetched from.
     pub revision: &'static str,
+    /// The files to fetch and check.
     pub files: &'static [PinnedFile],
 }
 
 impl PinnedModel {
+    /// The download URL of `file` at the pinned revision.
     pub fn url(&self, file: &str) -> String {
         format!(
             "https://huggingface.co/{}/resolve/{}/{file}",

@@ -9,10 +9,13 @@ use crate::{MemoryError, Neo4jEnv};
 /// Column names and rows of values, as Neo4j returns them.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Rows {
+    /// Column names, in order.
     pub fields: Vec<String>,
+    /// One row per result, a value per column.
     pub values: Vec<Vec<Value>>,
 }
 
+/// A client for one database's Query API, with basic auth.
 pub struct QueryApi {
     url: String,
     username: String,
@@ -21,6 +24,7 @@ pub struct QueryApi {
 }
 
 impl QueryApi {
+    /// A client for `env`'s database. Each request gives up after `timeout`.
     pub fn new(env: &Neo4jEnv, timeout: Duration) -> Result<QueryApi, MemoryError> {
         let url = format!("{}/db/{}/query/v2", env.query_api_origin()?, env.database);
         let client = reqwest::blocking::Client::builder()

@@ -16,21 +16,34 @@ use crate::AgentError;
 /// Times a graph write is retried while another process holds the store.
 const LOCK_RETRIES: u32 = 3;
 
+/// A write the agent asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Proposal {
     /// Change a note; `patch` holds the hunks to show.
-    Edit { patch: Patch, reason: String },
+    Edit {
+        /// The change.
+        patch: Patch,
+        /// Why, in the model's words.
+        reason: String,
+    },
     /// Create a note (never over an existing file).
     Create {
+        /// Vault-relative path of the new note.
         path: String,
+        /// The note's whole text.
         content: String,
+        /// Why, in the model's words.
         reason: String,
     },
     /// Add to working memory.
-    Remember { record: MemoryRecord },
+    Remember {
+        /// What to remember.
+        record: MemoryRecord,
+    },
 }
 
 impl Proposal {
+    /// The tool that proposed it.
     pub fn tool(&self) -> &'static str {
         match self {
             Proposal::Edit { .. } => "propose_edit",
@@ -49,8 +62,10 @@ impl Proposal {
     }
 }
 
+/// The user's answer to a proposal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
+    /// Carry it out as proposed.
     Approve,
     /// Approve with this text instead (the note's whole new text).
     Edited(String),
@@ -60,6 +75,7 @@ pub enum Decision {
 
 /// Who decides: the terminal, the app, a test.
 pub trait Approver {
+    /// Decide on `proposal`.
     fn decide(&mut self, proposal: &Proposal) -> Decision;
 }
 
