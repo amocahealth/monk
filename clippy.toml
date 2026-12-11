@@ -1,0 +1,4 @@
+# `clippy::unwrap_used` and `clippy::expect_used` are on for library code
+# (Cargo.toml, [workspace.lints.clippy]); tests may still unwrap.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
