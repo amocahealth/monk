@@ -356,6 +356,7 @@ fn block_carets_and_preedit() {
     let opts = Options {
         caret: CaretStyle::Block,
         preedit: Some("你"),
+        ..Options::default()
     };
     let (chunks, _) = display::chunks(&e, &opts, &mut cache);
     let segs = &chunks[0].lines[0].segs;
@@ -768,4 +769,42 @@ fn large_note_speed() {
     }
     eprintln!("50 KB note: worst keystroke {worst:?}");
     assert!(worst.as_millis() < 4, "a keystroke took {worst:?}");
+}
+
+#[test]
+fn a_window_draws_only_the_lines_in_view() {
+    let text: String = (0..200).map(|i| format!("let v{i} = {i};\n")).collect();
+    let e = Editor::with_lang(&text, crate::lang::for_path("x.rs"));
+    let opts = Options {
+        window: Some(40..50),
+        ..Options::default()
+    };
+    let (chunks, _) = display::chunks(&e, &opts, &mut Cache::default());
+    assert_eq!(
+        chunks.iter().map(|c| c.len).sum::<usize>(),
+        e.buffer().line_count()
+    );
+    let shown: Vec<_> = chunks.iter().filter(|c| !c.is_placeholder()).collect();
+    assert_eq!(shown.len(), 1, "one chunk of 32 lines covers 40..50");
+    assert!(shown[0].first <= 40 && shown[0].first + shown[0].len >= 50);
+    assert!(
+        shown[0].lines[10]
+            .segs
+            .iter()
+            .any(|s| s.class == Some(crate::highlight::Class::Keyword)),
+        "code is coloured"
+    );
+}
+
+#[test]
+fn a_code_chunk_changes_when_its_colours_do() {
+    let text: String = (0..40).map(|i| format!("let v{i} = {i};\n")).collect();
+    let mut e = Editor::with_lang(&text, crate::lang::for_path("x.rs"));
+    let mut cache = Cache::default();
+    let (before, _) = display::chunks(&e, &Options::default(), &mut cache);
+    // A comment opened in the first chunk makes the second all comment.
+    let _ = e.apply_external(crate::Change::new(0, 0, "/*"), 0);
+    let (after, _) = display::chunks(&e, &Options::default(), &mut cache);
+    assert_eq!(before[1].len, after[1].len);
+    assert_ne!(before[1].id, after[1].id, "same text, new colours");
 }

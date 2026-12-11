@@ -170,7 +170,8 @@ impl VaultWatcher {
 /// - Never anything under `.monk/` (Relate writes there: watching it would
 ///   re-index forever), `.git/`, `.obsidian/` and the other skipped dirs.
 /// - Never editor droppings: `.#lock` files, `~` backups, swap files.
-/// - `.md`, `.base` and `.canvas` files on create, write, rename or delete.
+/// - `.md`, `.base` and `.canvas` files, and text files the code editor
+///   opens, on create, write, rename or delete.
 /// - A path without an extension on create, rename or delete: it may be a
 ///   folder of notes that was copied in, moved or removed, whose per-file
 ///   events can be missing (files created before the new folder is watched).
@@ -198,11 +199,13 @@ pub fn is_relevant(rel: &Path, kind: &EventKind) -> bool {
             | EventKind::Remove(_)
             | EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Name(_) | ModifyKind::Any)
     );
-    // Notes, plus the `.base` and `.canvas` files the app shows.
+    // Notes, the `.base` and `.canvas` files the app shows, and the text
+    // files open in the code editor.
     let editable = rel
         .extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| crate::EDITABLE.iter().any(|x| e.eq_ignore_ascii_case(x)));
+        .is_some_and(|e| crate::EDITABLE.iter().any(|x| e.eq_ignore_ascii_case(x)))
+        || crate::is_text_name(rel);
     (editable && content) || (structural && rel.extension().is_none())
 }
 
@@ -251,6 +254,8 @@ mod tests {
         assert!(!relevant("Note.md~", write));
         assert!(!relevant(".Note.md.swp", write));
         assert!(!relevant("image.png", write));
+        assert!(relevant("src/main.rs", write), "code files count");
+        assert!(relevant("Makefile", write));
         assert!(!relevant("Note.md", EventKind::Access(AccessKind::Any)));
         assert!(!relevant(
             "Note.md",

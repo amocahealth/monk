@@ -29,7 +29,7 @@ are tested without them.
 | `monk-agent` | done | Claude Messages API loop (raw HTTPS, SSE, retries), tools, approvals and their log, sessions, the MCP server and its queue of proposals, evals | Write without an approved, recorded proposal |
 | `monk-embed` | done | Cut notes into chunks; embed them with the local Model2Vec model or the hashed fallback; fetch the pinned model on request ([ADR 0012](adr/0012-embedding-provider.md)) | Download anything on its own |
 | `monk-app` | done | The app's core, no GUI: vault state, hash-checked saves, `.base` views, capture, watching, graph sync, appearance and Obsidian themes | Write except through `monk-vault`'s checked paths; go online except when the user opens the theme store or installs a theme |
-| `monk-editor` | done | The editor model, no GUI: blocks, moves, turn into, live-preview rendering, slash menu, fuzzy matching | Do I/O |
+| `monk-editor` | done | The editor model, no GUI: blocks, moves, turn into, live-preview rendering, slash menu, fuzzy matching; the code editor's model, languages and find ([code-editor.md](code-editor.md)) | Do I/O |
 | `monk-desktop` | done | The `monk-app` window (Dioxus): draws state, forwards events ([app.md](app.md)) | Hold logic that belongs in `monk-app` or `monk-editor`; let the page load anything from the network |
 
 ## Data flow
@@ -199,5 +199,7 @@ as Claude asks for them; write tools (`propose_edit`, `create_note`,
 | The app starts, watches and stops the user's SGLang install (Linux GPU) | A fast open-model server without bundling Python or CUDA; no orphaned GPU processes | [0022](adr/0022-managed-sglang-server.md) |
 | Source mode on a Rust editor engine (rope, cursors, undo, tree-sitter) | Undo and Vim that survive a redraw; colours and several cursors from Rust, tested without a GUI | [0023](adr/0023-rust-editor-engine.md) |
 | Obsidian themes through their variables only; app-wide appearance | Most of a theme's look without running its rules against a different DOM; nothing a theme says can load | [0025](adr/0025-obsidian-themes-and-appearance.md) |
+| Any folder as a project, state kept outside it; trust before language servers | A repository stays clean; opening a folder runs nothing | [0026](adr/0026-projects.md) |
+| tree-sitter colours, LSP servers, Open VSX extensions used declaratively | Zed-style editing in Rust; the Marketplace's terms rule it out; no extension host | [0027](adr/0027-code-intelligence.md) |
 | "Monk" by AMOCA Inc.: proprietary, bundle and keychain id `com.amoca.monk` | One source of the product's identity; saved keys move without asking the user again | [0024](adr/0024-product-identity-and-license.md) |
 | Rust | One fast binary, low memory, safe concurrency for a long-running app | — |

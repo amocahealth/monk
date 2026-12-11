@@ -17,7 +17,10 @@ use std::hash::{DefaultHasher, Hasher};
 use tree_sitter::{Language, Node, Parser, Point, Range, Tree};
 
 use super::buffer::Buffer;
+use super::change::ChangeSet;
+use super::code::CodeSyntax;
 use crate::highlight::{self, Class};
+use crate::lang::Lang;
 
 /// A run of text with one class: bytes `from..to` of the note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,23 +48,121 @@ struct Region {
     tree: Option<Tree>,
 }
 
-/// The note's Markdown syntax, kept up to date region by region.
-pub struct Syntax {
+/// The syntax of the text being edited: Markdown for a note, a
+/// tree-sitter grammar for code, or none.
+#[derive(Debug, Clone)]
+pub enum Syntax {
+    /// A note.
+    Markdown(Markdown),
+    /// A code file whose language has a grammar.
+    Code(CodeSyntax),
+    /// Text with no grammar (or too big to parse), in this language.
+    Plain(&'static Lang),
+}
+
+impl Syntax {
+    /// Markdown syntax of `buf`, parsed whole.
+    pub fn new(buf: &Buffer) -> Syntax {
+        Syntax::Markdown(Markdown::new(buf))
+    }
+
+    /// The syntax of `buf` as `lang`: Markdown for notes, the language's
+    /// grammar if it has one, plain otherwise.
+    pub fn for_lang(lang: &'static Lang, buf: &Buffer) -> Syntax {
+        if lang.is_markdown() {
+            return Syntax::new(buf);
+        }
+        CodeSyntax::new(lang, buf).map_or(Syntax::Plain(lang), Syntax::Code)
+    }
+
+    /// The language.
+    pub fn lang(&self) -> &'static Lang {
+        match self {
+            Syntax::Markdown(_) => {
+                crate::lang::by_id("markdown").unwrap_or_else(crate::lang::plain)
+            }
+            Syntax::Code(c) => c.lang(),
+            Syntax::Plain(l) => l,
+        }
+    }
+
+    /// The code tree, for a code file.
+    pub fn code(&self) -> Option<&CodeSyntax> {
+        match self {
+            Syntax::Code(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// `cs` is about to be made to `before` (code keeps its tree in step).
+    pub(crate) fn will_change(&mut self, before: &Buffer, cs: &ChangeSet) {
+        if let Syntax::Code(c) = self {
+            c.will_change(before, cs);
+        }
+    }
+
+    /// Follow the text, now `buf`.
+    pub fn update(&mut self, buf: &Buffer) {
+        match self {
+            Syntax::Markdown(m) => m.update(buf),
+            Syntax::Code(c) => c.update(buf),
+            Syntax::Plain(_) => {}
+        }
+    }
+
+    /// Lines where a drawing chunk starts; always starts with 0.
+    pub fn chunk_starts(&self, buf: &Buffer) -> Vec<usize> {
+        match self {
+            Syntax::Markdown(m) => m.chunk_starts(buf),
+            _ => (0..buf.line_count().max(1))
+                .step_by(super::code::CHUNK_LINES)
+                .collect(),
+        }
+    }
+
+    /// Classes over bytes `from..to`, as runs in order.
+    pub fn runs(&self, buf: &Buffer, from: usize, to: usize) -> Vec<Run> {
+        match self {
+            Syntax::Markdown(m) => m.runs(buf, from, to),
+            Syntax::Code(c) => c.runs(buf, from, to),
+            Syntax::Plain(_) => Vec::new(),
+        }
+    }
+
+    /// Whether a chunk's colours depend only on its own text (Markdown's
+    /// regions), so a chunk can be cached by its text alone.
+    pub fn local(&self) -> bool {
+        !matches!(self, Syntax::Code(_))
+    }
+
+    /// The tree(s) as S-expressions (for tests).
+    #[cfg(test)]
+    pub(crate) fn sexp(&self) -> String {
+        match self {
+            Syntax::Markdown(m) => m.sexp(),
+            Syntax::Code(c) => c.sexp(),
+            Syntax::Plain(_) => String::new(),
+        }
+    }
+}
+
+/// A note's Markdown syntax, kept up to date region by region.
+pub struct Markdown {
     parser: Parser,
     regions: Vec<Region>,
 }
 
-impl std::fmt::Debug for Syntax {
+impl std::fmt::Debug for Markdown {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Syntax")
+        f.debug_struct("Markdown")
             .field("regions", &self.regions.len())
             .finish()
     }
 }
 
-impl Clone for Syntax {
-    fn clone(&self) -> Syntax {
-        Syntax {
+impl Clone for Markdown {
+    fn clone(&self) -> Markdown {
+        Markdown {
             parser: parser(&tree_sitter_md::LANGUAGE.into()),
             regions: self.regions.clone(),
         }
@@ -339,10 +440,10 @@ const BLOCK_TAGS: &[&str] = &[
     "ul",
 ];
 
-impl Syntax {
+impl Markdown {
     /// The syntax of `buf`, parsed whole.
-    pub fn new(buf: &Buffer) -> Syntax {
-        let mut s = Syntax {
+    pub fn new(buf: &Buffer) -> Markdown {
+        let mut s = Markdown {
             parser: parser(&tree_sitter_md::LANGUAGE.into()),
             regions: Vec::new(),
         };
@@ -822,10 +923,10 @@ mod tests {
     }
 
     /// The note parsed as one region, as the regions must parse.
-    fn whole(buf: &Buffer) -> Syntax {
+    fn whole(buf: &Buffer) -> Markdown {
         let mut parser = parser(&tree_sitter_md::LANGUAGE.into());
         let tree = parse_at(&mut parser, buf, 0, buf.len());
-        Syntax {
+        Markdown {
             parser,
             regions: vec![Region {
                 line: 0,

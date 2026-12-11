@@ -22,7 +22,7 @@ pub enum EditError {
         source: std::io::Error,
     },
     /// The path is outside the vault, or not a file type Monk may write.
-    #[error("refusing to edit {0}: not a Markdown file inside the vault")]
+    #[error("refusing to edit {0}: not a note or text file inside the folder")]
     OutsideVault(String),
     /// A move, trash or restore that cannot be planned (target taken, not a
     /// file, ...). Nothing was written.
@@ -385,12 +385,39 @@ impl Vault {
         Ok(path)
     }
 
-    /// A file's text and hash, for an editor. Only [`EDITABLE`] types.
+    /// A file's text and hash, for an editor: [`EDITABLE`] types, and text
+    /// files the code editor opens ([`crate::is_text_name`]) up to
+    /// [`crate::MAX_TEXT_BYTES`], if they are UTF-8.
     pub fn read_text(&self, rel: &str) -> Result<(String, String), EditError> {
-        let path = self.vault_path(rel, Some(EDITABLE))?;
-        let text = fs::read_to_string(&path).map_err(|e| io_err(&path, e))?;
+        let path = self.text_path(rel)?;
+        let code = !is_editable(rel);
+        if code {
+            let len = fs::metadata(&path).map_err(|e| io_err(&path, e))?.len();
+            if len > crate::MAX_TEXT_BYTES {
+                return Err(EditError::Refused(format!(
+                    "{rel} is {} MB, too big to edit here",
+                    len / (1024 * 1024)
+                )));
+            }
+        }
+        let bytes = fs::read(&path).map_err(|e| io_err(&path, e))?;
+        let text = String::from_utf8(bytes)
+            .ok()
+            .filter(|t| !code || !t.contains('\0'))
+            .ok_or_else(|| EditError::Refused(format!("{rel} is not UTF-8 text")))?;
         let hash = hash_bytes(text.as_bytes());
         Ok((text, hash))
+    }
+
+    /// The path of a file the editors may read and write.
+    fn text_path(&self, rel: &str) -> Result<PathBuf, EditError> {
+        if is_editable(rel) {
+            self.vault_path(rel, Some(EDITABLE))
+        } else if crate::is_text_name(Path::new(rel)) {
+            self.vault_path(rel, None)
+        } else {
+            Err(EditError::OutsideVault(rel.to_owned()))
+        }
     }
 
     /// Any file inside the vault (an attachment such as a PDF), but nothing
@@ -421,7 +448,7 @@ impl Vault {
         base_hash: Option<&str>,
         text: &str,
     ) -> Result<Saved, EditError> {
-        let path = self.vault_path(rel, Some(EDITABLE))?;
+        let path = self.text_path(rel)?;
         let old = match fs::read(&path) {
             Ok(bytes) => Some(bytes),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -923,5 +950,53 @@ mod tests {
             fs::metadata(&file).unwrap().permissions().mode() & 0o777,
             0o600
         );
+    }
+
+    #[test]
+    fn code_files_read_and_save_like_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        fs::write(dir.path().join("src/main.rs"), "fn main() {}\n").unwrap();
+        fs::write(dir.path().join("Makefile"), "all:\n").unwrap();
+        fs::write(dir.path().join("blob.bin"), [0u8, 1, 2]).unwrap();
+        fs::write(dir.path().join("bad.txt"), [0xffu8, 0xfe]).unwrap();
+        let vault = Vault::open(dir.path()).unwrap();
+        let (text, hash) = vault.read_text("src/main.rs").unwrap();
+        assert_eq!(text, "fn main() {}\n");
+        assert!(vault.read_text("Makefile").is_ok());
+        assert!(matches!(
+            vault.read_text("blob.bin"),
+            Err(EditError::OutsideVault(_))
+        ));
+        assert!(matches!(
+            vault.read_text("bad.txt"),
+            Err(EditError::Refused(_))
+        ));
+        // A save is hash-checked and keeps the old version.
+        let saved = vault
+            .write_text("src/main.rs", Some(&hash), "fn main() { run() }\n")
+            .unwrap();
+        assert!(matches!(saved, Saved::Written { .. }));
+        assert!(matches!(
+            vault.write_text("src/main.rs", Some(&hash), "x").unwrap(),
+            Saved::Conflict { .. }
+        ));
+        assert_eq!(vault.history().of("src/main.rs").unwrap().len(), 1);
+        assert!(matches!(
+            vault.write_text(".git/config", None, "x"),
+            Err(EditError::OutsideVault(_))
+        ));
+    }
+
+    #[test]
+    fn a_huge_text_file_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = vec![b'a'; (crate::MAX_TEXT_BYTES + 1) as usize];
+        fs::write(dir.path().join("big.log"), big).unwrap();
+        let vault = Vault::open(dir.path()).unwrap();
+        assert!(matches!(
+            vault.read_text("big.log"),
+            Err(EditError::Refused(_))
+        ));
     }
 }

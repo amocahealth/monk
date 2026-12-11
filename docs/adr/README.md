@@ -26,3 +26,5 @@ with a new one.
 | [0023](0023-rust-editor-engine.md) | Source mode runs on a Rust editor engine: a rope, cursors, undo and tree-sitter Markdown | Accepted |
 | [0024](0024-product-identity-and-license.md) | "Monk" by AMOCA Inc.: proprietary licence, bundle and keychain id `com.amoca.monk` (migrated) | Accepted |
 | [0025](0025-obsidian-themes-and-appearance.md) | Obsidian themes apply through their variables; theme, mode, zoom and layout are app-wide | Accepted |
+| [0026](0026-projects.md) | Any folder opens as a project, its state kept outside it; language servers run only in trusted folders | Accepted (to be built) |
+| [0027](0027-code-intelligence.md) | Code is coloured by tree-sitter in Rust; language servers over LSP; extensions from Open VSX, used declaratively | Accepted |

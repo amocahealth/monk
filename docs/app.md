@@ -504,6 +504,11 @@ and recent notes above the file list. Bookmarks live in
   save as a note (history included); keys Monk does not know stay in the
   file, so Obsidian reads it as before. If the file changed on disk in
   the meantime, the board reloads instead of overwriting it.
+- **Code files** (`.rs`, `.py`, `.ts`, `.toml`, `Makefile`, `.txt` and other
+  text) open in the code editor: colours for 13 languages, several cursors
+  (Ctrl/Cmd+D, Alt+click), brackets that close themselves, find and replace
+  (Ctrl/Cmd+F, Ctrl/Cmd+H), go to line (Ctrl/Cmd+G). They save like notes,
+  hash-checked and with history. See [code-editor.md](code-editor.md).
 - **Links**: a wikilink opens its note. A link to a note that does not exist
   creates it, as in Obsidian. Web links open in the browser.
 
@@ -525,14 +530,15 @@ outside references) and shown as `data:` images.
 
 ## Not there yet
 
-These are tracked in [PLAN.md](../PLAN.md), phase 4.5:
+These are tracked in [PLAN.md](../PLAN.md), phases 4.5 and 4.6:
 
 - several vaults in one window (each vault opens a window of its own);
 - a global capture key on Wayland (bind `monk capture` to a desktop shortcut instead);
-- syntax colours and several cursors inside source mode (code blocks are
-  coloured in live preview). The editor engine behind source mode already
-  colours Markdown and keeps several cursors ([ADR 0023](adr/0023-rust-editor-engine.md));
-  the view that draws them is next.
+- syntax colours and several cursors inside a note's source mode (code blocks
+  are coloured in live preview). Code files have both, in the code editor;
+  source mode moves onto the same view once Vim runs there;
+- opening a folder that is not a vault, language servers and extensions
+  from Open VSX ([code-editor.md](code-editor.md)).
 
 ## Code
 

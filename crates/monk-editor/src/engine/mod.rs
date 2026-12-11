@@ -8,6 +8,8 @@
 
 pub mod buffer;
 pub mod change;
+pub mod code;
+mod coding;
 pub mod display;
 mod error;
 mod history;
@@ -113,6 +115,14 @@ pub enum Command {
         /// The byte offset under the pointer.
         at: usize,
     },
+    /// Ctrl+/: comment the cursors' lines, or uncomment them.
+    ToggleComment,
+    /// Shift+Alt+Right: grow each selection to the syntax node around it.
+    ExpandSelection,
+    /// Shift+Alt+Left: back to the selection before the last expand.
+    ShrinkSelection,
+    /// Ctrl+Shift+\\: each caret to the bracket matching the one at it.
+    MatchBracket,
 }
 
 /// What kind of click a [`Command::Click`] is.
@@ -146,18 +156,30 @@ pub struct Editor {
     sels: Selections,
     history: History,
     syntax: Syntax,
+    /// Selections before each expand, for shrink.
+    grown: Vec<Selections>,
 }
 
 impl Editor {
     /// An editor over `text`, the caret at its start.
     pub fn new(text: &str) -> Editor {
+        Editor::with_lang(
+            text,
+            crate::lang::by_id("markdown").unwrap_or_else(crate::lang::plain),
+        )
+    }
+
+    /// An editor over `text` in `lang` (a code file, or a note when
+    /// `lang` is Markdown), the caret at its start.
+    pub fn with_lang(text: &str, lang: &'static crate::lang::Lang) -> Editor {
         let buf = Buffer::new(text);
-        let syntax = Syntax::new(&buf);
+        let syntax = Syntax::for_lang(lang, &buf);
         Editor {
             sels: Selections::single(Selection::caret(0)),
             buf,
             history: History::default(),
             syntax,
+            grown: Vec::new(),
         }
     }
 
@@ -171,7 +193,7 @@ impl Editor {
         &self.sels
     }
 
-    /// The Markdown syntax of the text.
+    /// The syntax of the text (Markdown for a note).
     pub fn syntax(&self) -> &Syntax {
         &self.syntax
     }
@@ -195,6 +217,7 @@ impl Editor {
     /// next edit starts a new undo step.
     pub fn set_selections(&mut self, all: Vec<Selection>, primary: usize) {
         self.sels = Selections::new(all, primary, &self.buf);
+        self.grown.clear();
         self.history.seal();
     }
 
@@ -242,6 +265,7 @@ impl Editor {
             return Vec::new();
         }
         let inverse = cs.invert(&self.buf);
+        self.syntax.will_change(&self.buf, &cs);
         self.buf.apply(&cs);
         self.syntax.update(&self.buf);
         let mut sels = after(&cs, &self.buf);
@@ -249,6 +273,7 @@ impl Editor {
         self.history
             .record(cs.clone(), inverse, &self.sels, &sels, kind, now_ms);
         self.sels = sels;
+        self.grown.clear();
         vec![cs]
     }
 
@@ -299,6 +324,7 @@ impl Editor {
 
     fn replay(&mut self, sets: Vec<ChangeSet>, mut sels: Selections) -> Edits {
         for cs in &sets {
+            self.syntax.will_change(&self.buf, cs);
             self.buf.apply(cs);
         }
         self.syntax.update(&self.buf);
@@ -311,13 +337,27 @@ impl Editor {
     #[must_use = "the edits keep the host's copy of the text in step"]
     pub fn run(&mut self, cmd: Command, now_ms: u64) -> Edits {
         match cmd {
-            Command::Insert(text) => self.insert(&text, now_ms),
             Command::ReplaceBefore { delete, insert } => {
                 self.replace_before(delete, &insert, now_ms)
             }
+            Command::Insert(text) if !self.is_note() && text.chars().count() == 1 => {
+                let ch = text.chars().next().unwrap_or(' ');
+                match self.code_char(ch, now_ms) {
+                    Some(edits) => edits,
+                    None => self.insert(&text, now_ms),
+                }
+            }
+            Command::Insert(text) => self.insert(&text, now_ms),
+            Command::Newline if !self.is_note() => self.code_newline(now_ms),
             Command::Newline => self.newline(now_ms),
+            Command::Tab if !self.is_note() => self.code_tab(now_ms),
             Command::Tab => self.tab(now_ms),
+            Command::Outdent if !self.is_note() => self.code_indent(false, now_ms),
             Command::Outdent => self.indent(false, now_ms),
+            Command::Backspace if !self.is_note() => match self.code_backspace_pair(now_ms) {
+                Some(edits) => edits,
+                None => self.delete_by(now_ms, |buf, at| (buf.prev_grapheme(at), at)),
+            },
             Command::Backspace => self.delete_by(now_ms, |buf, at| (buf.prev_grapheme(at), at)),
             Command::Delete => self.delete_by(now_ms, |buf, at| (at, buf.next_grapheme(at))),
             Command::DeleteWordBack => self.delete_by(now_ms, |buf, at| {
@@ -369,6 +409,19 @@ impl Editor {
             }
             Command::Drag { at } => {
                 self.drag(at);
+                Vec::new()
+            }
+            Command::ToggleComment => self.toggle_comment(now_ms),
+            Command::ExpandSelection => {
+                self.expand_selection();
+                Vec::new()
+            }
+            Command::ShrinkSelection => {
+                self.shrink_selection();
+                Vec::new()
+            }
+            Command::MatchBracket => {
+                self.match_bracket();
                 Vec::new()
             }
         }

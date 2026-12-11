@@ -12,11 +12,29 @@ use monk_editor::slash::{SlashItem, SlashTrigger};
 use monk_vault::FileEntry;
 use monk_vault::base::BaseResult;
 
+/// A text file open in the main pane: a note, or a code file (any text
+/// file the code editor opens), saved alike.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct NoteDoc {
     pub path: String,
     pub text: String,
     pub hash: String,
+}
+
+impl NoteDoc {
+    /// It is a code file, not a note.
+    pub(crate) fn is_code(&self) -> bool {
+        !monk_editor::path::ext_of(&self.path).eq_ignore_ascii_case("md")
+    }
+}
+
+/// A bar over the code editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CodeBar {
+    /// Find (and replace).
+    Find,
+    /// Go to a line.
+    GoTo,
 }
 
 /// What the main pane shows.
@@ -263,6 +281,14 @@ pub(crate) struct Ui {
     /// Bumped when the source textarea must start over (mode toggled, the
     /// note reloaded from disk): it is uncontrolled.
     pub source_gen: Signal<u64>,
+    /// The code editor's model for the code file at the path beside it.
+    pub code: Signal<Option<(String, monk_editor::code::CodeEditor)>>,
+    /// What the code view draws, from the model after each step.
+    pub code_chunks: Signal<Vec<monk_editor::engine::display::Chunk>>,
+    /// The primary caret's line and column, and how many cursors.
+    pub code_caret: Signal<(usize, usize, usize)>,
+    /// The bar open over the code editor.
+    pub code_bar: Signal<Option<CodeBar>>,
     /// The link whose note previews in a popover, and where.
     pub hover: Signal<Option<Hover>>,
     /// Bumped by every hover change; a delayed show or hide runs only if
@@ -324,6 +350,10 @@ impl Ui {
             source: use_signal(|| false),
             source_doc: use_signal(|| None),
             source_gen: use_signal(|| 0),
+            code: use_signal(|| None),
+            code_chunks: use_signal(Vec::new),
+            code_caret: use_signal(|| (0, 0, 1)),
+            code_bar: use_signal(|| None),
             hover: use_signal(|| None),
             hover_gen: use_signal(|| 0),
             save_gen: use_signal(|| 0),
