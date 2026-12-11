@@ -7,6 +7,9 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # No debug info in CI builds: the workspace's test binaries with it fill
+  # the runner's disk, and the linker dies with a bus error.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   check:
@@ -24,6 +27,11 @@ jobs:
           git -c http.extraheader="AUTHORIZATION: basic $auth" \
             fetch --depth=1 origin "${{ github.sha }}"
           git checkout --detach FETCH_HEAD
+      # Room for the build: drop SDKs this job never uses (~20 GB).
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
