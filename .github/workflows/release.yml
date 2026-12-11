@@ -198,7 +198,7 @@ jobs:
         run: |
           signed() { [ "$1" = true ] && echo "signed" || echo "not signed: confirm the first open"; }
           cat > notes.md <<EOF
-          Monk ${GITHUB_REF_NAME#v}. Install: [docs/app.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/app.md).
+          Monk ${GITHUB_REF_NAME#v}, by AMOCA Inc. Install: [docs/app.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/app.md).
 
           | Package | Platform |
           |---|---|
@@ -207,6 +207,7 @@ jobs:
           | \`monk-app_*_x64-setup.exe\` | Windows 10+, x64 ($(signed "$WINDOWS_SIGNED")) |
 
           Every package bundles Relate ${RELATE_VERSION} (Apache 2.0), used when no \`relate\` is on PATH.
+          On Windows, uninstall a Monk build from before this release first: the installer now uses the id com.amoca.monk (ADR 0024).
           Check a download with \`sha256sum -c SHA256SUMS --ignore-missing\`.
           EOF
           gh release create "$GITHUB_REF_NAME" dist/* \

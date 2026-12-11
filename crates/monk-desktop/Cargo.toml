@@ -6,6 +6,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+authors.workspace = true
+publish.workspace = true
 
 # `monk app` runs the binary named `monk-app` next to `monk`.
 [[bin]]
@@ -42,11 +44,11 @@ workspace = true
 # stages the bundled `relate` (ADR 0017) and runs `cargo deb --no-build`.
 [package.metadata.deb]
 name = "monk"
-maintainer = "Monk contributors"
-copyright = "Monk contributors, released into the public domain (Unlicense)"
+maintainer = "AMOCA Inc."
+copyright = "2026, AMOCA Inc. All rights reserved."
 license-file = ["../../LICENSE", "0"]
 extended-description = """\
-Monk keeps notes as a folder of Markdown files, compatible with Obsidian, \
+Monk, by AMOCA Inc., keeps notes as a folder of Markdown files, compatible with Obsidian, \
 and indexes them into a local graph database you can query. It includes a \
 desktop app (monk-app), the monk command-line tool, and a bundled copy of \
 the Relate graph engine, used when no relate is on PATH."""
@@ -81,9 +83,9 @@ assets = [
 # installed beside monk-app (ADR 0017).
 [package.metadata.packager]
 product-name = "Monk"
-identifier = "io.github.amocahealth.monk"
-publisher = "Monk contributors"
-copyright = "Monk contributors, released into the public domain (Unlicense)"
+identifier = "com.amoca.monk"
+publisher = "AMOCA Inc."
+copyright = "Copyright (c) 2026 AMOCA Inc. All rights reserved."
 category = "Productivity"
 description = "A local-first second brain over a folder of Markdown notes"
 license-file = "../../LICENSE"
@@ -99,7 +101,7 @@ resources = [
 # monk:// links: CFBundleURLTypes in Monk.app's Info.plist; on Windows the
 # installer writes HKCU\Software\Classes\monk (monk-app.exe "%1"), and
 # its uninstaller removes it.
-deep-link-protocols = [{ schemes = ["monk"], name = "io.github.amocahealth.monk.link", role = "viewer" }]
+deep-link-protocols = [{ schemes = ["monk"], name = "com.amoca.monk.link", role = "viewer" }]
 icons = [
     "packaging/icons/hicolor/32x32/apps/monk.png",
     "packaging/icons/hicolor/128x128/apps/monk.png",

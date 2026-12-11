@@ -24,3 +24,4 @@ with a new one.
 | [0021](0021-agent-providers-and-keychain.md) | The agent can use a local Anthropic-compatible model server (LM Studio, Ollama); API keys typed in the app go to the OS keychain | Accepted |
 | [0022](0022-managed-sglang-server.md) | The app starts and stops an SGLang server the user installed (Linux GPU only), in its own process group | Accepted |
 | [0023](0023-rust-editor-engine.md) | Source mode runs on a Rust editor engine: a rope, cursors, undo and tree-sitter Markdown | Accepted |
+| [0024](0024-product-identity-and-license.md) | "Monk" by AMOCA Inc.: proprietary licence, bundle and keychain id `com.amoca.monk` (migrated) | Accepted |

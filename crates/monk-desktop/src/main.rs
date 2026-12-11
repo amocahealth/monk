@@ -262,6 +262,13 @@ mod tests {
         let packager = &manifest["package"]["metadata"]["packager"];
         let schemes = &packager["deep-link-protocols"][0]["schemes"];
         assert_eq!(schemes.as_array().unwrap(), &[toml::Value::from("monk")]);
+        // ADR 0024: the bundle and link ids are AMOCA's.
+        assert_eq!(packager["identifier"].as_str(), Some("com.amoca.monk"));
+        assert_eq!(
+            packager["deep-link-protocols"][0]["name"].as_str(),
+            Some("com.amoca.monk.link")
+        );
+        assert_eq!(packager["publisher"].as_str(), Some("AMOCA Inc."));
         assert_eq!(packager["binaries"][0]["path"].as_str(), Some("monk-app"));
         assert_eq!(packager["binaries"][0]["main"].as_bool(), Some(true));
     }

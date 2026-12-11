@@ -246,12 +246,16 @@ Goal: install Monk without a Rust toolchain, and close the app's
 - [ ] Several cursors in source mode (the engine has them; waits for the engine-drawn view)
 - [ ] Editor engine follow-ups: incremental parsing inside a region (`Tree::edit`), Vim on the rope instead of a copy per key, display-width columns for CJK, formatting toggles, auto-pairs, find and replace
 - [ ] Several vaults in one window (**decision first:** ADR 0020)
-- [x] Settings as pages (General, Editor, Graph, AI, Embeddings, Git, Appearance), still saved as one reviewed diff
+- [x] Settings as pages (General, Editor, Graph, AI, Embeddings, Git, Appearance, About), still saved as one reviewed diff
 - [x] AI settings (LM Studio-style): model server cards, address presets, **Test connection** listing the server's models (`GET /v1/models`) to pick from, effort and limits; a saved change applies to the next question without reopening the vault; the agent panel shows the model and server
 - [x] Local model servers (ADR 0021): `[agent] provider = "local"` runs the agent on LM Studio or Ollama through their Anthropic-compatible `/v1/messages`, loopback only unless `allow_remote` *(tested against a mock server; not yet against a running LM Studio or Ollama)*
 - [x] API keys typed in the app go to the OS keychain (`keyring`), after the environment and before `ant`; `monk doctor` shows the server and where its credentials come from
 - [x] SGLang engine (ADR 0022): `[agent] provider = "sglang"` and `[sglang]`; the AI page checks the install, starts and stops the user's SGLang (Linux GPU only), shows loading, ready or why it stopped, and its log; the tool-call parser is picked from the model name; the server and its workers stop with the window; `[sglang] autostart` *(tested with a fake server that forks; not yet on a GPU)*
 - [x] Download the local embedding model from Settings, Embeddings
+- [x] "Monk" by AMOCA Inc. (ADR 0024): proprietary licence, `monk_core::brand`, Settings > About, `monk --version`, `User-Agent`, a `generator` tag on published pages; bundle id `com.amoca.monk`, keychain keys moved from the old service on first read
+- [x] Workspace quality: lints for docs, `pub(crate)`, lifetimes and `unwrap`; docs build with `-D warnings`; `cargo deny` (licences, advisories, bans, sources) in CI; the CLI, Vim and desktop actions split into modules
+- [ ] Replace `chrono` (unmaintained, RUSTSEC-2026-0543) with `jiff`; `deny.toml` ignores the advisory until then
+- [ ] Have counsel confirm the `LICENSE` text before the first release under it
 
 ## Phase 5: Sync, collaboration, publishing *(in progress)*
 

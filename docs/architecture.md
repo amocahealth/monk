@@ -197,4 +197,6 @@ as Claude asks for them; write tools (`propose_edit`, `create_note`,
 | Packages (`.deb`, `.dmg`, Windows installer) that bundle `relate` | One install gives a working app, graph included; a `relate` on `PATH` still wins | [0017](adr/0017-distribution-and-the-relate-dependency.md) |
 | The agent on a local Anthropic-compatible server (LM Studio, Ollama), keys in the OS keychain | Offline answers with notes kept on the machine, without OpenAI-format shims; no secret in the synced vault | [0021](adr/0021-agent-providers-and-keychain.md) |
 | The app starts, watches and stops the user's SGLang install (Linux GPU) | A fast open-model server without bundling Python or CUDA; no orphaned GPU processes | [0022](adr/0022-managed-sglang-server.md) |
+| Source mode on a Rust editor engine (rope, cursors, undo, tree-sitter) | Undo and Vim that survive a redraw; colours and several cursors from Rust, tested without a GUI | [0023](adr/0023-rust-editor-engine.md) |
+| "Monk" by AMOCA Inc.: proprietary, bundle and keychain id `com.amoca.monk` | One source of the product's identity; saved keys move without asking the user again | [0024](adr/0024-product-identity-and-license.md) |
 | Rust | One fast binary, low memory, safe concurrency for a long-running app | — |

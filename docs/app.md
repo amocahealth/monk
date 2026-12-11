@@ -95,7 +95,8 @@ a vault off the list and leaves the folder alone.
 **Settings** (Ctrl/Cmd+, or the sidebar button) edits the commonly changed
 keys of `.monk/config.toml`, a page per section: General (attachment and
 daily-note folders, capture), Editor (Vim keys, templates, tasks,
-history), Graph, AI, Embeddings, Git and Appearance (CSS snippets). Each
+history), Graph, AI, Embeddings, Git, Appearance (CSS snippets) and About
+(the version, AMOCA Inc.'s copyright and the licence; read-only). Each
 value is checked against its type and allowed values. Edits on several
 pages are saved together: **Review changes** shows the change as a diff of
 the file, and **Save** writes it, but only if the file has not changed
@@ -114,8 +115,11 @@ in the agent panel) sets up the agent ([agent.md](agent.md#model-servers)):
   its models without saving anything and lists them to pick from. If the
   server does not answer, the page says what to do, such as start LM
   Studio's server.
-- **API key**: **Save key** keeps it in the system keychain, never in the
-  vault, for every vault. **Remove key** forgets it. For the Claude API,
+- **API key**: **Save key** keeps it in the system keychain (service
+  `com.amoca.monk`), never in the vault, for every vault. A key saved by an
+  older build under the service `monk` is moved there the first time it is
+  read ([ADR 0024](adr/0024-product-identity-and-license.md)). **Remove key**
+  forgets it. For the Claude API,
   `ANTHROPIC_API_KEY` still comes first and `ant auth login` comes after.
   Most local servers need no key.
 - **Limits**: effort (Claude only), answer length, steps per question,
