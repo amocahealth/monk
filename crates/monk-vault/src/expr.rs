@@ -14,6 +14,7 @@ use serde_json::{Number, Value};
 
 use crate::resolve::link_key;
 
+/// An expression that does not parse or cannot be evaluated, and why.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[error("{0}")]
 pub struct ExprError(pub String);
@@ -22,14 +23,24 @@ fn err<T>(msg: impl Into<String>) -> Result<T, ExprError> {
     Err(ExprError(msg.into()))
 }
 
+/// A parsed expression.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
+    /// A literal: number, string, `true`, `false` or `null`.
     Lit(Value),
+    /// A bare name: `note`, `file`, `formula`, `this`, a bound variable or a
+    /// property.
     Ident(String),
+    /// `a.name`.
     Member(Box<Expr>, String),
+    /// `a[b]`.
     Index(Box<Expr>, Box<Expr>),
+    /// A function or method call and its arguments. A list literal `[a, b]`
+    /// is a call to `list`.
     Call(Box<Expr>, Vec<Expr>),
+    /// `!a` or `-a`.
     Unary(char, Box<Expr>),
+    /// `a op b`, with the operator as written (`==`, `&&`, `+`, ...).
     Binary(String, Box<Expr>, Box<Expr>),
 }
 
@@ -115,6 +126,7 @@ fn lex(src: &str) -> Result<Vec<Tok>, ExprError> {
     Ok(toks)
 }
 
+/// Parse an expression. Anything outside the supported subset is an error.
 pub fn parse(src: &str) -> Result<Expr, ExprError> {
     let toks = lex(src)?;
     let mut p = Parser { toks, pos: 0 };
@@ -271,11 +283,16 @@ fn num(n: f64) -> Value {
 /// What an expression is evaluated against: one note, the vault's formulas,
 /// and the clock.
 pub struct Ctx<'a> {
+    /// The note being evaluated: the row.
     pub note: &'a Note,
+    /// The base's formulas by name, for `formula.x`.
     pub formulas: &'a HashMap<String, Expr>,
     /// Today as `YYYY-MM-DD` and now as epoch milliseconds (local time).
     pub today: &'a str,
+    /// Now, milliseconds since the Unix epoch.
     pub now_ms: i64,
+    /// How many formulas deep the evaluation is; past 16 it stops as a loop.
+    /// Start at 0.
     pub depth: usize,
     /// What `this` is: the note a ` ```base ` block sits in, or the `.base`
     /// file itself.
@@ -306,6 +323,8 @@ enum V {
 }
 
 impl Ctx<'_> {
+    /// Evaluate `e` to a JSON value. Dates come out as `YYYY-MM-DD`, files as
+    /// their vault path.
     pub fn eval(&self, e: &Expr) -> Result<Value, ExprError> {
         Ok(match self.ev(e)? {
             V::J(v) => v,
@@ -331,6 +350,8 @@ impl Ctx<'_> {
         }
     }
 
+    /// Evaluate `e` as a condition: `null`, `false`, `0`, and empty strings,
+    /// lists and objects are false.
     pub fn truthy(&self, e: &Expr) -> Result<bool, ExprError> {
         Ok(truthy(&self.ev(e)?))
     }
@@ -1030,6 +1051,7 @@ pub fn parse_date(s: &str) -> Option<i64> {
     Some(ms)
 }
 
+/// `YYYY-MM-DD` for a time in epoch milliseconds.
 pub fn date_string(ms: i64) -> String {
     let (y, m, d) = civil_from_days(ms.div_euclid(86_400_000));
     format!("{y:04}-{m:02}-{d:02}")

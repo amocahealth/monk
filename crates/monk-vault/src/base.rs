@@ -19,49 +19,74 @@ use yaml_rust2::{Yaml, YamlLoader};
 
 use crate::expr::{self, Ctx, Expr, ExprError};
 
+/// Why a `.base` file could not be read or run.
 #[derive(Debug, thiserror::Error)]
 pub enum BaseError {
+    /// The text is not YAML.
     #[error("not valid YAML: {0}")]
     Yaml(String),
+    /// The YAML is not shaped like a base: not a mapping, or a bad filter.
     #[error("{0}")]
     Shape(String),
+    /// An expression did not parse, or a filter failed on a note.
     #[error("in `{expr}`: {source}")]
-    Expr { expr: String, source: ExprError },
+    Expr {
+        /// The expression's source text.
+        expr: String,
+        /// Why it failed.
+        source: ExprError,
+    },
+    /// The asked-for view does not exist.
     #[error("no view {0}")]
     NoView(String),
 }
 
+/// A filter tree from `filters:`. A note shows when it passes.
 #[derive(Debug, Clone)]
 pub enum Filter {
+    /// `and:`: every filter holds.
     And(Vec<Filter>),
+    /// `or:`: at least one filter holds (an empty list passes).
     Or(Vec<Filter>),
+    /// `not:`: none of the filters hold.
     Not(Vec<Filter>),
+    /// A statement: its source text and the parsed expression.
     Expr(String, Expr),
 }
 
+/// A sort or `groupBy` entry.
 #[derive(Debug, Clone, Serialize)]
 pub struct Sort {
+    /// Canonical key of the property sorted by.
     pub property: String,
     /// `ASC` or `DESC`.
     pub direction: String,
 }
 
+/// One entry of `views:`.
 #[derive(Debug, Clone, Serialize)]
 pub struct View {
     /// `table`, `cards`, `list`, `kanban`, `calendar` (Monk), or a type
     /// another app added.
     #[serde(rename = "type")]
     pub kind: String,
+    /// Name; `View N` when the file gives none.
     pub name: String,
+    /// The view's own filters, on top of the base's.
     #[serde(skip)]
     pub filters: Option<Filter>,
+    /// Canonical keys of the shown columns, in order; empty shows every
+    /// property.
     pub order: Vec<String>,
+    /// Sorts, first one first. Ties fall back to the note's path.
     pub sort: Vec<Sort>,
+    /// The property rows are grouped by, and the groups' direction.
     #[serde(rename = "groupBy")]
     pub group_by: Option<Sort>,
     /// Shown groups in this order; `null` stands for "no value".
     #[serde(rename = "groupOrder")]
     pub group_order: Option<Vec<Value>>,
+    /// Most rows shown; `None` for all.
     pub limit: Option<usize>,
     /// Cards: the property holding a cover image.
     pub image: Option<String>,
@@ -72,48 +97,69 @@ pub struct View {
     pub summaries: Vec<ViewSummary>,
 }
 
+/// A column summary a view asks for.
 #[derive(Debug, Clone, Serialize)]
 pub struct ViewSummary {
+    /// Canonical key of the column.
     pub key: String,
+    /// Summary name: a built-in (`Average`) or one of the base's `summaries`.
     pub name: String,
 }
 
+/// A parsed `.base` file.
 #[derive(Debug, Clone)]
 pub struct Base {
+    /// Filters every view applies.
     pub filters: Option<Filter>,
+    /// Formulas by name, read as `formula.<name>`.
     pub formulas: HashMap<String, Expr>,
     /// Summary formulas over `values` (the column's values), by name.
     pub summaries: HashMap<String, Expr>,
+    /// Column labels by canonical key, from `properties.*.displayName`.
     pub display_names: BTreeMap<String, String>,
+    /// The views in file order; at least one.
     pub views: Vec<View>,
 }
 
+/// A column of a run view.
 #[derive(Debug, Clone, Serialize)]
 pub struct Column {
     /// Canonical key: `file.name`, `note.status`, `formula.x`.
     pub key: String,
+    /// Header text: the display name, else the property name (`Name` for
+    /// `file.name`).
     pub label: String,
     /// Only note properties can be edited from a view.
     pub editable: bool,
 }
 
+/// One note in a run view.
 #[derive(Debug, Clone, Serialize)]
 pub struct Row {
+    /// Vault path of the note.
     pub path: String,
+    /// The note's id.
     pub id: String,
+    /// The note's title.
     pub title: String,
+    /// BLAKE3 hex digest of the note's file, for hash-checked edits from the
+    /// view.
     pub hash: String,
     /// Canonical key -> value, for every column plus the view's group, image
     /// and date properties.
     pub values: Map<String, Value>,
 }
 
+/// What running a view gives.
 #[derive(Debug, Clone, Serialize)]
 pub struct BaseResult {
+    /// Every view in the base, for a view picker.
     pub views: Vec<View>,
     /// Index into `views` of the view that was run.
     pub view: usize,
+    /// The shown columns, in order.
     pub columns: Vec<Column>,
+    /// The rows: filtered, sorted, limited and grouped.
     pub rows: Vec<Row>,
     /// Rows before `limit` was applied.
     pub total: usize,
@@ -126,26 +172,36 @@ pub struct BaseResult {
     pub days: Vec<Day>,
     /// With a `date` property: the rows with no date in it.
     pub undated: Vec<usize>,
+    /// Problems that did not stop the run, such as a formula that failed on
+    /// some note; each listed once.
     pub warnings: Vec<String>,
 }
 
+/// A computed column summary.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Summary {
+    /// Canonical key of the column.
     pub key: String,
+    /// Summary name.
     pub name: String,
+    /// The result; `null` if it could not be computed.
     pub value: Value,
 }
 
+/// A group of rows (`groupBy`), or a kanban column.
 #[derive(Debug, Clone, Serialize)]
 pub struct Group {
     /// The grouped property's value; `null` for notes without one.
     pub value: Value,
+    /// The value as text: list items joined with `, `, `None` for no value.
     pub label: String,
     /// Indexes into `rows`.
     pub rows: Vec<usize>,
+    /// The view's summaries over this group's rows.
     pub summaries: Vec<Summary>,
 }
 
+/// A calendar day and the rows on it.
 #[derive(Debug, Clone, Serialize)]
 pub struct Day {
     /// `YYYY-MM-DD`.
@@ -163,6 +219,7 @@ pub fn canonical(key: &str) -> String {
     }
 }
 
+/// Parse a `.base` file. A file with no views gets one default table view.
 pub fn parse_base(text: &str) -> Result<Base, BaseError> {
     let docs = YamlLoader::load_from_str(text).map_err(|e| BaseError::Yaml(e.to_string()))?;
     let doc = docs
@@ -354,7 +411,9 @@ pub(crate) fn yaml_to_json(y: &Yaml) -> Value {
 /// `now()`.
 #[derive(Debug, Clone)]
 pub struct Clock {
+    /// Today, `YYYY-MM-DD`.
     pub today: String,
+    /// Now, milliseconds since the Unix epoch.
     pub now_ms: i64,
 }
 
@@ -587,6 +646,7 @@ impl Base {
         self.summaries.get(name)
     }
 
+    /// The index of the view named `name`.
     pub fn view_index(&self, name: &str) -> Option<usize> {
         self.views.iter().position(|v| v.name == name)
     }

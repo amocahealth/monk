@@ -20,7 +20,9 @@ static HIGHLIGHT: LazyLock<Regex> =
 /// A heading in a note's outline.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Heading {
+    /// Heading level, 1 to 6.
     pub level: usize,
+    /// Heading text, without the `#` marks.
     pub text: String,
     /// File line, from 1.
     pub line: usize,

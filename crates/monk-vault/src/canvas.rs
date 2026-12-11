@@ -12,30 +12,41 @@ use serde_json::{Map, Number, Value};
 
 use crate::{FileIndex, Resolver, Target};
 
+/// A parsed `.canvas` file.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Canvas {
+    /// Nodes in file order, which is their z-order (first is at the back).
     #[serde(default)]
     pub nodes: Vec<CanvasNode>,
+    /// Edges between nodes.
     #[serde(default)]
     pub edges: Vec<CanvasEdge>,
+    /// Top-level keys Monk does not know, kept for the round trip.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
 
+/// A node on a canvas: a text card, file, link or group.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CanvasNode {
+    /// Unique id within the canvas.
     pub id: String,
     /// `text`, `file`, `link` or `group`.
     #[serde(rename = "type")]
     pub kind: String,
+    /// Left edge, in canvas pixels.
     #[serde(default = "zero")]
     pub x: Number,
+    /// Top edge, in canvas pixels.
     #[serde(default = "zero")]
     pub y: Number,
+    /// Width, in canvas pixels.
     #[serde(default = "zero")]
     pub width: Number,
+    /// Height, in canvas pixels.
     #[serde(default = "zero")]
     pub height: Number,
+    /// A preset (`1` to `6`) or a hex color.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
     /// A text card's Markdown.
@@ -53,28 +64,40 @@ pub struct CanvasNode {
     /// A group's label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Keys Monk does not know, kept for the round trip.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
 
+/// A line between two nodes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CanvasEdge {
+    /// Unique id within the canvas.
     pub id: String,
+    /// Id of the node it starts at.
     pub from_node: String,
+    /// Id of the node it ends at.
     pub to_node: String,
+    /// Side it leaves from: `top`, `right`, `bottom` or `left`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_side: Option<String>,
+    /// Side it arrives at: `top`, `right`, `bottom` or `left`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_side: Option<String>,
+    /// Shape at the start: `none` or `arrow`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_end: Option<String>,
+    /// Shape at the end: `none` or `arrow`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_end: Option<String>,
+    /// A preset (`1` to `6`) or a hex color.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// Text shown on the line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Keys Monk does not know, kept for the round trip.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -93,6 +116,7 @@ impl CanvasNode {
 }
 
 impl Canvas {
+    /// Parse a canvas file; empty text is an empty canvas.
     pub fn parse(text: &str) -> Result<Canvas, serde_json::Error> {
         if text.trim().is_empty() {
             return Ok(Canvas::default());
@@ -110,6 +134,7 @@ impl Canvas {
         String::from_utf8(out).expect("serde_json writes UTF-8")
     }
 
+    /// The node with id `id`.
     pub fn node(&self, id: &str) -> Option<&CanvasNode> {
         self.nodes.iter().find(|n| n.id == id)
     }
@@ -119,8 +144,11 @@ impl Canvas {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", content = "key", rename_all = "snake_case")]
 pub enum Points {
+    /// A note, by id.
     Note(String),
+    /// A file that is not a note, by vault path.
     File(String),
+    /// Nothing in the vault: a missing note's id, or the path as written.
     Missing(String),
 }
 
@@ -128,8 +156,11 @@ pub enum Points {
 /// connect.
 #[derive(Debug, Clone, Serialize)]
 pub struct CanvasIndex {
+    /// Vault path of the `.canvas` file.
     pub path: String,
+    /// File name without `.canvas`.
     pub name: String,
+    /// The parsed canvas.
     pub canvas: Canvas,
     /// `(node id, what it shows)` for file nodes.
     pub files: Vec<(String, Points)>,

@@ -16,14 +16,16 @@ static ANY_MD_LINK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"!?\[[^\]\n]*\]\([^)\n]*\)").unwrap());
 static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"#[\p{L}\p{N}_/-]+").unwrap());
 
+/// A note's name written in another note without a link.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Mention {
     /// The note the mention is in.
     pub path: String,
     /// Line in the file, from 1.
     pub line: usize,
-    /// Byte range in the file.
+    /// Byte range in the file: where the words start.
     pub start: usize,
+    /// Where they end (exclusive), in bytes.
     pub end: usize,
     /// The words as written.
     pub text: String,

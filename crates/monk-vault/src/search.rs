@@ -21,19 +21,32 @@ use monk_core::{Note, TaskStatus};
 /// The largest compiled regular expression a query may hold.
 const REGEX_SIZE_LIMIT: usize = 1 << 20;
 
+/// A search operator: what part of a note its terms must match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Op {
+    /// `file:`, the file name.
     File,
+    /// `path:`, the vault path.
     Path,
+    /// `content:`, the text only, not the path.
     Content,
+    /// `line:`, all on one line.
     Line,
+    /// `block:`, all in one block (lines between blank lines, or a heading).
     Block,
+    /// `section:`, all under one heading.
     Section,
+    /// `tag:`, a tag or a tag nested under it.
     Tag,
+    /// `task:`, in one task's text.
     Task,
+    /// `task-todo:`, in a task not done or cancelled.
     TaskTodo,
+    /// `task-done:`, in a done task.
     TaskDone,
+    /// `match-case:`, matching case.
     MatchCase,
+    /// `ignore-case:`, ignoring case (the default).
     IgnoreCase,
 }
 
@@ -57,6 +70,7 @@ impl Op {
     }
 }
 
+/// A word, phrase or regular expression to find.
 #[derive(Debug, Clone)]
 pub struct Pattern {
     /// As written (a phrase without its quotes, a regex without slashes).
@@ -87,6 +101,7 @@ impl Pattern {
         })
     }
 
+    /// Whether this is a `/regex/`.
     pub fn is_regex(&self) -> bool {
         self.regex.is_some()
     }
@@ -140,8 +155,11 @@ fn find_ignoring_case(hay: &str, needle: &str) -> Option<(usize, usize)> {
 pub enum Expr {
     /// A word, a phrase or a regex.
     Term(Pattern),
+    /// Every part matches.
     And(Vec<Expr>),
+    /// At least one part matches (`OR`).
     Or(Vec<Expr>),
+    /// The part does not match (`-`).
     Not(Box<Expr>),
     /// `op:` and what it applies to; `None` for nothing (`task:` alone).
     Op(Op, Option<Box<Expr>>),
@@ -514,7 +532,9 @@ fn highlights<'a>(e: &'a Expr, case: bool, out: &mut Vec<(&'a Pattern, bool)>) {
 /// A note that matched, with the lines that show why.
 #[derive(Debug, Clone, Serialize)]
 pub struct SearchHit {
+    /// Vault path of the note.
     pub path: String,
+    /// The note's title.
     pub title: String,
     /// `(line from 1, text)`, at most [`MAX_LINES`].
     pub lines: Vec<(usize, String)>,
@@ -522,6 +542,7 @@ pub struct SearchHit {
     pub matches: usize,
 }
 
+/// Most matching lines a hit shows.
 pub const MAX_LINES: usize = 3;
 
 /// The notes `query` matches, best first: those whose title holds the

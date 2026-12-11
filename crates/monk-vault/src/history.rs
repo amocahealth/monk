@@ -18,11 +18,15 @@ use serde::{Deserialize, Serialize};
 use crate::Vault;
 use crate::edit::hash_bytes;
 
+/// Why the history store could not be read or written.
 #[derive(Debug, thiserror::Error)]
 pub enum HistoryError {
+    /// Reading or writing a file in `.monk/history/` failed.
     #[error("history store {path}: {source}")]
     Io {
+        /// The file.
         path: PathBuf,
+        /// What went wrong.
         source: std::io::Error,
     },
 }
@@ -46,7 +50,9 @@ pub struct Snapshot {
 /// What [`History::prune`] removed.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Pruned {
+    /// Snapshots dropped from the log.
     pub snapshots: usize,
+    /// Stored contents deleted because no snapshot refers to them.
     pub objects: usize,
 }
 
@@ -59,6 +65,8 @@ pub struct History {
 }
 
 impl History {
+    /// The store at `.monk/history/` under `vault_root`. Nothing is read or
+    /// created until it is used.
     pub fn new(vault_root: &Path) -> Self {
         History {
             dir: vault_root.join(MONK_DIR).join("history"),

@@ -21,13 +21,18 @@ use crate::{Resolver, Target, Vault};
 /// A note that could not be planned for, and why. Nothing is written to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FixSkip {
+    /// Vault path of the note.
     pub path: String,
+    /// Why it was skipped.
     pub reason: String,
 }
 
+/// The link fixes for a vault: patches to review, and notes left alone.
 #[derive(Debug, Default)]
 pub struct FixPlan {
+    /// One patch per note with links to fix.
     pub patches: Vec<Patch>,
+    /// Notes that could not be planned for.
     pub skipped: Vec<FixSkip>,
 }
 

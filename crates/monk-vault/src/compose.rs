@@ -15,8 +15,12 @@ use crate::{Resolver, Target, Vault, file_stem_for, frontmatter};
 /// then files trashed.
 #[derive(Debug, Clone, Default)]
 pub struct ComposePlan {
+    /// New notes to write, as `FileOp::Put`s.
     pub create: Vec<FileOp>,
+    /// Edits to existing notes: the merged or cut text, and every link that
+    /// has to follow.
     pub patches: Vec<Patch>,
+    /// Notes to move to the trash.
     pub trash: Vec<FileOp>,
     /// The note created or kept, vault path.
     pub target: String,

@@ -7,11 +7,15 @@ use similar::{ChangeTag, TextDiff};
 /// Lines of unchanged context around each change.
 pub const CONTEXT: usize = 3;
 
+/// One line of a hunk, without its line ending.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", content = "text", rename_all = "lowercase")]
 pub enum DiffLine {
+    /// Unchanged, shown for context.
     Context(String),
+    /// Only in the old text.
     Removed(String),
+    /// Only in the new text.
     Added(String),
 }
 
@@ -19,10 +23,15 @@ pub enum DiffLine {
 /// are 1-based.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Hunk {
+    /// First line of the hunk in the old text.
     pub old_start: usize,
+    /// Lines the hunk covers in the old text.
     pub old_len: usize,
+    /// First line of the hunk in the new text.
     pub new_start: usize,
+    /// Lines the hunk covers in the new text.
     pub new_len: usize,
+    /// The hunk's lines, in order.
     pub lines: Vec<DiffLine>,
 }
 

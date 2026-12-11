@@ -105,6 +105,7 @@ pub struct TaskQuery {
     /// `status:todo`, `status:done`, … ; `open` (the default) is anything
     /// not done or cancelled, `all` is everything.
     pub status: Option<String>,
+    /// `due:...`: which due dates to keep.
     pub due: Option<DueFilter>,
     /// `path:Projects` keeps tasks in notes under that path.
     pub path: Option<String>,
@@ -112,10 +113,14 @@ pub struct TaskQuery {
     pub words: Vec<String>,
 }
 
+/// A `due:` filter. Dates are `YYYY-MM-DD`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DueFilter {
+    /// `due:DATE`: due that day.
     On(String),
+    /// `due:before:DATE`: due before that day.
     Before(String),
+    /// `due:after:DATE`: due after that day.
     After(String),
     /// `due:none`
     None,
@@ -182,6 +187,7 @@ impl TaskQuery {
         Ok(out)
     }
 
+    /// Whether `task`, in `note`, passes every filter.
     pub fn matches(&self, note: &Note, task: &Task) -> bool {
         let status_ok = match self.status.as_deref().unwrap_or("open") {
             "open" => !task.status.is_closed(),

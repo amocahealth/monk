@@ -20,7 +20,9 @@ use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, Weekday};
 /// What a template is filled with besides the time.
 #[derive(Debug, Clone, Default)]
 pub struct Fill<'a> {
+    /// The new note's name, for `{{title}}`.
     pub title: &'a str,
+    /// The note's type, for `{{type}}`.
     pub note_type: Option<&'a str>,
     /// Answers to `{{prompt:Question}}` (keyed by the question) and values
     /// of other `{{name}}` placeholders.

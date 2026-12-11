@@ -10,13 +10,18 @@ use crate::Vault;
 use crate::diff::DiffLine;
 use crate::diff::{Hunk, line_diff};
 
+/// Why a change could not be planned or written.
 #[derive(Debug, thiserror::Error)]
 pub enum EditError {
+    /// Reading or writing a file failed.
     #[error("cannot edit {path}: {source}")]
     Io {
+        /// The file.
         path: PathBuf,
+        /// What went wrong.
         source: std::io::Error,
     },
+    /// The path is outside the vault, or not a file type Monk may write.
     #[error("refusing to edit {0}: not a Markdown file inside the vault")]
     OutsideVault(String),
     /// A move, trash or restore that cannot be planned (target taken, not a
@@ -35,6 +40,7 @@ pub struct Patch {
     pub path: String,
     /// BLAKE3 hex of the text the patch was computed from.
     pub base_hash: String,
+    /// The note's whole text after the change.
     pub new_text: String,
     /// What changes, for the preview.
     pub hunks: Vec<Hunk>,
@@ -60,8 +66,10 @@ impl Patch {
     }
 }
 
+/// What applying a patch or file op did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Applied {
+    /// Written to disk.
     Written,
     /// Not written, and why (e.g. the file changed since the patch was made).
     Skipped(String),
@@ -72,10 +80,16 @@ pub enum Applied {
 #[serde(tag = "status", rename_all = "lowercase")]
 pub enum Saved {
     /// Written; `hash` is the BLAKE3 of the new content.
-    Written { hash: String },
+    Written {
+        /// BLAKE3 hex of the new content.
+        hash: String,
+    },
     /// Not written: the file is not what the caller last read. `current` is
     /// its hash now, or `None` if it no longer exists.
-    Conflict { current: Option<String> },
+    Conflict {
+        /// BLAKE3 hex of the file now; `None` if it no longer exists.
+        current: Option<String>,
+    },
 }
 
 /// A reviewed change to which files exist, as opposed to their text. Planned
@@ -85,21 +99,30 @@ pub enum Saved {
 pub enum FileOp {
     /// Move or rename `from` to `to` (vault-relative).
     Move {
+        /// Vault path the file is at now.
         from: String,
+        /// Vault path it moves to.
         to: String,
+        /// BLAKE3 hex of the file when the move was planned.
         base_hash: String,
     },
     /// Move `path` into the vault's `.trash/` folder, at `trashed` (relative
     /// to `.trash/`).
     Trash {
+        /// Vault path of the file.
         path: String,
+        /// Where it goes, relative to `.trash/`.
         trashed: String,
+        /// BLAKE3 hex of the file when the trash was planned.
         base_hash: String,
     },
     /// Move `.trash/<trashed>` back into the vault at `to`.
     Restore {
+        /// Where the file is, relative to `.trash/`.
         trashed: String,
+        /// Vault path it goes back to.
         to: String,
+        /// BLAKE3 hex of the trashed file when the restore was planned.
         base_hash: String,
     },
     /// Write `content` at `path`: create the file when `base_hash` is
@@ -108,8 +131,11 @@ pub enum FileOp {
     /// ([`Vault::may_sync`]); brings in changes made elsewhere (a git pull,
     /// a conflict copy, docs/adr/0010).
     Put {
+        /// Vault path to write.
         path: String,
+        /// BLAKE3 hex of the file it replaces; `None` to create a new file.
         base_hash: Option<String>,
+        /// The bytes to write.
         content: Vec<u8>,
     },
 }
