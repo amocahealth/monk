@@ -939,3 +939,25 @@ pre.diff { font-size: 0.8em; max-height: 40vh; overflow: auto; }
 .code-bar-input { width: 240px; font-family: var(--monk-mono); }
 .code-bar-count { min-width: 76px; font-size: var(--font-ui-smaller); text-align: center; }
 .code-bar .chip.on { background: var(--monk-accent-soft); color: var(--monk-accent-text); border-color: var(--monk-accent); }
+
+/* Projects (docs/adr/0026): the badge, and search across files. */
+.vault-badge.project { border-radius: 4px; background: var(--monk-bg-code); color: var(--monk-accent-text); }
+.kind-badge { margin-left: 8px; padding: 0 6px; border: 1px solid var(--monk-line); border-radius: 8px; font-size: var(--font-ui-smaller); font-weight: normal; color: var(--monk-muted); }
+.kind-badge.project { border-color: var(--monk-accent); color: var(--monk-accent-text); }
+.grep { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.grep-row { display: flex; align-items: center; gap: 4px; }
+.grep-input { flex: 1; font-family: var(--monk-mono); }
+.grep .chip.on { background: var(--monk-accent-soft); color: var(--monk-accent-text); border-color: var(--monk-accent); }
+.grep-status { font-size: var(--font-ui-smaller); }
+.grep-file { margin-bottom: 6px; }
+.grep-path { display: flex; align-items: baseline; gap: 6px; padding: 2px 4px; font-size: var(--font-ui-small); }
+.grep-name { font-weight: var(--font-semibold); }
+.grep-dir { flex: 1; color: var(--monk-muted); font-size: var(--font-ui-smaller); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grep-count { padding: 0 6px; border-radius: 8px; background: var(--monk-bg-hover); font-size: var(--font-ui-smaller); color: var(--monk-muted); }
+.grep-line { display: flex; gap: 8px; padding: 1px 4px 1px 12px; border-radius: var(--monk-radius); cursor: pointer; font-family: var(--monk-mono); font-size: 12px; }
+.grep-line:hover { background: var(--monk-bg-hover); }
+.grep-n { min-width: 3ch; text-align: right; color: var(--monk-muted); }
+.grep-text { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.grep-text mark { background: var(--monk-accent-soft); color: var(--monk-accent-text); border-radius: 2px; }
+.grep-review .diff { max-height: 30vh; font-size: 12px; }
+.grep-line:focus-visible { outline: 2px solid var(--monk-accent); outline-offset: -2px; }

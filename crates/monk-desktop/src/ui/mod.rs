@@ -14,6 +14,7 @@ pub(crate) mod palette;
 pub(crate) mod panels;
 pub(crate) mod panes;
 pub(crate) mod pdf;
+pub(crate) mod search;
 pub(crate) mod settings;
 pub(crate) mod system;
 pub(crate) mod themes;
@@ -58,6 +59,9 @@ pub fn App() -> Element {
         let s = s.clone();
         move || {
             actions::refresh_lists(&s, ui);
+            if s.app.is_project() {
+                actions::project_start(ui);
+            }
             let start = start.and_then(|StartNote(p)| p);
             actions::restore_layout(&s, ui, start.as_deref());
             actions::look::apply_zoom(ui);
@@ -264,6 +268,26 @@ fn ui_view_kind() -> Kind {
 fn EmptyState() -> Element {
     let s = use_context::<Session>();
     let ui = use_context::<Ui>();
+    if s.app.is_project() {
+        let count = ui
+            .files
+            .read()
+            .iter()
+            .filter(|f| f.kind != monk_vault::FileKind::Folder)
+            .count();
+        return rsx! {
+            div { class: "empty",
+                h1 { "{s.name}" }
+                p { "A folder open as a project: {count} files. Pick one on the left, or:" }
+                ul { class: "keys",
+                    li { kbd { "Ctrl" } "+" kbd { "O" } " open a file" }
+                    li { kbd { "Ctrl" } "+" kbd { "Shift" } "+" kbd { "F" } " search across files" }
+                    li { kbd { "Ctrl" } "+" kbd { "Shift" } "+" kbd { "O" } " other vaults and folders" }
+                    li { kbd { "Ctrl" } "+" kbd { "," } " settings" }
+                }
+            }
+        };
+    }
     let count = ui.notes.read().len();
     rsx! {
         div { class: "empty",

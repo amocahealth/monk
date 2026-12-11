@@ -14,7 +14,7 @@ use std::io::Write;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use monk_core::{MONK_DIR, Note, NoteId};
+use monk_core::{Note, NoteId};
 use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 
@@ -398,7 +398,7 @@ impl Vault {
 
     /// Every file in `.trash/`, most recently trashed first.
     pub fn trash(&self) -> Result<Vec<TrashEntry>, EditError> {
-        let dir = self.root().join(TRASH_DIR);
+        let dir = self.trash_dir().to_path_buf();
         if !dir.is_dir() {
             return Ok(Vec::new());
         }
@@ -477,8 +477,8 @@ fn free_name(
 
 /// Record that `path` went to `.trash/<trashed>`.
 pub(crate) fn log_trashed(vault: &Vault, path: &str, trashed: &str) -> std::io::Result<()> {
-    let dir = vault.root().join(MONK_DIR);
-    fs::create_dir_all(&dir)?;
+    let dir = vault.state_dir();
+    fs::create_dir_all(dir)?;
     let at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
@@ -497,7 +497,7 @@ pub(crate) fn log_trashed(vault: &Vault, path: &str, trashed: &str) -> std::io::
 /// The latest log line for each trashed path. Unreadable lines are skipped:
 /// the log is a convenience, the files in `.trash/` are what count.
 fn read_log(vault: &Vault) -> Result<HashMap<String, LogLine>, EditError> {
-    let path = vault.root().join(MONK_DIR).join(TRASH_LOG);
+    let path = vault.state_dir().join(TRASH_LOG);
     let text = match fs::read_to_string(&path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),

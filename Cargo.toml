@@ -38,6 +38,8 @@ thiserror = "2"
 toml = { version = "0.9", features = ["preserve_order"] }
 toml_edit = "0.25"
 walkdir = "2"
+# Projects: the file list and search follow .gitignore (docs/adr/0026-projects.md).
+ignore = "0.4"
 yaml-rust2 = "0.10"
 pulldown-cmark = { version = "0.13", default-features = false }
 # Bundled renderers in the editor (docs/adr/0014-relate-transport.md, "Bundled renderers").

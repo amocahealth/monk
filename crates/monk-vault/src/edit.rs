@@ -219,7 +219,7 @@ impl Vault {
                 path,
                 base_hash,
                 content,
-            } => return self.put(path, base_hash.as_deref(), content),
+            } => return self.put(path, base_hash.as_deref(), content, "sync"),
             FileOp::Move {
                 from,
                 to,
@@ -291,6 +291,7 @@ impl Vault {
         rel: &str,
         base_hash: Option<&str>,
         content: &[u8],
+        reason: &str,
     ) -> Result<Applied, EditError> {
         let path = self.synced_path(rel)?;
         let old = match fs::read(&path) {
@@ -315,8 +316,8 @@ impl Vault {
             ))),
             (None, Some(_)) => Ok(Applied::Skipped("the file no longer exists".into())),
             (Some(old), Some(hash)) if hash_bytes(&old) == hash => {
-                if is_editable(rel) {
-                    self.history().snapshot(rel, &old, "sync")?;
+                if is_editable(rel) || crate::is_text_name(Path::new(rel)) {
+                    self.history().snapshot(rel, &old, reason)?;
                 }
                 atomic_replace(&path, content)?;
                 Ok(Applied::Written)
@@ -325,6 +326,14 @@ impl Vault {
                 "the file changed since the change was planned; run the command again".into(),
             )),
         }
+    }
+
+    /// Replace the text of `rel`, which must still hash to `base_hash`, for
+    /// a replace across files the user has reviewed: atomic, the old
+    /// version saved to the history first (reason `replace`).
+    pub fn replace(&self, rel: &str, base_hash: &str, text: &str) -> Result<Applied, EditError> {
+        self.text_path(rel)?;
+        self.put(rel, Some(base_hash), text.as_bytes(), "replace")
     }
 
     /// Whether Monk may write `rel` for a sync: any path in the vault
@@ -378,8 +387,15 @@ impl Vault {
         {
             return Err(refuse());
         }
-        let path = self.root().join(TRASH_DIR).join(rel);
-        if !self.stays_inside(&path)? {
+        let path = self.trash_dir().join(rel);
+        let inside = if self.is_project() {
+            // A project's trash is Monk's own folder, outside the project.
+            fs::create_dir_all(self.trash_dir()).map_err(|e| io_err(self.trash_dir(), e))?;
+            under(self.trash_dir(), &path)?
+        } else {
+            self.stays_inside(&path)?
+        };
+        if !inside {
             return Err(refuse());
         }
         Ok(path)
@@ -561,20 +577,22 @@ impl Vault {
     /// Whether the deepest existing ancestor of `path` resolves inside the
     /// vault (no symlink leads out).
     pub(crate) fn stays_inside(&self, path: &Path) -> Result<bool, EditError> {
-        let root = self
-            .root()
-            .canonicalize()
-            .map_err(|e| io_err(self.root(), e))?;
-        let mut probe = path;
-        while !probe.exists() {
-            match probe.parent() {
-                Some(parent) => probe = parent,
-                None => return Ok(false),
-            }
-        }
-        let real = probe.canonicalize().map_err(|e| io_err(probe, e))?;
-        Ok(real.starts_with(&root))
+        under(self.root(), path)
     }
+}
+
+/// Whether the deepest existing ancestor of `path` resolves inside `base`.
+fn under(base: &Path, path: &Path) -> Result<bool, EditError> {
+    let base = base.canonicalize().map_err(|e| io_err(base, e))?;
+    let mut probe = path;
+    while !probe.exists() {
+        match probe.parent() {
+            Some(parent) => probe = parent,
+            None => return Ok(false),
+        }
+    }
+    let real = probe.canonicalize().map_err(|e| io_err(probe, e))?;
+    Ok(real.starts_with(&base))
 }
 
 pub(crate) fn hash_bytes(bytes: &[u8]) -> String {
@@ -638,8 +656,29 @@ fn move_no_replace(from: &Path, to: &Path) -> Result<bool, EditError> {
             Err(_) => {} // no hard links here (FAT, some network shares)
         }
     }
-    fs::rename(from, to).map_err(|e| io_err(from, e))?;
-    Ok(true)
+    match fs::rename(from, to) {
+        Ok(()) => Ok(true),
+        // A project's trash is in the data folder, which can be on another
+        // disk: copy, then remove the original.
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+            let bytes = fs::read(from).map_err(|e| io_err(from, e))?;
+            match create_new(to, &bytes) {
+                Ok(()) => {}
+                Err(EditError::Io { source, .. })
+                    if source.kind() == std::io::ErrorKind::AlreadyExists =>
+                {
+                    return Ok(false);
+                }
+                Err(e) => return Err(e),
+            }
+            if let Ok(meta) = fs::metadata(from) {
+                let _ = fs::set_permissions(to, meta.permissions());
+            }
+            fs::remove_file(from).map_err(|e| io_err(from, e))?;
+            Ok(true)
+        }
+        Err(e) => Err(io_err(from, e)),
+    }
 }
 
 #[cfg(unix)]

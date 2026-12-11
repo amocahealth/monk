@@ -21,6 +21,7 @@ pub mod import;
 pub mod mentions;
 mod parse;
 pub mod periodic;
+pub mod project;
 pub mod props;
 mod resolve;
 pub mod search;
@@ -40,6 +41,7 @@ pub use edit::{Applied, EDITABLE, EditError, FileOp, Patch, Saved, TRASH_DIR, fi
 pub use files::{MovePlan, TrashEntry};
 pub use fix::{FixPlan, FixSkip};
 pub use parse::{base_blocks, parse_note, percent_decode, percent_encode_path};
+pub use project::MAX_PROJECT_FILES;
 pub use resolve::{FileIndex, ResolvedLink, Resolver, Target, is_attachment, link_key, name_keys};
 pub use types::{CheckIssue, OBSIDIAN_TYPES, PropDef, Schema, TypeDef};
 pub use watch::{Batch, Debounce, VaultWatcher, WatchError};
@@ -82,6 +84,14 @@ pub struct Scan {
 /// A vault on disk: a folder of Markdown notes and their files.
 pub struct Vault {
     root: PathBuf,
+    /// Monk's own files for this folder: `<root>/.monk` for a vault, a
+    /// folder in the user's data folder for a project (docs/adr/0026).
+    state: PathBuf,
+    /// Where deletes go: `<root>/.trash` for a vault, `<state>/trash` for a
+    /// project, so nothing appears in its repository.
+    trash: PathBuf,
+    /// A folder opened as a project: its listing follows `.gitignore`.
+    project: bool,
     history: history::History,
     /// Saves ([`Vault::write_text`]) keep at most one history version per
     /// note per this many milliseconds.
@@ -314,10 +324,53 @@ impl Vault {
         }
         Ok(Vault {
             history: history::History::new(&root),
+            state: root.join(MONK_DIR),
+            trash: root.join(TRASH_DIR),
+            project: false,
             root,
             save_interval_ms: SAVE_INTERVAL_SECS as i64 * 1000,
             own_saves: Default::default(),
         })
+    }
+
+    /// Open the folder at `root` as a project (docs/adr/0026): Monk's state
+    /// (history, trash and its log) lives in `state`, outside the folder,
+    /// and the file list follows `.gitignore`. Nothing is written into
+    /// `root` but the user's own edits.
+    pub fn open_project(
+        root: impl Into<PathBuf>,
+        state: impl Into<PathBuf>,
+    ) -> Result<Self, VaultError> {
+        let root = root.into();
+        if !root.is_dir() {
+            return Err(VaultError::NotADirectory(root));
+        }
+        let state = state.into();
+        Ok(Vault {
+            history: history::History::at(state.join("history")),
+            trash: state.join("trash"),
+            state,
+            project: true,
+            root,
+            save_interval_ms: SAVE_INTERVAL_SECS as i64 * 1000,
+            own_saves: Default::default(),
+        })
+    }
+
+    /// Whether this folder was opened as a project ([`Vault::open_project`]).
+    pub fn is_project(&self) -> bool {
+        self.project
+    }
+
+    /// Where Monk keeps its own files for this folder: `.monk/` in a vault,
+    /// the project's folder in the data folder for a project.
+    pub fn state_dir(&self) -> &Path {
+        &self.state
+    }
+
+    /// Where deleted files go.
+    pub fn trash_dir(&self) -> &Path {
+        &self.trash
     }
 
     /// Keep one history version per note per `secs` of saves
@@ -340,6 +393,9 @@ impl Vault {
     /// Every folder and file the scan would visit (not only notes), sorted
     /// by path, for a file tree. Hidden files are left out.
     pub fn files(&self) -> Result<Vec<FileEntry>, VaultError> {
+        if self.project {
+            return Ok(self.project_files());
+        }
         let mut out = Vec::new();
         let walker = WalkDir::new(&self.root)
             .follow_links(false)
@@ -376,6 +432,9 @@ impl Vault {
     /// vault's [`Schema`]. Unreadable files (bad UTF-8, permissions) are
     /// reported in [`Scan::issues`] instead of failing.
     pub fn scan(&self) -> Result<Scan, VaultError> {
+        if self.project {
+            return Ok(self.project_scan());
+        }
         let mut scan = Scan::default();
         let walker = WalkDir::new(&self.root)
             .follow_links(false)

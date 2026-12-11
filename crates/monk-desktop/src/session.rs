@@ -1,5 +1,5 @@
-//! An open vault: the app core plus the lock that makes this window its
-//! only writer.
+//! An open vault or project: the app core plus the lock that makes this
+//! window its only writer.
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::Path;
@@ -38,8 +38,18 @@ impl std::fmt::Display for OpenError {
 }
 
 impl VaultLock {
-    pub(crate) fn acquire(root: &Path) -> Result<VaultLock, OpenError> {
-        let path = root.join(MONK_DIR).join("app.lock");
+    /// Lock the folder at `root`: `.monk/app.lock` in a vault, `app.lock`
+    /// in a project's state folder (nothing is written into a project).
+    pub(crate) fn acquire(root: &Path, data: &Path) -> Result<VaultLock, OpenError> {
+        let dir = if monk_app::project::is_vault(root) {
+            root.join(MONK_DIR)
+        } else {
+            let dir = monk_app::project::state_dir_in(data, root);
+            std::fs::create_dir_all(&dir)
+                .map_err(|e| OpenError::Failed(format!("cannot create {}: {e}", dir.display())))?;
+            dir
+        };
+        let path = dir.join("app.lock");
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -88,16 +98,27 @@ impl PartialEq for Session {
 }
 
 impl Session {
+    /// Open `root`: a vault if it holds `.monk/`, else any folder as a
+    /// project (docs/adr/0026).
     pub(crate) fn open(root: &Path) -> Result<Session, OpenError> {
-        if !root.join(MONK_DIR).is_dir() {
+        Session::open_in(root, &monk_app::project::data_dir())
+    }
+
+    /// [`Session::open`] with a project's state under the data folder `data`.
+    pub(crate) fn open_in(root: &Path, data: &Path) -> Result<Session, OpenError> {
+        if !root.is_dir() {
             return Err(OpenError::Failed(format!(
-                "{} is not a Monk vault (run `monk init {}` first)",
-                root.display(),
+                "There is no folder {}",
                 root.display()
             )));
         }
-        let lock = VaultLock::acquire(root)?;
-        let app = App::open(root).map_err(|e| OpenError::Failed(e.to_string()))?;
+        let lock = VaultLock::acquire(root, data)?;
+        let app = if monk_app::project::is_vault(root) {
+            App::open(root)
+        } else {
+            App::open_project_in(root, data)
+        }
+        .map_err(|e| OpenError::Failed(e.to_string()))?;
         let name = root
             .file_name()
             .map_or_default(|n| n.to_string_lossy().into_owned());

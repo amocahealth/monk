@@ -1,8 +1,8 @@
-//! The vaults this user has opened, newest first, kept in the user's config
+//! The vaults and projects this user has opened, newest first, kept in the user's config
 //! folder (not in any vault): `$XDG_CONFIG_HOME/monk/recent.json`,
 //! `%APPDATA%\monk\recent.json` on Windows, `~/Library/Application
 //! Support/monk/recent.json` on macOS. `$MONK_CONFIG_DIR` overrides the
-//! folder. Deep links may only open a vault on this list.
+//! folder. Deep links may only open a vault on this list, never a project.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -24,12 +24,31 @@ pub struct RecentVault {
     pub name: String,
     /// When it was last opened (RFC 3339).
     pub opened: String,
+    /// A vault, or a folder opened as a project. Lists written before
+    /// projects existed hold only vaults.
+    #[serde(default)]
+    pub kind: FolderKind,
+}
+
+/// What a remembered folder was opened as.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FolderKind {
+    /// A Monk vault (it has `.monk/`).
+    #[default]
+    Vault,
+    /// Any other folder, opened as a project (docs/adr/0026).
+    Project,
 }
 
 impl RecentVault {
-    /// Whether it is still a vault (the folder may have moved).
+    /// Whether it is still there as what it was: a vault still has
+    /// `.monk/`, a project is still a folder.
     pub fn exists(&self) -> bool {
-        self.path.join(MONK_DIR).is_dir()
+        match self.kind {
+            FolderKind::Vault => self.path.join(MONK_DIR).is_dir(),
+            FolderKind::Project => self.path.is_dir(),
+        }
     }
 }
 
@@ -101,12 +120,18 @@ impl Recent {
         let name = path
             .file_name()
             .map_or_default(|n| n.to_string_lossy().into_owned());
+        let kind = if crate::project::is_vault(&path) {
+            FolderKind::Vault
+        } else {
+            FolderKind::Project
+        };
         let mut list = self.list();
         list.retain(|v| v.path != path);
         list.insert(
             0,
             RecentVault {
                 path,
+                kind,
                 name,
                 opened: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             },
@@ -197,6 +222,23 @@ mod tests {
         recent.touch(&c).unwrap();
         assert!(recent.find("Notes").is_none());
         assert!(recent.find(c.to_str().unwrap()).is_some());
+
+        // A plain folder is remembered as a project.
+        let repo = dir.path().join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        recent.touch(&repo).unwrap();
+        let first = &recent.list()[0];
+        assert_eq!(
+            (first.name.as_str(), first.kind),
+            ("repo", FolderKind::Project)
+        );
+        assert!(first.exists());
+        recent.forget(&repo).unwrap();
+        // An entry from before projects existed is a vault.
+        let old: RecentVault =
+            serde_json::from_str(r#"{"path":"/x","name":"x","opened":"2025-01-01T00:00:00Z"}"#)
+                .unwrap();
+        assert_eq!(old.kind, FolderKind::Vault);
 
         recent.forget(&a).unwrap();
         assert_eq!(recent.list().len(), 2);

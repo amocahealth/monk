@@ -67,6 +67,9 @@ pub struct VaultWatcher {
     _watcher: RecommendedWatcher,
     rx: Receiver<notify::Result<Event>>,
     roots: Vec<PathBuf>,
+    /// A project's own ignore rules: changes there (build output) are not
+    /// reported.
+    ignores: Option<ignore::gitignore::Gitignore>,
 }
 
 impl VaultWatcher {
@@ -93,7 +96,17 @@ impl VaultWatcher {
             _watcher: watcher,
             rx,
             roots,
+            ignores: None,
         })
+    }
+
+    /// Start watching the project at `root`: like [`VaultWatcher::new`],
+    /// but paths its `.gitignore` leaves out (`target/`, `dist/`) are never
+    /// reported, so a build does not cause a re-scan per file it writes.
+    pub fn project(root: &Path) -> Result<Self, WatchError> {
+        let mut w = VaultWatcher::new(root)?;
+        w.ignores = Some(crate::project::root_ignores(root));
+        Ok(w)
     }
 
     /// Block until notes change, then keep collecting until the vault has
@@ -149,6 +162,10 @@ impl VaultWatcher {
         for path in &event.paths {
             if let Some(rel) = self.relative(path)
                 && is_relevant(&rel, &event.kind)
+                && !self
+                    .ignores
+                    .as_ref()
+                    .is_some_and(|i| crate::project::is_ignored(i, &rel, path.is_dir()))
             {
                 batch.paths.insert(rel);
                 added = true;

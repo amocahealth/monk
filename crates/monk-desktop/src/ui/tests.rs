@@ -46,9 +46,37 @@ fn Harness(
     use_hook(|| {
         // First: opening a file closes any dialog.
         actions::refresh_lists(&s, ui);
+        if s.app.is_project() {
+            actions::project_start(ui);
+        }
         actions::restore_layout(&s, ui, open.as_deref());
         let mut m = ui.modal;
         match modal.as_deref() {
+            Some(q) if q.starts_with("grep:") => {
+                // `grep:<pattern>`: the project's search, found and shown
+                // (run here on this thread), with a replace by `X` up for
+                // review if the pattern ends in `!`.
+                let (pat, review) = match q["grep:".len()..].strip_suffix('!') {
+                    Some(p) => (p, true),
+                    None => (&q["grep:".len()..], false),
+                };
+                let query = monk_editor::find::Query::plain(pat);
+                let re = query.compile().unwrap();
+                let found = std::sync::Mutex::new(Vec::new());
+                let stop = std::sync::atomic::AtomicBool::new(false);
+                monk_app::grep::search(s.app.root(), &re, &stop, &|f| {
+                    found.lock().unwrap().push(f)
+                });
+                let mut files = found.into_inner().unwrap();
+                files.sort_by(|a, b| a.path.cmp(&b.path));
+                let paths: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
+                let mut g = ui.grep;
+                let mut g = g.write();
+                g.review = review.then(|| s.app.plan_replace(&paths, &re, "X", false).unwrap());
+                g.query = query;
+                g.files = files;
+                g.status = Some("found".into());
+            }
             Some("vaults") => m.set(Modal::Vaults),
             Some("settings") => m.set(Modal::Settings(monk_app::settings::Section::General)),
             Some("palette") => m.set(Modal::Palette),
@@ -99,6 +127,65 @@ fn Harness(
         Modals {}
         markdown::HoverPreview {}
     }
+}
+
+/// Render the folder `root` opened as a project, its state in `data`.
+fn render_project(root: &Path, data: &Path, open: Option<&str>, modal: Option<&str>) -> String {
+    let session = Session::open_in(root, data).unwrap();
+    assert!(session.app.is_project());
+    let props = HarnessProps {
+        open: open.map(str::to_owned),
+        edit: false,
+        modal: modal.map(str::to_owned),
+        source: false,
+        hover: None,
+    };
+    let mut dom = VirtualDom::new_with_props(Harness, props)
+        .with_root_context(session)
+        .with_root_context(vaults::RecentStore(Recent::new(data.join("cfg"))));
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+/// A small repository: code, a note, ignored build output.
+fn repository() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (p, text) in [
+        (
+            ".gitignore",
+            "target/
+",
+        ),
+        (
+            "Cargo.toml",
+            "[package]
+name = \"demo\"
+",
+        ),
+        (
+            "src/main.rs",
+            "fn main() {
+    let total = \"<b>1</b>\";
+}
+",
+        ),
+        (
+            "src/util.rs",
+            "pub fn total() {}
+",
+        ),
+        (
+            "target/debug/out.rs",
+            "let total = 0;
+",
+        ),
+        ("README.md", "# Demo\n\nThe total.\n"),
+    ] {
+        let path = dir.path().join(p);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    dir
 }
 
 fn render(vault: &Path, open: Option<&str>, edit: bool) -> String {
@@ -1088,4 +1175,90 @@ fn a_binary_file_still_cannot_be_shown() {
     fs::write(vault.path().join("blob.bin"), [0u8, 159, 146, 150]).unwrap();
     let html = render(vault.path(), Some("blob.bin"), false);
     assert!(!html.contains("code-view"));
+}
+
+#[test]
+fn a_folder_without_monk_opens_as_a_project() {
+    let repo = repository();
+    let data = tempfile::tempdir().unwrap();
+    let html = render_project(repo.path(), data.path(), None, None);
+    assert!(html.contains("Files in the project"), "{html}");
+    assert!(html.contains("title=\"src\""), "folders are listed");
+    assert!(html.contains("title=\"Cargo.toml\""));
+    assert!(!html.contains("target"), ".gitignore is followed");
+    assert!(
+        !html.contains("title=\"src/main.rs\""),
+        "folders start closed"
+    );
+    // No notes features: capture, today, new note, graph, backlinks, agent.
+    for gone in [
+        "Quick capture",
+        ">Today<",
+        ">New note<",
+        ">Graph<",
+        ">Backlinks<",
+        ">Agent<",
+    ] {
+        assert!(!html.contains(gone), "{gone} is not in a project");
+    }
+    assert!(
+        html.contains("Search across files"),
+        "the search pane shows"
+    );
+    assert!(
+        html.contains("A folder open as a project: 5 files"),
+        "{html}"
+    );
+    // Nothing was written into the folder; the lock and the state are in
+    // the data folder.
+    assert!(!repo.path().join(".monk").exists() && !repo.path().join(".trash").exists());
+    let state = monk_app::project::state_dir_in(data.path(), repo.path());
+    assert!(state.join("app.lock").is_file() && state.join("folder.txt").is_file());
+}
+
+#[test]
+fn a_project_opens_code_and_its_settings_are_app_wide() {
+    let repo = repository();
+    let data = tempfile::tempdir().unwrap();
+    let html = render_project(repo.path(), data.path(), Some("src/main.rs"), None);
+    assert!(html.contains("class=\"code-view\""));
+    let html = render_project(repo.path(), data.path(), None, Some("settings"));
+    assert!(html.contains(">Appearance<") && html.contains(">About<"));
+    assert!(
+        !html.contains(">Graph<") && !html.contains(">AI<"),
+        "no vault config"
+    );
+    let html = render_project(repo.path(), data.path(), None, Some("palette"));
+    assert!(html.contains("Zoom in"));
+    assert!(!html.contains("Open the graph view") && !html.contains("today's daily note"));
+}
+
+#[test]
+fn search_across_files_shows_marked_lines_as_text() {
+    let repo = repository();
+    let data = tempfile::tempdir().unwrap();
+    let html = render_project(repo.path(), data.path(), None, Some("grep:total"));
+    for path in ["README.md", "src/main.rs", "src/util.rs"] {
+        assert!(
+            html.contains(&format!("title=\"{path}\"")),
+            "{path}: {html}"
+        );
+    }
+    assert!(!html.contains("out.rs"), "ignored files are not searched");
+    assert!(html.contains("<mark>total</mark>"));
+    assert!(html.contains("&#60;b&#62;1"), "code is text, never markup");
+    assert!(html.contains("class=\"grep-n\">2<"), "line numbers");
+}
+
+#[test]
+fn replace_across_files_is_reviewed_first() {
+    let repo = repository();
+    let data = tempfile::tempdir().unwrap();
+    let html = render_project(repo.path(), data.path(), None, Some("grep:total!"));
+    assert!(html.contains("3 replacements in 3 files"), "{html}");
+    assert!(html.contains("Replace in 3 files"));
+    assert!(html.contains("diff-line del") && html.contains("diff-line add"));
+    // Planning wrote nothing.
+    let main = fs::read_to_string(repo.path().join("src/main.rs")).unwrap();
+    assert!(main.contains("total"));
 }

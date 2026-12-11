@@ -31,6 +31,7 @@ pub(crate) mod code;
 mod complete;
 mod hover;
 pub(crate) mod look;
+pub(crate) mod search;
 mod source;
 
 pub(crate) use chat::{chat_ask, chat_decide, chat_new, chat_reload, chat_review};
@@ -50,6 +51,20 @@ pub(crate) fn refresh_lists(s: &Session, mut ui: Ui) {
         Err(e) => ui.error(format!("cannot list files: {e}")),
     }
     ui.notes.set(s.app.note_index());
+}
+
+/// A project's window starts with every folder closed (a repository can
+/// hold thousands) and the Search pane, its notes panes being hidden.
+pub(crate) fn project_start(mut ui: Ui) {
+    let folders = ui
+        .files
+        .peek()
+        .iter()
+        .filter(|f| f.kind == monk_vault::FileKind::Folder)
+        .map(|f| f.path.clone())
+        .collect();
+    ui.collapsed.set(folders);
+    ui.panel.set(Panel::Search);
 }
 
 /// Open a vault file in the active pane's shown tab, saving the current
@@ -114,7 +129,7 @@ pub(crate) fn restore_layout(s: &Session, mut ui: Ui, start: Option<&str>) {
 /// Save the open note before something takes its place. `false` when it
 /// could not be saved (a conflict, a failed write): the caller must then
 /// leave the view alone, or the unsaved text would be dropped.
-fn settle(s: &Session, ui: Ui) -> bool {
+pub(crate) fn settle(s: &Session, ui: Ui) -> bool {
     if *ui.status.peek() == Status::Dirty {
         save_now(s, ui);
     }
@@ -541,6 +556,9 @@ pub(crate) fn chord_of(e: &KeyboardEvent) -> Option<Chord> {
 /// Run command `id` (see `monk_app::commands::COMMANDS`).
 pub(crate) fn run_command(s: &Session, mut ui: Ui, id: &str) {
     ui.modal.set(Modal::None);
+    if s.app.is_project() && !monk_app::commands::in_project(id) {
+        return ui.error("That needs a vault: this folder is open as a project.");
+    }
     // Showing a pane of the right panel opens the panel if it is hidden.
     let mut show = |p: Panel| {
         ui.panel.set(p);
@@ -555,7 +573,10 @@ pub(crate) fn run_command(s: &Session, mut ui: Ui, id: &str) {
         "daily.open" => daily(s, ui),
         "note.save" => save_now(s, ui),
         "source.toggle" => toggle_source(ui),
-        "search.open" => show(Panel::Search),
+        "search.open" => {
+            show(Panel::Search);
+            bridge::focus_search();
+        }
         "vault.switch" => ui.modal.set(Modal::Vaults),
         "settings.open" => ui.modal.set(Modal::Settings(Section::General)),
         "settings.ai" => ui.modal.set(Modal::Settings(Section::Ai)),

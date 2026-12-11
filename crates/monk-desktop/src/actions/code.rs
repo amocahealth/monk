@@ -250,6 +250,15 @@ pub(crate) fn close_bar(mut ui: Ui) {
 }
 
 /// "Go to line": `line` or `line:column`.
+/// Put the caret of the open code file at `line`:`column` (both from 1)
+/// and show it, for a search result.
+pub(crate) fn reveal(s: &Session, ui: Ui, line: usize, column: usize) {
+    if let Some(step) = with_code(ui, |c| c.go_to(line, column)) {
+        finish(s, ui, step);
+        focus(ui);
+    }
+}
+
 pub(crate) fn go_to(s: &Session, mut ui: Ui, target: &str) {
     let mut parts = target.trim().split([':', ',']);
     let Some(line) = parts.next().and_then(|l| l.trim().parse::<usize>().ok()) else {

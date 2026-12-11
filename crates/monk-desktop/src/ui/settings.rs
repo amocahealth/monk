@@ -21,14 +21,27 @@ use crate::ui::themes::ThemePreview;
 pub fn Settings(start: Section) -> Element {
     let s = use_context::<Session>();
     let ui = use_context::<Ui>();
+    // A project has no vault config: only the app-wide pages.
+    let project = s.app.is_project();
     let fields = use_hook({
         let root = s.app.root().to_path_buf();
-        move || settings::fields(&root).map_err(|e| e.to_string())
+        move || match project {
+            true => Ok(Vec::new()),
+            false => settings::fields(&root).map_err(|e| e.to_string()),
+        }
     });
     let edits = use_signal(BTreeMap::<String, String>::new);
     let mut review = use_signal(|| None::<ConfigChange>);
     let mut problem = use_signal(|| None::<String>);
-    let mut section = use_signal(|| start);
+    let mut section = use_signal(|| match project && !start.in_project() {
+        true => Section::Appearance,
+        false => start,
+    });
+    let sections: Vec<Section> = Section::ALL
+        .iter()
+        .copied()
+        .filter(|s| !project || s.in_project())
+        .collect();
 
     let fields = match fields {
         Ok(f) => f,
@@ -102,7 +115,7 @@ pub fn Settings(start: Section) -> Element {
         } else {
             div { class: "settings-layout",
                 nav { class: "settings-nav", "aria-label": "Settings sections",
-                    for sec in Section::ALL.iter().copied() {
+                    for sec in sections {
                         button {
                             key: "{sec.label()}",
                             class: if sec == here { "on" } else { "" },

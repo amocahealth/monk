@@ -160,6 +160,35 @@ impl Panel {
         (Panel::Search, "Search"),
         (Panel::Agent, "Agent"),
     ];
+
+    /// Whether a project shows the pane: it has no notes graph and no
+    /// agent (docs/adr/0026).
+    pub(crate) fn in_project(self) -> bool {
+        matches!(
+            self,
+            Panel::Outline | Panel::Bookmarks | Panel::History | Panel::Search
+        )
+    }
+}
+
+/// Search across files (a project's Search pane): what is asked, what was
+/// found so far, and a replace waiting for review.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Grep {
+    pub query: monk_editor::find::Query,
+    pub replacement: String,
+    /// Shown under the fields: a bad pattern, or how the search ended.
+    pub status: Option<String>,
+    /// Files with matches, sorted by path.
+    pub files: Vec<monk_app::grep::FileHits>,
+    pub running: bool,
+    /// Bumped by each search (and each keystroke): results of an older one
+    /// are dropped.
+    pub generation: u64,
+    /// Stops the running search.
+    pub stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// A replace across files, planned and shown for review.
+    pub review: Option<Vec<monk_app::grep::FileChange>>,
 }
 
 /// The block being edited: `from..to` of the note is shown as a textarea.
@@ -319,6 +348,8 @@ pub(crate) struct Ui {
     pub theme_css: Signal<String>,
     /// Folders closed in the file tree.
     pub collapsed: Signal<std::collections::BTreeSet<String>>,
+    /// Search across files, in a project.
+    pub grep: Signal<Grep>,
     /// A side being resized: which, where the drag started, its width then.
     pub resizing: Signal<Option<(monk_app::appearance::Which, f64, u32)>>,
     /// When the last Ctrl+scroll zoom step happened.
@@ -369,6 +400,7 @@ impl Ui {
             }),
             theme_css: use_signal(String::new),
             collapsed: use_signal(Default::default),
+            grep: use_signal(Grep::default),
             resizing: use_signal(|| None),
             zoomed_at: use_signal(|| None),
             scope: current_scope_id(),
