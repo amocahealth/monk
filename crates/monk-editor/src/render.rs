@@ -10,41 +10,65 @@ use pulldown_cmark::{CodeBlockKind, Event, LinkType, Parser, Tag, TagEnd};
 use crate::blocks::{Block, options};
 use crate::link::{LinkRef, split_link};
 
+/// A block-level element.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Node {
+    /// A heading.
     Heading {
+        /// 1 to 6.
         level: u8,
+        /// The heading's text.
         content: Vec<Inline>,
     },
+    /// A paragraph.
     Paragraph(Vec<Inline>),
+    /// A bulleted or numbered list.
     List {
+        /// The first number of a numbered list; `None` for bullets.
         start: Option<u64>,
+        /// The list's items.
         items: Vec<Item>,
     },
+    /// A block quote, or a callout.
     Quote {
+        /// Set when the quote is a `> [!kind]` callout.
         callout: Option<Callout>,
+        /// The quote's body (for a callout, without its title line).
         children: Vec<Node>,
     },
+    /// A code block.
     Code {
+        /// The fence's info string, trimmed; `None` when empty or indented.
         lang: Option<String>,
+        /// The code, as written.
         code: String,
     },
+    /// A GFM table.
     Table {
+        /// The header cells.
         head: Vec<Vec<Inline>>,
+        /// The body rows, each a list of cells.
         rows: Vec<Vec<Vec<Inline>>>,
     },
+    /// A footnote definition.
     Footnote {
+        /// `1` in `[^1]: ...`.
         label: String,
+        /// The footnote's text.
         children: Vec<Node>,
     },
+    /// A horizontal rule.
     Rule,
     /// HTML blocks, shown as their source.
     Raw(String),
 }
 
+/// One list item.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Item {
+    /// The checkbox, when the item is a task.
     pub task: Option<Task>,
+    /// The item's content, nested lists included.
     pub children: Vec<Node>,
 }
 
@@ -52,7 +76,9 @@ pub struct Item {
 /// [`crate::blocks::toggle_task`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Task {
+    /// `[x]` rather than `[ ]`.
     pub checked: bool,
+    /// Offset of the `[`.
     pub bracket: usize,
 }
 
@@ -61,26 +87,62 @@ pub struct Task {
 pub struct Callout {
     /// Lower-cased: `note`, `warning`, `tip`, ...
     pub kind: String,
+    /// The text after the marker on the first line; empty when none.
     pub title: Vec<Inline>,
     /// `Some(true)` for `-` (folded), `Some(false)` for `+`.
     pub folded: Option<bool>,
 }
 
+/// Inline content of a block.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Inline {
+    /// Plain text.
     Text(String),
+    /// `` `code` ``.
     Code(String),
-    Math { tex: String, display: bool },
+    /// `$tex$` or `$$tex$$`.
+    Math {
+        /// The TeX source.
+        tex: String,
+        /// `$$`: shown as a block.
+        display: bool,
+    },
+    /// `*emphasis*`.
     Emphasis(Vec<Inline>),
+    /// `**strong**`.
     Strong(Vec<Inline>),
+    /// `~~strikethrough~~`.
     Strike(Vec<Inline>),
+    /// `==highlight==`, its text.
     Highlight(String),
+    /// `#tag`, without the `#`.
     Tag(String),
-    WikiLink { link: LinkRef, embed: bool },
-    Link { url: String, content: Vec<Inline> },
-    Image { url: String, alt: String },
+    /// `[[link]]` or `![[embed]]`.
+    WikiLink {
+        /// The link's parts.
+        link: LinkRef,
+        /// `![[...]]`.
+        embed: bool,
+    },
+    /// `[content](url)`.
+    Link {
+        /// The destination, as written.
+        url: String,
+        /// The link text.
+        content: Vec<Inline>,
+    },
+    /// `![alt](url)`.
+    Image {
+        /// The source, as written.
+        url: String,
+        /// The alt text, as plain text.
+        alt: String,
+    },
+    /// `[^label]`.
     FootnoteRef(String),
+    /// A line break in the source that joins lines.
     SoftBreak,
+    /// A forced line break (two spaces or `\` at the end of a line).
     HardBreak,
 }
 

@@ -85,6 +85,7 @@ fn excerpt(body: &str) -> String {
     out
 }
 
+/// What [`html`] puts on the page besides the graph.
 #[derive(Debug, Clone, Default)]
 pub struct HtmlOptions {
     /// Page heading, e.g. the center note's title or the vault name.

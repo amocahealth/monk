@@ -9,6 +9,7 @@ use crate::Change;
 /// What a menu item inserts. `|` marks where the cursor goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Snippet {
+    /// Fixed text.
     Text(&'static str),
     /// Today's date, then the cursor.
     Today,
@@ -16,11 +17,16 @@ pub enum Snippet {
     Now,
 }
 
+/// One entry of the `/` menu.
 #[derive(Debug, Clone, Copy)]
 pub struct SlashItem {
+    /// The name shown and matched first.
     pub label: &'static str,
+    /// More words to match, space-separated.
     pub keywords: &'static str,
+    /// A hint shown beside the label, e.g. the Markdown it inserts.
     pub detail: &'static str,
+    /// What it inserts.
     pub snippet: Snippet,
     /// Open another completion after inserting (e.g. `[[`).
     pub then_complete: bool,
@@ -55,6 +61,7 @@ const fn completes(mut i: SlashItem) -> SlashItem {
     i
 }
 
+/// The `/` menu, in the order it is shown.
 pub const SLASH_ITEMS: &[SlashItem] = &[
     item("Heading 1", "h1 title", "#", "# |"),
     item("Heading 2", "h2 subtitle", "##", "## |"),
@@ -133,8 +140,11 @@ pub fn match_slash(query: &str, at_line_start: bool) -> Vec<&'static SlashItem> 
 /// starts its line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlashTrigger {
+    /// Offset of the `/`.
     pub slash: usize,
+    /// What follows the `/`, up to the cursor.
     pub query: String,
+    /// Only whitespace before the `/` on its line.
     pub at_line_start: bool,
     /// Where an inserted block starts: the line's indentation for
     /// line-start items, else the `/`.

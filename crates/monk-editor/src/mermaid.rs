@@ -72,7 +72,7 @@ pub fn clean_svg(svg: &str) -> Result<String, String> {
     Ok(out)
 }
 
-fn write(node: roxmltree::Node, out: &mut String, root: bool) {
+fn write(node: roxmltree::Node<'_, '_>, out: &mut String, root: bool) {
     if node.is_text() {
         if let Some(t) = node.text() {
             escape(t, out);

@@ -5,8 +5,11 @@ use std::str::FromStr;
 /// `Note#Heading|alias` split into its parts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkRef {
+    /// The note named, as written; empty for `[[#Heading]]`.
     pub target: String,
+    /// The part after `#`.
     pub heading: Option<String>,
+    /// The part after `|`; `None` when empty.
     pub alias: Option<String>,
 }
 

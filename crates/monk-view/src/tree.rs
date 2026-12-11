@@ -14,6 +14,7 @@ pub struct Tree<'a> {
 }
 
 impl<'a> Tree<'a> {
+    /// The children of `key`; for `None`, the roots of a forest.
     pub fn children_of(&self, key: Option<&'a str>) -> &[&'a str] {
         self.children.get(&key).map_or(&[], Vec::as_slice)
     }

@@ -10,17 +10,28 @@ use syntect::easy::ScopeRangeIterator;
 use syntect::parsing::{ParseState, Scope, ScopeStack, SyntaxSet};
 use syntect::util::LinesWithEndings;
 
+/// A token's class, from its grammar scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Class {
+    /// Keywords and storage types and modifiers.
     Keyword,
+    /// String literals.
     String,
+    /// Comments.
     Comment,
+    /// Numeric literals.
     Number,
+    /// Function names, defined or called.
     Function,
+    /// Type, class and other entity names.
     Type,
+    /// Other constants, and language variables such as `self`.
     Constant,
+    /// Operators.
     Operator,
+    /// Punctuation.
     Punctuation,
+    /// Anything else.
     Plain,
     // Markdown, for the source editor (`crate::engine::syntax`).
     Heading,

@@ -15,23 +15,33 @@ use unicode_segmentation::GraphemeCursor;
 use crate::Change;
 use crate::engine::{EditError, EditKind, Editor, Edits, Selection, Selections};
 
+/// The Vim mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
+    /// Keys are commands.
     #[default]
     Normal,
+    /// Keys type text, until Esc.
     Insert,
     /// `anchor` is where the selection started; `line` for `V`.
     Visual {
+        /// Where the selection started.
         anchor: usize,
+        /// Whole lines (`V`) rather than characters (`v`).
         line: bool,
     },
 }
 
+/// A key the UI sends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
+    /// A printable character.
     Char(char),
+    /// Escape.
     Esc,
+    /// Return.
     Enter,
+    /// Backspace.
     Backspace,
 }
 
@@ -42,7 +52,9 @@ pub enum Step {
     Pass,
     /// Put the caret at `caret`, after applying `change` if there is one.
     Do {
+        /// The edit to apply first, if any.
         change: Option<Change>,
+        /// Where the caret goes.
         caret: usize,
     },
     /// `u`: undo the last change (the host's undo history).
@@ -122,8 +134,10 @@ struct Insert {
     keys: Vec<Key>,
 }
 
+/// The Vim state of one editor.
 #[derive(Debug, Clone, Default)]
 pub struct Vim {
+    /// The current mode.
     pub mode: Mode,
     /// Keys of the command being typed.
     pending: Vec<Key>,
@@ -214,6 +228,7 @@ enum Entry {
 }
 
 impl Vim {
+    /// A machine in Normal mode with nothing pending.
     pub fn new() -> Vim {
         Vim::default()
     }

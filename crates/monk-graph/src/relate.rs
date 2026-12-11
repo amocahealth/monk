@@ -21,6 +21,8 @@ pub type Row = Map<String, Value>;
 /// Named query parameters.
 pub type Params = Map<String, Value>;
 
+/// A handle on a Relate store: runs statements with the `relate` program,
+/// or through a running `relate serve` when one holds the store.
 #[derive(Debug, Clone)]
 pub struct Relate {
     bin: PathBuf,
@@ -56,6 +58,7 @@ impl Relate {
         self
     }
 
+    /// The store's folder.
     pub fn db_path(&self) -> &Path {
         &self.db
     }

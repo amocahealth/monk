@@ -23,10 +23,14 @@ use crate::{GraphError, Relate, params};
 /// Where the agent keeps its logs, under the vault root.
 pub const AGENT_DIR: &str = ".monk/agent";
 
+/// A person, project or other thing the agent remembers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EntityRow {
+    /// `<kind>:<name>`, lower-cased: the merge key.
     pub key: String,
+    /// `person`, `project`, ...
     pub kind: String,
+    /// The name as given, spaces collapsed.
     pub name: String,
 }
 
@@ -44,9 +48,12 @@ impl EntityRow {
     }
 }
 
+/// Something the agent noted about one or more entities.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ObservationRow {
+    /// Unique id: the merge key.
     pub id: String,
+    /// What was observed.
     pub text: String,
     /// Entity keys the observation is about.
     pub about: Vec<String>,
@@ -59,19 +66,26 @@ pub struct ObservationRow {
 pub struct MemoryRecord {
     /// ISO-8601 UTC.
     pub at: String,
+    /// The session it was approved in, if any.
     pub session: Option<String>,
+    /// Entities to create or update.
     pub entities: Vec<EntityRow>,
     /// `(note id, entity key)`: the note mentions the entity.
     pub mentions: Vec<(String, String)>,
+    /// Observations to add.
     pub observations: Vec<ObservationRow>,
 }
 
 /// A session's first line in `.monk/agent/sessions/<id>.jsonl`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionRow {
+    /// The session id, also its file name.
     pub id: String,
+    /// What the session is about.
     pub title: String,
+    /// The model the agent used.
     pub model: String,
+    /// ISO-8601 UTC.
     pub started_at: String,
 }
 
@@ -121,10 +135,12 @@ pub fn write_session(relate: &Relate, session: &SessionRow) -> Result<(), GraphE
     write_sessions(relate, std::slice::from_ref(session))
 }
 
+/// `.monk/agent/memory.jsonl`: every approved `remember`, one per line.
 pub fn memory_log(vault_root: &Path) -> PathBuf {
     vault_root.join(AGENT_DIR).join("memory.jsonl")
 }
 
+/// `.monk/agent/sessions/`: one transcript file per session.
 pub fn sessions_dir(vault_root: &Path) -> PathBuf {
     vault_root.join(AGENT_DIR).join("sessions")
 }
@@ -170,7 +186,9 @@ pub fn remember(
 /// What [`restore`] did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Restored {
+    /// Sessions written back.
     pub sessions: usize,
+    /// Memory records written back.
     pub records: usize,
 }
 

@@ -69,28 +69,47 @@ pub fn sync_lock(vault_root: &Path) -> Option<File> {
 
 use serde_json::Value;
 
+/// Why a graph operation failed.
 #[derive(Debug, thiserror::Error)]
 pub enum GraphError {
+    /// The `relate` program could not be found.
     #[error("`{0}` not found: install Relate (https://relatedb.ai) or set graph.relate_bin")]
     NotInstalled(PathBuf),
     /// The engine rejected or failed the statement. `code` is Relate's
     /// machine code: `validation_error`, `conflict`, `timeout`, ...
     #[error("graph query failed ({code}): {message}")]
     Query {
+        /// Relate's machine code.
         code: String,
+        /// What went wrong, for a person.
         message: String,
+        /// Whether Relate says the statement may succeed if run again.
         retryable: bool,
     },
+    /// `relate` (or `relate serve`) failed without an error envelope.
     #[error("relate exited with {status:?}: {stderr}")]
-    Failed { status: Option<i32>, stderr: String },
+    Failed {
+        /// The exit code, or the HTTP status from `relate serve`; `None`
+        /// when there is neither.
+        status: Option<i32>,
+        /// What it printed on stderr, or the server's answer.
+        stderr: String,
+    },
+    /// Starting `relate` or talking to it failed.
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    /// `relate` printed something that is not the JSON expected.
     #[error("unexpected output from relate: {0}")]
     Json(#[from] serde_json::Error),
     /// Semantic search was asked of a graph whose chunks were embedded with
     /// another model, or not at all.
     #[error("{}", not_embedded(want, have.as_deref()))]
-    NotEmbedded { want: String, have: Option<String> },
+    NotEmbedded {
+        /// The embedding model asked for.
+        want: String,
+        /// The model the chunks were embedded with; `None` if none are.
+        have: Option<String>,
+    },
 }
 
 fn not_embedded(want: &str, have: Option<&str>) -> String {

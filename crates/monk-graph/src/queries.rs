@@ -10,18 +10,24 @@ pub struct Links {
     /// `(id or missing name, exists)`; a block link is `id#^block`, and
     /// exists only if the note has that block.
     pub outgoing: Vec<(String, bool)>,
+    /// Ids of the notes that link to it, sorted.
     pub backlinks: Vec<String>,
     /// Links that are a frontmatter property's value, by property and then
     /// position (a collection's `items` in order).
     pub by_property: Vec<PropertyLink>,
 }
 
+/// A link that is the value of a frontmatter property.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PropertyLink {
+    /// The property (`author` for `author: "[[Jane]]"`).
     pub via: String,
+    /// The link's position in the property's list, from 0; `None` for a
+    /// single value.
     pub order: Option<u64>,
     /// Id, or the missing name.
     pub target: String,
+    /// Whether the target is a note or file in the vault.
     pub exists: bool,
 }
 
@@ -61,6 +67,7 @@ pub fn former_names(relate: &Relate) -> Result<Vec<(String, String)>, GraphError
         .collect())
 }
 
+/// What note `id` links to and what links to it.
 pub fn links(relate: &Relate, id: &str) -> Result<Links, GraphError> {
     let p = params! { "id" => id };
     let outgoing = relate

@@ -27,6 +27,7 @@ impl NoteId {
         NoteId(id.to_owned())
     }
 
+    /// The id as a string.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -60,6 +61,7 @@ pub enum LinkKind {
 }
 
 impl LinkKind {
+    /// `link` or `embed`, as stored in the graph.
     pub fn as_str(self) -> &'static str {
         match self {
             LinkKind::Link => "link",
@@ -73,8 +75,11 @@ impl LinkKind {
 pub struct Link {
     /// The target as written, e.g. `Monk` in `[[Monk#Goals|the plan]]`.
     pub target: String,
+    /// `Goals` in `[[Monk#Goals]]`.
     pub heading: Option<String>,
+    /// The display text: `the plan` in `[[Monk|the plan]]`.
     pub alias: Option<String>,
+    /// A link or an embed.
     pub kind: LinkKind,
     /// The frontmatter property the link is the value of (`author` for
     /// `author: "[[Jane]]"`); `None` for a link in the body.
@@ -101,14 +106,18 @@ fn first_line() -> usize {
 /// a read-only projection of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Note {
+    /// The note's identity, from its path.
     pub id: NoteId,
     /// Vault-relative path with `/` separators, extension included.
     pub path: String,
+    /// The frontmatter `title`, else the first `# heading`, else the
+    /// file name.
     pub title: String,
     /// Lower-cased, without the leading `#`, de-duplicated, sorted.
     pub tags: Vec<String>,
     /// Alternative names from the `aliases` frontmatter key.
     pub aliases: Vec<String>,
+    /// Outgoing links and embeds, in the body and in frontmatter.
     pub links: Vec<Link>,
     /// Frontmatter as JSON (`null` when the note has none).
     pub frontmatter: serde_json::Value,
@@ -119,6 +128,7 @@ pub struct Note {
     pub body_line: usize,
     /// BLAKE3 hex digest of the whole file, used to skip unchanged notes.
     pub hash: String,
+    /// Words in the body, code left out.
     pub word_count: usize,
     /// Last modification time, milliseconds since the Unix epoch, when known.
     #[serde(default)]
@@ -188,6 +198,7 @@ pub struct Task {
     pub line: usize,
     /// The character between the brackets, as written (` `, `x`, `/`, …).
     pub mark: String,
+    /// What the mark means.
     pub status: TaskStatus,
     /// The text after the checkbox, as written.
     pub text: String,
@@ -220,6 +231,7 @@ pub enum TaskStatus {
 }
 
 impl TaskStatus {
+    /// The status a mark stands for.
     pub fn of(mark: char) -> TaskStatus {
         match mark {
             ' ' => TaskStatus::Todo,
@@ -230,6 +242,7 @@ impl TaskStatus {
         }
     }
 
+    /// `todo`, `done`, `in_progress`, `cancelled` or `other`.
     pub fn as_str(self) -> &'static str {
         match self {
             TaskStatus::Todo => "todo",

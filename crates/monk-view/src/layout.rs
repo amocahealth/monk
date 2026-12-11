@@ -14,30 +14,42 @@ pub const SIZE: f64 = 1000.0;
 const MARGIN: f64 = 60.0;
 const ROUNDS: usize = 220;
 
+/// A node and where it goes.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LaidNode {
+    /// The node's key: a note id, `?name` or `#tag`.
     pub key: String,
+    /// Text to draw: a note's title, a missing note's name, `#tag`.
     pub label: String,
+    /// Note, missing note or tag.
     pub kind: NodeKind,
+    /// Vault-relative file path (notes only).
     pub path: Option<String>,
     /// Links in and out, in this subgraph.
     pub degree: usize,
+    /// Horizontal position, in `[0, SIZE]`.
     pub x: f64,
+    /// Vertical position, in `[0, SIZE]`.
     pub y: f64,
 }
 
+/// An edge between two laid-out nodes.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LaidEdge {
     /// Indices in [`Laid::nodes`].
     pub from: usize,
+    /// Index of the other end in [`Laid::nodes`].
     pub to: usize,
+    /// `link`, `embed` or `tag`.
     pub kind: String,
 }
 
 /// A subgraph with a position for every node.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Laid {
+    /// Nodes in the subgraph's order.
     pub nodes: Vec<LaidNode>,
+    /// Edges between distinct nodes; self-links are left out.
     pub edges: Vec<LaidEdge>,
     /// The index of the center note, for a centered map.
     pub center: Option<usize>,

@@ -47,12 +47,16 @@ pub use link::LinkRef;
 /// One replacement in a text: bytes `from..to` become `insert`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Change {
+    /// Start of the replaced range.
     pub from: usize,
+    /// End of the replaced range (exclusive); `from` for a pure insert.
     pub to: usize,
+    /// The new text.
     pub insert: String,
 }
 
 impl Change {
+    /// Replace bytes `from..to` with `insert`.
     pub fn new(from: usize, to: usize, insert: impl Into<String>) -> Change {
         Change {
             from,

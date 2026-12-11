@@ -45,15 +45,21 @@ const INDEX_CHARS: usize = 5000;
 static COMMENT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)%%.*?(?:%%|\z)").expect("valid regex"));
 
+/// Why a site, export or bundle could not be made.
 #[derive(Debug, thiserror::Error)]
 pub enum PublishError {
+    /// Opening or scanning a vault failed.
     #[error(transparent)]
     Vault(#[from] VaultError),
+    /// Reading a vault file failed.
     #[error(transparent)]
     Edit(#[from] EditError),
+    /// A file or folder could not be written.
     #[error("cannot write {path}: {source}")]
     Io {
+        /// The file or folder.
         path: PathBuf,
+        /// The I/O error.
         source: std::io::Error,
     },
     /// Nothing was written, and why.
@@ -61,6 +67,7 @@ pub enum PublishError {
     Refused(String),
 }
 
+/// How [`build_site`] builds a site.
 #[derive(Debug, Clone, Default)]
 pub struct SiteOptions {
     /// Site title, shown on every page.
@@ -74,7 +81,9 @@ pub struct SiteOptions {
 /// One published note.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageInfo {
+    /// The note.
     pub id: NoteId,
+    /// The note's title.
     pub title: String,
     /// Relative URL, e.g. `projects-monk.html`.
     pub url: String,
@@ -85,6 +94,7 @@ pub struct PageInfo {
 pub struct Site {
     /// Site-relative path -> content.
     pub files: BTreeMap<String, Vec<u8>>,
+    /// The published notes.
     pub pages: Vec<PageInfo>,
     /// Attachments copied (vault paths).
     pub assets: Vec<String>,
