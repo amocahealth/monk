@@ -234,10 +234,15 @@ source. Block ids (`^id`) are hidden, as in Obsidian.
 to open it.
 
 **Source mode** (Ctrl/Cmd+E, or *Source* beside the title) shows the whole
-note as one text box, saved like any edit. With `[app] vim = true` (or Vim
-keys in Settings), it has Vim's Normal, Insert and Visual modes: counts;
-`h j k l w b e 0 ^ $ gg G`; `d c y` with a motion or doubled; `x X r p P J`;
-`i a I A o O`; `v V`; `u` and `.`. Ctrl/Cmd chords stay the app's.
+note as one text box, saved like any edit. Ctrl/Cmd+Z undoes and
+Ctrl/Cmd+Shift+Z (or Ctrl/Cmd+Y) redoes: typing in one place is one step
+(a pause, a click or five seconds of typing starts the next), and the
+history lasts while the note stays open in source mode. With
+`[app] vim = true` (or Vim keys in Settings), it has Vim's Normal, Insert
+and Visual modes: counts; `h j k l w b e 0 ^ $ gg G`; `d c y` with a motion
+or doubled; `x X r p P J`; `i a I A o O`; `v V`; `u` and `.`. A change and
+what Insert mode typed after it (`cw` and the new word) undo as one step.
+Other Ctrl/Cmd chords stay the app's.
 
 ## Saving
 
@@ -443,12 +448,15 @@ These are tracked in [PLAN.md](../PLAN.md), phase 4.5:
 
 - several vaults in one window (each vault opens a window of its own);
 - a global capture key on Wayland (bind `monk capture` to a desktop shortcut instead);
-- syntax colours inside source mode (code blocks are coloured in live preview).
+- syntax colours and several cursors inside source mode (code blocks are
+  coloured in live preview). The editor engine behind source mode already
+  colours Markdown and keeps several cursors ([ADR 0023](adr/0023-rust-editor-engine.md));
+  the view that draws them is next.
 
 ## Code
 
 | Crate | Job |
 |---|---|
 | `monk-app` | Vault state behind the window: scan, saves, views (cell edits, board moves), capture, watching, graph sync, the recent-vault list, deep links and their hand-off to an open window, settings, embeds, typed property fields, the media asset server, tabs and splits, the graph view's query and layout, canvas edits |
-| `monk-editor` | The editor model: blocks, moves, turn into, live-preview rendering, slash menu, triggers, fuzzy matching, tables, Vim keys, and the bundled renderers (syntect highlighting, math-core MathML, mermaid-rs-renderer SVG). No GUI |
-| `monk-desktop` | The `monk-app` binary: Dioxus components (`ui/`), signals (`state.rs`), actions on them (`actions.rs`), and `bridge.rs`, which holds the app's only two lines of JavaScript |
+| `monk-editor` | The editor model: blocks, moves, turn into, live-preview rendering, slash menu, triggers, fuzzy matching, tables, Vim keys, the editor engine (`engine/`: rope, cursors, undo, tree-sitter Markdown) and source mode on it (`source.rs`), and the bundled renderers (syntect highlighting, math-core MathML, mermaid-rs-renderer SVG). No GUI |
+| `monk-desktop` | The `monk-app` binary: Dioxus components (`ui/`), signals (`state.rs`), actions on them (`actions.rs`), and `bridge.rs`, which holds the app's only JavaScript (four fire-and-forget calls) |

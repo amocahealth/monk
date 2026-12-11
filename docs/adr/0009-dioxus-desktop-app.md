@@ -1,6 +1,8 @@
 # 0009. The desktop app is Rust: Dioxus over the system webview, with a block editor
 
-- Status: Accepted
+- Status: Accepted. Its consequences for source mode (no Vim, undo,
+  colours or cursors there) are superseded by
+  [ADR 0023](0023-rust-editor-engine.md).
 - Date: 2026-12-08
 
 ## Context

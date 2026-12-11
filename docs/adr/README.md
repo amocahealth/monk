@@ -15,7 +15,7 @@ with a new one.
 | [0006](0006-types-and-property-types.md) | Types live in `.monk/types/`, property value types in `.obsidian/types.json` | Accepted |
 | [0007](0007-base-files-for-database-views.md) | Database views are Obsidian `.base` files, evaluated over the scan | Accepted |
 | [0008](0008-history-snapshots.md) | Note history is content-addressed snapshots in `.monk/history/` | Accepted |
-| [0009](0009-dioxus-desktop-app.md) | The desktop app is Rust: Dioxus over the system webview, with a block editor | Accepted |
+| [0009](0009-dioxus-desktop-app.md) | The desktop app is Rust: Dioxus over the system webview, with a block editor | Accepted (source mode: see 0023) |
 | [0010](0010-sync-with-git-and-file-sync-tools.md) | Sync is git and file-sync tools first, with reviewed pulls; Monk runs no server | Accepted |
 | [0012](0012-embedding-provider.md) | Embeddings come from a local static model (Model2Vec), fetched once on request | Accepted |
 | [0013](0013-working-memory-storage.md) | Agent working memory lives in the harness graph, backed by an append-only log | Accepted |
@@ -23,3 +23,4 @@ with a new one.
 | [0017](0017-distribution-and-the-relate-dependency.md) | Monk ships as packages (Ubuntu `.deb`, macOS `.dmg`, Windows installer) that bundle `relate` | Accepted |
 | [0021](0021-agent-providers-and-keychain.md) | The agent can use a local Anthropic-compatible model server (LM Studio, Ollama); API keys typed in the app go to the OS keychain | Accepted |
 | [0022](0022-managed-sglang-server.md) | The app starts and stops an SGLang server the user installed (Linux GPU only), in its own process group | Accepted |
+| [0023](0023-rust-editor-engine.md) | Source mode runs on a Rust editor engine: a rope, cursors, undo and tree-sitter Markdown | Accepted |

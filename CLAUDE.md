@@ -41,7 +41,7 @@ is missing, say that the graph tests were skipped; don't report them as passing.
 | `monk-memory` | Long-term memory: promote notes into Neo4j (`relate push` from a staging store), recall read-only over the HTTP Query API ([docs/memory.md](docs/memory.md)) |
 | `monk-cli` | The `monk` binary. Argument parsing and printing only |
 | `monk-app` | The desktop app's core, no GUI: vault state, saves, `.base` views, capture, watching, graph sync (owns a `relate serve`), `init_vault`, recent vaults, `monk://` deep links (and `handoff` to an open window), settings (paged by section; `ai.rs` for the AI page: connection test, keys, embedding download), the SGLang server it starts and stops (`sglang.rs`, ADR 0022), embeds and hover previews, typed property fields, the media asset server (`assets.rs`, behind the `monkfile:` protocol), base view edits, tabs and splits (`layout.rs`), the graph view's query, canvas edits |
-| `monk-editor` | The editor model, no GUI: blocks, moves, live-preview rendering, slash menu, fuzzy matching, the table grid, Vim keys, and the bundled renderers (`highlight.rs`, `math.rs`, `mermaid.rs`; ADR 0014) |
+| `monk-editor` | The editor model, no GUI: blocks, moves, live-preview rendering, slash menu, fuzzy matching, the table grid, Vim keys, the editor engine (`engine/`: rope, cursors, undo, tree-sitter Markdown, display chunks; ADR 0023) and source mode on it (`source.rs`), and the bundled renderers (`highlight.rs`, `math.rs`, `mermaid.rs`; ADR 0014) |
 | `monk-desktop` | The `monk-app` binary: Dioxus components that draw state and forward events ([docs/app.md](docs/app.md)) |
 
 ## Rules
