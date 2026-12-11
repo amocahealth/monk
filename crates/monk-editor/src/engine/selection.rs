@@ -5,9 +5,12 @@
 use super::buffer::Buffer;
 use super::change::{Assoc, ChangeSet};
 
+/// One cursor: the text from `anchor` to `head`, a caret when they meet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Selection {
+    /// Where the selection started; it stays put when the head moves.
     pub anchor: usize,
+    /// Where the caret is.
     pub head: usize,
     /// The column (in graphemes) Up and Down aim for, kept while moving
     /// through shorter lines.
@@ -15,6 +18,7 @@ pub struct Selection {
 }
 
 impl Selection {
+    /// A caret at `at`, nothing selected.
     pub fn caret(at: usize) -> Selection {
         Selection {
             anchor: at,
@@ -23,6 +27,7 @@ impl Selection {
         }
     }
 
+    /// The text from `anchor` to `head`.
     pub fn new(anchor: usize, head: usize) -> Selection {
         Selection {
             anchor,
@@ -31,14 +36,17 @@ impl Selection {
         }
     }
 
+    /// The selection's start, whichever end it is.
     pub fn from(&self) -> usize {
         self.anchor.min(self.head)
     }
 
+    /// The selection's end, whichever end it is.
     pub fn to(&self) -> usize {
         self.anchor.max(self.head)
     }
 
+    /// A caret: nothing selected.
     pub fn is_empty(&self) -> bool {
         self.anchor == self.head
     }
@@ -46,6 +54,12 @@ impl Selection {
     /// The head before the anchor.
     pub fn reversed(&self) -> bool {
         self.head < self.anchor
+    }
+
+    /// The same selection, aiming Up and Down at column `goal`.
+    pub(crate) fn with_goal(mut self, goal: Option<usize>) -> Selection {
+        self.goal = goal;
+        self
     }
 
     /// The same range, with the head at `head`'s end.
@@ -58,6 +72,7 @@ impl Selection {
     }
 }
 
+/// Every cursor: never none, sorted, never overlapping; one is primary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selections {
     all: Vec<Selection>,
@@ -65,6 +80,7 @@ pub struct Selections {
 }
 
 impl Selections {
+    /// Just `sel`.
     pub fn single(sel: Selection) -> Selections {
         Selections {
             all: vec![sel],
@@ -84,22 +100,27 @@ impl Selections {
         s
     }
 
-    pub fn all(&self) -> &[Selection] {
+    /// Every selection, sorted and apart.
+    pub fn as_slice(&self) -> &[Selection] {
         &self.all
     }
 
+    /// How many cursors there are (at least one).
     pub fn len(&self) -> usize {
         self.all.len()
     }
 
+    /// Always `false`: there is always a cursor.
     pub fn is_empty(&self) -> bool {
         self.all.is_empty()
     }
 
+    /// The cursor the view scrolls to and the input method follows.
     pub fn primary(&self) -> Selection {
         self.all[self.primary]
     }
 
+    /// The primary's place in [`Selections::as_slice`].
     pub fn primary_index(&self) -> usize {
         self.primary
     }
@@ -111,13 +132,8 @@ impl Selections {
         self.normalize(buf);
     }
 
-    /// Keep only the primary.
-    pub fn collapse(&mut self) {
-        self.all = vec![self.primary()];
-        self.primary = 0;
-    }
-
     /// Change every selection with `f`.
+    #[must_use]
     pub fn map_each(&self, buf: &Buffer, mut f: impl FnMut(Selection) -> Selection) -> Selections {
         Selections::new(self.all.iter().map(|s| f(*s)).collect(), self.primary, buf)
     }
@@ -156,6 +172,7 @@ impl Selections {
     }
 
     /// Where the selections are after `cs` (made by someone else).
+    #[must_use]
     pub fn map(&self, cs: &ChangeSet, buf: &Buffer) -> Selections {
         self.map_each(buf, |s| {
             if s.is_empty() {
@@ -190,7 +207,7 @@ mod tests {
             &buf,
         );
         assert_eq!(
-            s.all(),
+            s.as_slice(),
             [
                 Selection::new(1, 4),
                 Selection::new(6, 8),
@@ -216,6 +233,6 @@ mod tests {
         let cs = ChangeSet::single(crate::Change::new(0, 0, "xx"));
         let after = Buffer::new("xxab cd");
         let m = s.map(&cs, &after);
-        assert_eq!(m.all(), [Selection::caret(3), Selection::new(5, 7)]);
+        assert_eq!(m.as_slice(), [Selection::caret(3), Selection::new(5, 7)]);
     }
 }

@@ -1,6 +1,6 @@
 use proptest::prelude::*;
 
-use super::display::{self, Cache, CaretStyle, Mark, Options};
+use super::display::{self, Cache, CaretStyle, Options, SegKind};
 use super::*;
 
 /// An editor over `text` where `|` marks carets and `[`..`]` selections
@@ -31,7 +31,7 @@ fn parse(marked: &str) -> (String, Vec<Selection>) {
 fn show(e: &Editor) -> String {
     let text = e.text();
     let mut marks: Vec<(usize, char)> = Vec::new();
-    for s in e.selections().all() {
+    for s in e.selections().as_slice() {
         if s.is_empty() {
             marks.push((s.head, '|'));
         } else {
@@ -54,7 +54,7 @@ fn show(e: &Editor) -> String {
 fn run(marked: &str, cmds: &[Command]) -> String {
     let mut e = ed(marked);
     for c in cmds {
-        e.run(c.clone(), 0);
+        let _ = e.run(c.clone(), 0);
     }
     show(&e)
 }
@@ -92,7 +92,7 @@ fn enter_continues_lists_and_quotes() {
     // (Brackets mark selections here, so a task list is built by hand.)
     let mut e = Editor::new("- [x] done");
     e.set_selections(vec![Selection::caret(10)], 0);
-    e.run(Command::Newline, 0);
+    let _ = e.run(Command::Newline, 0);
     assert_eq!(e.text(), "- [x] done\n- [ ] ");
     assert_eq!(run("> quote|", &nl), "> quote\n> |");
     assert_eq!(run("    code|", &nl), "    code\n    |");
@@ -234,33 +234,33 @@ fn clicks_select_words_and_lines() {
 fn undo_groups_typing_and_restores_cursors() {
     let mut e = ed("x|");
     for (t, c) in [(0, "a"), (10, "b"), (20, "c")] {
-        e.run(ins(c), t);
+        let _ = e.run(ins(c), t);
     }
-    e.run(Command::Backspace, 30);
+    let _ = e.run(Command::Backspace, 30);
     assert_eq!(show(&e), "xab|");
-    e.undo();
+    let _ = e.undo();
     assert_eq!(show(&e), "xabc|", "deleting is its own step");
-    e.undo();
+    let _ = e.undo();
     assert_eq!(show(&e), "x|", "typing in a row is one step");
-    e.redo();
+    let _ = e.redo();
     assert_eq!(show(&e), "xabc|");
     // A pause, or a cursor move, starts a new step.
     let mut e = ed("|");
-    e.run(ins("a"), 0);
-    e.run(ins("b"), 5_000);
-    e.undo();
+    let _ = e.run(ins("a"), 0);
+    let _ = e.run(ins("b"), 5_000);
+    let _ = e.undo();
     assert_eq!(show(&e), "a|");
     let mut e = ed("|");
-    e.run(ins("a"), 0);
-    e.run(
+    let _ = e.run(ins("a"), 0);
+    let _ = e.run(
         Command::Move {
             motion: Motion::Left,
             extend: false,
         },
         1,
     );
-    e.run(ins("b"), 2);
-    e.undo();
+    let _ = e.run(ins("b"), 2);
+    let _ = e.undo();
     assert_eq!(show(&e), "|a");
 }
 
@@ -268,11 +268,11 @@ fn undo_groups_typing_and_restores_cursors() {
 fn explicit_groups_are_one_step() {
     let mut e = ed("|");
     e.begin_group();
-    e.run(ins("a"), 0);
-    e.run(Command::Newline, 0);
-    e.run(ins("b"), 9_000);
+    let _ = e.run(ins("a"), 0);
+    let _ = e.run(Command::Newline, 0);
+    let _ = e.run(ins("b"), 9_000);
     e.end_group();
-    e.undo();
+    let _ = e.undo();
     assert_eq!(show(&e), "|");
 }
 
@@ -282,9 +282,9 @@ fn outside_changes_move_cursors_and_undo() {
     e.apply_external(Change::new(0, 0, "---\n---\n"), 0)
         .unwrap();
     assert_eq!(show(&e), "---\n---\nab|c");
-    e.reload("ab\n", 0);
+    let _ = e.reload("ab\n", 0);
     assert_eq!(e.text(), "ab\n");
-    e.undo();
+    let _ = e.undo();
     assert_eq!(e.text(), "---\n---\nabc");
 }
 
@@ -309,7 +309,10 @@ fn display_marks_carets_selections_and_markdown() {
         .flat_map(|c| c.lines.iter())
         .flat_map(|l| &l.segs)
         .collect();
-    assert!(segs.iter().any(|s| s.mark == Mark::Caret { primary: true }));
+    assert!(
+        segs.iter()
+            .any(|s| s.kind == SegKind::Caret { primary: true })
+    );
     assert!(segs.iter().any(|s| s.text == "para" && s.selected));
     assert!(
         segs.iter()
@@ -329,7 +332,7 @@ fn display_marks_carets_selections_and_markdown() {
         .unwrap()
         .clone();
     e.set_selections(vec![Selection::caret(3)], 0);
-    e.run(ins("x"), 0);
+    let _ = e.run(ins("x"), 0);
     let (after, _) = display::chunks(&e, &Options::default(), &mut cache);
     let para_after = after
         .iter()
@@ -359,7 +362,7 @@ fn block_carets_and_preedit() {
     assert!(segs.iter().any(|s| s.text == "b" && s.block), "{segs:?}");
     assert!(
         segs.iter()
-            .any(|s| s.text == "你" && s.mark == Mark::Preedit)
+            .any(|s| s.text == "你" && s.kind == SegKind::Preedit)
     );
     assert_eq!(display::line_texts(&chunks), ["abc"], "preedit is not text");
 }
@@ -631,7 +634,7 @@ fn apply(e: &mut Editor, op: Op, now: u64) -> Edits {
 
 fn check_selections(e: &Editor) -> Result<(), TestCaseError> {
     let text = e.text();
-    let all = e.selections().all();
+    let all = e.selections().as_slice();
     prop_assert!(!all.is_empty());
     for s in all {
         prop_assert!(text.is_char_boundary(s.anchor) && text.is_char_boundary(s.head));
@@ -691,11 +694,11 @@ proptest! {
         }
         let end = e.text();
         while e.can_undo() {
-            e.undo();
+            let _ = e.undo();
         }
         prop_assert_eq!(e.text(), start);
         while e.can_redo() {
-            e.redo();
+            let _ = e.redo();
         }
         prop_assert_eq!(e.text(), end);
         // Where the last edit left the cursors (later moves are not edits).
@@ -736,7 +739,7 @@ fn large_note_speed() {
     let (mut edit, mut draw) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
     for k in 0..20 {
         let t = Instant::now();
-        e.run(Command::Insert("x".into()), k);
+        let _ = e.run(Command::Insert("x".into()), k);
         let t2 = Instant::now();
         let _ = display::chunks(&e, &Options::default(), &mut cache);
         edit = edit.max(t2 - t);
@@ -759,7 +762,7 @@ fn large_note_speed() {
     let mut worst = std::time::Duration::ZERO;
     for k in 0..20 {
         let t = Instant::now();
-        e.run(Command::Insert("x".into()), k);
+        let _ = e.run(Command::Insert("x".into()), k);
         let _ = display::chunks(&e, &Options::default(), &mut cache);
         worst = worst.max(t.elapsed());
     }

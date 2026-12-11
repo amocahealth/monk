@@ -23,6 +23,7 @@
 //! [`monk-desktop`]: ../monk_desktop/index.html
 
 pub mod blocks;
+#[warn(missing_docs)]
 pub mod engine;
 pub mod fuzzy;
 pub mod highlight;

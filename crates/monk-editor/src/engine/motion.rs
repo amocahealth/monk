@@ -2,38 +2,55 @@
 //! the view moves by screen row in wrapped text itself and reports where
 //! the caret landed.
 
+use std::ops::Range;
+
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::buffer::Buffer;
 use super::selection::Selection;
 
+/// Where a caret can move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Motion {
+    /// One grapheme back (over a line break to the line before).
     Left,
+    /// One grapheme on.
     Right,
+    /// To the start of the word before.
     WordLeft,
+    /// To the end of the word after.
     WordRight,
+    /// One line up, aiming at the goal column.
     Up,
+    /// One line down, aiming at the goal column.
     Down,
     /// The first non-blank, or the line's start when already there.
     LineStart,
+    /// The line's end, before its line break.
     LineEnd,
+    /// The note's start.
     DocStart,
+    /// The note's end.
     DocEnd,
+    /// This many lines up.
     PageUp(usize),
+    /// This many lines down.
     PageDown(usize),
+    /// The blank line before, or the start.
     ParagraphUp,
+    /// The blank line after, or the end.
     ParagraphDown,
 }
 
+/// What word motions see a character as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CharClass {
+pub(crate) enum CharClass {
     Space,
     Word,
     Punct,
 }
 
-pub fn class(c: char) -> CharClass {
+pub(crate) fn class(c: char) -> CharClass {
     if c.is_whitespace() {
         CharClass::Space
     } else if c.is_alphanumeric() || c == '_' {
@@ -44,7 +61,8 @@ pub fn class(c: char) -> CharClass {
 }
 
 /// `sel` moved by `m`; `extend` keeps its anchor.
-pub fn move_sel(buf: &Buffer, sel: Selection, m: Motion, extend: bool) -> Selection {
+#[must_use]
+pub(crate) fn move_sel(buf: &Buffer, sel: Selection, m: Motion, extend: bool) -> Selection {
     if !extend && !sel.is_empty() {
         match m {
             Motion::Left => return Selection::caret(sel.from()),
@@ -159,7 +177,7 @@ fn word_left(buf: &Buffer, at: usize) -> usize {
 }
 
 /// The word (letters, digits, `_`) at or just before `at`, if any.
-pub fn word_at(buf: &Buffer, at: usize) -> Option<(usize, usize)> {
+pub(crate) fn word_at(buf: &Buffer, at: usize) -> Option<Range<usize>> {
     let is_word = |c: Option<char>| c.is_some_and(|c| class(c) == CharClass::Word);
     if !is_word(buf.char_at(at)) && !is_word(buf.char_before(at)) {
         return None;
@@ -171,7 +189,7 @@ pub fn word_at(buf: &Buffer, at: usize) -> Option<(usize, usize)> {
     while is_word(buf.char_at(to)) {
         to = buf.next_grapheme(to);
     }
-    (from < to).then_some((from, to))
+    (from < to).then_some(from..to)
 }
 
 /// The next (or previous) blank line, or the end (start) of the note.
@@ -244,8 +262,8 @@ mod tests {
     #[test]
     fn words_and_paragraphs() {
         let buf = Buffer::new("one two\n\nthree");
-        assert_eq!(word_at(&buf, 5), Some((4, 7)));
-        assert_eq!(word_at(&buf, 7), Some((4, 7)), "just after a word");
+        assert_eq!(word_at(&buf, 5), Some(4..7));
+        assert_eq!(word_at(&buf, 7), Some(4..7), "just after a word");
         assert_eq!(word_at(&buf, 8), None);
         assert_eq!(mv("one two\n\nthree", 0, Motion::ParagraphDown), 8);
         assert_eq!(mv("one two\n\nthree", 10, Motion::ParagraphUp), 8);

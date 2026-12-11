@@ -1,5 +1,5 @@
 //! What the view draws: the note in chunks of lines (one per top-level
-//! block, see [`Syntax::chunk_starts`]), each line a list of segments
+//! block, see [`Syntax::chunk_starts`](super::Syntax::chunk_starts)), each line a list of segments
 //! with a class, selection and carets. Plain text only: the view inserts
 //! segments as text nodes.
 //!
@@ -17,40 +17,52 @@ use super::buffer::Buffer;
 use super::syntax::Run;
 use crate::highlight::Class;
 
+/// What a segment is.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Mark {
+pub enum SegKind {
+    /// Text of the note.
     Text,
     /// A caret, before the segment's (empty) text.
     Caret {
+        /// The primary cursor's.
         primary: bool,
     },
     /// Text being composed by an input method: shown, not yet in the note.
     Preedit,
 }
 
+/// A piece of a line drawn one way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Seg {
     /// Byte offset of the text in its line.
     pub at: usize,
+    /// The text, to insert as a text node (never as HTML).
     pub text: String,
+    /// Its colour, if any.
     pub class: Option<Class>,
+    /// Inside a selection.
     pub selected: bool,
     /// Under a block caret (Vim's Normal mode).
     pub block: bool,
-    pub mark: Mark,
+    /// Text, a caret or preedit.
+    pub kind: SegKind,
 }
 
+/// One line of the note, without its line break.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Line {
+    /// Its segments, in order.
     pub segs: Vec<Seg>,
     /// The line break after the line is selected.
     pub eol_selected: bool,
 }
 
+/// Lines drawn together: a top-level block, or part of a long one.
 #[derive(Debug, Clone)]
 pub struct Chunk {
     /// Stable while the chunk's text is unchanged: a key for the view.
     pub id: u64,
+    /// Its lines; shared with the cache while no cursor is in it.
     pub lines: Arc<Vec<Line>>,
 }
 
@@ -63,14 +75,17 @@ impl PartialEq for Chunk {
 /// How carets look.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CaretStyle {
+    /// A thin bar between characters.
     #[default]
     Bar,
     /// The character under the caret highlighted (Vim Normal mode).
     Block,
 }
 
+/// How to draw.
 #[derive(Debug, Clone, Default)]
 pub struct Options<'a> {
+    /// How carets look.
     pub caret: CaretStyle,
     /// Text an input method is composing, at the primary caret.
     pub preedit: Option<&'a str>,
@@ -105,11 +120,6 @@ impl Layout {
         let rest = buf.slice(at, end);
         Some(buf.clamp(at + crate::utf16_to_byte(&rest, units)))
     }
-
-    /// The first line of chunk `chunk`.
-    pub fn first_line(&self, chunk: u64) -> Option<usize> {
-        self.first_line.get(&chunk).copied()
-    }
 }
 
 /// Chunks drawn last time, without cursors, by id: unchanged chunks cost
@@ -119,6 +129,10 @@ pub struct Cache {
     plain: HashMap<u64, Arc<Vec<Line>>>,
 }
 
+/// The note in chunks, ready to draw, and where each chunk starts. Chunks
+/// whose text and cursors are unchanged come from `cache` and compare
+/// equal to last time's, so a view can skip them.
+#[must_use]
 pub fn chunks(editor: &Editor, opts: &Options, cache: &mut Cache) -> (Vec<Chunk>, Layout) {
     let buf = editor.buffer();
     let starts = editor.syntax().chunk_starts(buf);
@@ -152,7 +166,8 @@ pub fn chunks(editor: &Editor, opts: &Options, cache: &mut Cache) -> (Vec<Chunk>
 }
 
 /// The lines cached for chunk `id`, if it was drawn last time.
-pub fn cached(cache: &Cache, id: u64) -> Option<Arc<Vec<Line>>> {
+#[cfg(test)]
+pub(crate) fn cached(cache: &Cache, id: u64) -> Option<Arc<Vec<Line>>> {
     cache.plain.get(&id).cloned()
 }
 
@@ -182,7 +197,7 @@ fn plain_lines(editor: &Editor, first: usize, end: usize) -> Vec<Line> {
                 class,
                 selected: false,
                 block: false,
-                mark: Mark::Text,
+                kind: SegKind::Text,
             });
             at = next;
         }
@@ -209,77 +224,103 @@ fn decorate(
     let touches = |s: &super::Selection| {
         (s.to() >= from && s.from() < to) || (end == buf.line_count() && s.head == buf.len())
     };
-    if !sels.all().iter().any(touches) {
+    if !sels.as_slice().iter().any(touches) {
         return None;
     }
-    let primary = sels.primary();
     let mut lines = plain.to_vec();
     for (k, line) in lines.iter_mut().enumerate() {
-        let n = first + k;
-        let (start, stop) = (buf.line_start(n), buf.line_end(n));
-        let next_start = buf.line_start(n + 1);
-        let mut cuts: Vec<usize> = Vec::new();
-        let mut selected: Vec<(usize, usize)> = Vec::new();
-        let mut carets: Vec<(usize, bool)> = Vec::new();
-        for s in sels.all() {
-            if !s.is_empty() {
-                let (a, b) = (s.from().max(start), s.to().min(stop));
-                if a < b {
-                    selected.push((a - start, b - start));
-                    cuts.extend([a - start, b - start]);
-                }
-                if s.from() <= stop && s.to() > stop && next_start > stop {
-                    line.eol_selected = true;
-                }
-            }
-            if s.head >= start && s.head <= stop {
-                let is_primary = *s == primary;
-                carets.push((s.head - start, is_primary));
-                cuts.push(s.head - start);
-                if opts.caret == CaretStyle::Block {
-                    let next = buf.next_grapheme(s.head).min(stop).max(s.head) - start;
-                    cuts.push(next);
-                }
-            }
-        }
-        if cuts.is_empty() && !line.eol_selected {
-            continue;
-        }
-        let mut segs = split_at(&line.segs, &cuts);
-        for seg in &mut segs {
-            let (a, b) = (seg.at, seg.at + seg.text.len());
-            seg.selected = selected.iter().any(|&(f, t)| f <= a && b <= t && a < b);
-            if opts.caret == CaretStyle::Block {
-                seg.block = carets.iter().any(|&(c, _)| c == a) && a < b;
-            }
-        }
-        // Carets go in as empty segments, before the text at their place.
-        carets.sort();
-        carets.dedup();
-        for (c, is_primary) in carets.into_iter().rev() {
-            let i = segs.iter().position(|s| s.at >= c).unwrap_or(segs.len());
-            if opts.caret == CaretStyle::Bar || i == segs.len() {
-                segs.insert(i, caret_seg(c, is_primary));
-            } else if is_primary {
-                segs.insert(i, caret_seg(c, true));
-            }
-            if is_primary && let Some(p) = opts.preedit.filter(|p| !p.is_empty()) {
-                segs.insert(
-                    i + 1,
-                    Seg {
-                        at: c,
-                        text: p.to_owned(),
-                        class: None,
-                        selected: false,
-                        block: false,
-                        mark: Mark::Preedit,
-                    },
-                );
-            }
-        }
-        line.segs = segs;
+        decorate_line(editor, first + k, line, opts);
     }
     Some(lines)
+}
+
+/// What the cursors do to one line: selected ranges and carets, as
+/// offsets in the line.
+#[derive(Default)]
+struct LineMarks {
+    /// Where segments must be cut.
+    cuts: Vec<usize>,
+    selected: Vec<(usize, usize)>,
+    /// Caret offsets, and whether each is the primary.
+    carets: Vec<(usize, bool)>,
+    eol_selected: bool,
+}
+
+fn line_marks(editor: &Editor, n: usize, opts: &Options) -> LineMarks {
+    let buf = editor.buffer();
+    let sels = editor.selections();
+    let primary = sels.primary();
+    let (start, stop) = (buf.line_start(n), buf.line_end(n));
+    let next_start = buf.line_start(n + 1);
+    let mut m = LineMarks::default();
+    for s in sels.as_slice() {
+        if !s.is_empty() {
+            let (a, b) = (s.from().max(start), s.to().min(stop));
+            if a < b {
+                m.selected.push((a - start, b - start));
+                m.cuts.extend([a - start, b - start]);
+            }
+            if s.from() <= stop && s.to() > stop && next_start > stop {
+                m.eol_selected = true;
+            }
+        }
+        if s.head >= start && s.head <= stop {
+            m.carets.push((s.head - start, *s == primary));
+            m.cuts.push(s.head - start);
+            if opts.caret == CaretStyle::Block {
+                let next = buf.next_grapheme(s.head).min(stop).max(s.head) - start;
+                m.cuts.push(next);
+            }
+        }
+    }
+    m
+}
+
+/// Line `n` (drawn as `line`) with its selections and carets.
+fn decorate_line(editor: &Editor, n: usize, line: &mut Line, opts: &Options) {
+    let LineMarks {
+        cuts,
+        selected,
+        mut carets,
+        eol_selected,
+    } = line_marks(editor, n, opts);
+    line.eol_selected |= eol_selected;
+    if cuts.is_empty() && !line.eol_selected {
+        return;
+    }
+    let mut segs = split_at(&line.segs, &cuts);
+    for seg in &mut segs {
+        let (a, b) = (seg.at, seg.at + seg.text.len());
+        seg.selected = selected.iter().any(|&(f, t)| f <= a && b <= t && a < b);
+        if opts.caret == CaretStyle::Block {
+            seg.block = carets.iter().any(|&(c, _)| c == a) && a < b;
+        }
+    }
+    // Carets go in as empty segments, before the text at their place.
+    carets.sort_unstable();
+    carets.dedup();
+    for (c, is_primary) in carets.into_iter().rev() {
+        let i = segs.iter().position(|s| s.at >= c).unwrap_or(segs.len());
+        if opts.caret == CaretStyle::Bar || i == segs.len() {
+            segs.insert(i, caret_seg(c, is_primary));
+        } else if is_primary {
+            segs.insert(i, caret_seg(c, true));
+        }
+        if is_primary && let Some(p) = opts.preedit.filter(|p| !p.is_empty()) {
+            segs.insert(
+                i + 1,
+                Seg {
+                    at: c,
+                    text: p.to_owned(),
+                    class: None,
+                    selected: false,
+                    block: false,
+                    kind: SegKind::Preedit,
+                },
+            );
+        }
+    }
+    line.segs = segs;
 }
 
 fn caret_seg(at: usize, primary: bool) -> Seg {
@@ -289,7 +330,7 @@ fn caret_seg(at: usize, primary: bool) -> Seg {
         class: None,
         selected: false,
         block: false,
-        mark: Mark::Caret { primary },
+        kind: SegKind::Caret { primary },
     }
 }
 
@@ -319,14 +360,15 @@ fn split_at(segs: &[Seg], cuts: &[usize]) -> Vec<Seg> {
 }
 
 /// Each line's text, rebuilt from its segments (for tests).
-pub fn line_texts(chunks: &[Chunk]) -> Vec<String> {
+#[cfg(test)]
+pub(crate) fn line_texts(chunks: &[Chunk]) -> Vec<String> {
     chunks
         .iter()
         .flat_map(|c| c.lines.iter())
         .map(|l| {
             l.segs
                 .iter()
-                .filter(|s| s.mark == Mark::Text)
+                .filter(|s| s.kind == SegKind::Text)
                 .map(|s| s.text.as_str())
                 .collect()
         })

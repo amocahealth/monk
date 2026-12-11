@@ -22,8 +22,11 @@ use crate::highlight::{self, Class};
 /// A run of text with one class: bytes `from..to` of the note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Run {
+    /// First byte.
     pub from: usize,
+    /// Byte after the last.
     pub to: usize,
+    /// How it is coloured.
     pub class: Class,
 }
 
@@ -42,6 +45,7 @@ struct Region {
     tree: Option<Tree>,
 }
 
+/// The note's Markdown syntax, kept up to date region by region.
 pub struct Syntax {
     parser: Parser,
     regions: Vec<Region>,
@@ -336,6 +340,7 @@ const BLOCK_TAGS: &[&str] = &[
 ];
 
 impl Syntax {
+    /// The syntax of `buf`, parsed whole.
     pub fn new(buf: &Buffer) -> Syntax {
         let mut s = Syntax {
             parser: parser(&tree_sitter_md::LANGUAGE.into()),
@@ -379,7 +384,8 @@ impl Syntax {
     }
 
     /// Every region's tree as S-expressions (for tests).
-    pub fn sexp(&self) -> String {
+    #[cfg(test)]
+    pub(crate) fn sexp(&self) -> String {
         self.regions
             .iter()
             .map(|r| {
@@ -393,7 +399,7 @@ impl Syntax {
     }
 
     /// Lines where a drawing chunk starts: every top-level block (a
-    /// paragraph, a list, a code block), and every [`CHUNK_LINES`] lines
+    /// paragraph, a list, a code block), and every 64 lines
     /// inside a longer one. Always starts with 0.
     pub fn chunk_starts(&self, buf: &Buffer) -> Vec<usize> {
         let mut starts = vec![0];

@@ -10,6 +10,7 @@ use super::EditError;
 use super::change::ChangeSet;
 use crate::Change;
 
+/// The note's text, as a rope.
 #[derive(Debug, Clone)]
 pub struct Buffer {
     rope: Rope,
@@ -18,6 +19,7 @@ pub struct Buffer {
 }
 
 impl Buffer {
+    /// A buffer holding `text`.
     pub fn new(text: &str) -> Buffer {
         Buffer {
             rope: Rope::from_str(text),
@@ -25,18 +27,22 @@ impl Buffer {
         }
     }
 
+    /// The rope itself, to read it in chunks.
     pub fn rope(&self) -> &Rope {
         &self.rope
     }
 
+    /// A number bumped by every change: equal numbers, equal text.
     pub fn rev(&self) -> u64 {
         self.rev
     }
 
+    /// Length in bytes.
     pub fn len(&self) -> usize {
         self.rope.len_bytes()
     }
 
+    /// No text at all.
     pub fn is_empty(&self) -> bool {
         self.rope.len_bytes() == 0
     }
@@ -56,6 +62,7 @@ impl Buffer {
         self.rope.byte_to_line(byte.min(self.len()))
     }
 
+    /// Where line `line` starts (the text's end past the last line).
     pub fn line_start(&self, line: usize) -> usize {
         if line >= self.line_count() {
             return self.len();
@@ -100,6 +107,7 @@ impl Buffer {
         (at < self.len()).then(|| self.rope.byte(at))
     }
 
+    /// The character starting at `at`, if any.
     pub fn char_at(&self, at: usize) -> Option<char> {
         if at >= self.len() {
             return None;
@@ -107,6 +115,7 @@ impl Buffer {
         Some(self.rope.char(self.rope.byte_to_char(at)))
     }
 
+    /// The character ending at `at`, if any.
     pub fn char_before(&self, at: usize) -> Option<char> {
         if at == 0 || at > self.len() {
             return None;

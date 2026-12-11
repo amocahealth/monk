@@ -7,7 +7,9 @@ use crate::Change;
 /// Which side of text inserted exactly at a position the position ends on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Assoc {
+    /// Before the inserted text.
     Before,
+    /// After it.
     After,
 }
 
@@ -19,6 +21,7 @@ impl ChangeSet {
     /// Sort `changes` and drop the ones that change nothing. Changes that
     /// overlap are merged into one: the later one's text is kept after
     /// the earlier one's.
+    #[must_use]
     pub fn new(mut changes: Vec<Change>) -> ChangeSet {
         changes.retain(|c| c.from < c.to || !c.insert.is_empty());
         changes.sort_by_key(|c| (c.from, c.to));
@@ -35,23 +38,24 @@ impl ChangeSet {
         ChangeSet(out)
     }
 
+    /// Just `change` (none if it changes nothing).
+    #[must_use]
     pub fn single(change: Change) -> ChangeSet {
         ChangeSet::new(vec![change])
     }
 
+    /// It changes nothing.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
+    /// The changes, sorted and apart, against the text before.
     pub fn changes(&self) -> &[Change] {
         &self.0
     }
 
-    pub fn into_changes(self) -> Vec<Change> {
-        self.0
-    }
-
     /// Where `pos` (in the text before) is in the text after.
+    #[must_use]
     pub fn map_pos(&self, pos: usize, assoc: Assoc) -> usize {
         let mut delta: isize = 0;
         for c in &self.0 {
@@ -78,6 +82,7 @@ impl ChangeSet {
 
     /// The changes that undo these, against the text after them. `old`
     /// is the text before.
+    #[must_use]
     pub fn invert(&self, old: &Buffer) -> ChangeSet {
         let mut delta: isize = 0;
         let mut out = Vec::with_capacity(self.0.len());

@@ -24,9 +24,13 @@ pub use motion::Motion;
 pub use selection::{Selection, Selections};
 pub use syntax::Syntax;
 
+use std::ops::Range;
+
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::Change;
+use history::History;
+use motion::{move_sel, word_at};
 
 /// What the editor can be told to do; keys and menus map onto these.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,27 +55,43 @@ pub enum Command {
     Tab,
     /// Shift+Tab: outdent the lines.
     Outdent,
+    /// Delete the selection, or the grapheme before each caret.
     Backspace,
+    /// Delete the selection, or the grapheme after each caret.
     Delete,
+    /// Delete to the start of the word before each caret.
     DeleteWordBack,
+    /// Delete to the end of the word after each caret.
     DeleteWordForward,
+    /// Delete the lines the cursors are on.
     DeleteLine,
+    /// Move every cursor.
     Move {
+        /// Where to.
         motion: Motion,
+        /// Keep each anchor (Shift): select as it moves.
         extend: bool,
     },
+    /// Alt+Up/Down: swap the cursors' lines with the line above or below.
     MoveLines {
+        /// Up rather than down.
         up: bool,
     },
+    /// Copy the cursors' lines below themselves; the cursors go to the copy.
     DuplicateLines,
+    /// One more cursor on the line above or below the outermost one.
     AddCursor {
+        /// Above rather than below.
         above: bool,
     },
     /// Select the word at the cursor; then add the next match of the
     /// selection as a new cursor.
     SelectNext,
+    /// A cursor on every match of the selection (or the word at it).
     SelectAllMatches,
+    /// One cursor per line of each multi-line selection.
     SplitIntoLines,
+    /// Select the whole note.
     SelectAll,
     /// Extend each selection to whole lines (and the next line when it is
     /// one already).
@@ -81,16 +101,21 @@ pub enum Command {
     Collapse,
     /// A click: `count` 2 selects the word, 3 the line.
     Click {
+        /// The byte offset clicked.
         at: usize,
+        /// With Shift, Alt or neither.
         how: Click,
+        /// 1, 2 or 3 for a single, double or triple click.
         count: u8,
     },
     /// A drag from the last click: the primary's head goes to `at`.
     Drag {
+        /// The byte offset under the pointer.
         at: usize,
     },
 }
 
+/// What kind of click a [`Command::Click`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Click {
     /// One cursor here.
@@ -105,6 +130,7 @@ pub enum Click {
 pub type Edits = Vec<ChangeSet>;
 
 /// `text` with `edits` applied in order (what the app does to its copy).
+#[must_use]
 pub fn apply_edits(text: &str, edits: &[ChangeSet]) -> String {
     let mut out = text.to_owned();
     for cs in edits {
@@ -113,6 +139,7 @@ pub fn apply_edits(text: &str, edits: &[ChangeSet]) -> String {
     out
 }
 
+/// A note being edited: its text, cursors, undo history and syntax.
 #[derive(Debug, Clone)]
 pub struct Editor {
     buf: Buffer,
@@ -121,10 +148,8 @@ pub struct Editor {
     syntax: Syntax,
 }
 
-use history::History;
-use motion::{move_sel, word_at};
-
 impl Editor {
+    /// An editor over `text`, the caret at its start.
     pub fn new(text: &str) -> Editor {
         let buf = Buffer::new(text);
         let syntax = Syntax::new(&buf);
@@ -136,26 +161,32 @@ impl Editor {
         }
     }
 
+    /// The text.
     pub fn buffer(&self) -> &Buffer {
         &self.buf
     }
 
+    /// The cursors.
     pub fn selections(&self) -> &Selections {
         &self.sels
     }
 
+    /// The Markdown syntax of the text.
     pub fn syntax(&self) -> &Syntax {
         &self.syntax
     }
 
+    /// The text, copied out.
     pub fn text(&self) -> String {
         self.buf.to_string()
     }
 
+    /// There is a step to undo.
     pub fn can_undo(&self) -> bool {
         self.history.can_undo()
     }
 
+    /// There is a step to redo.
     pub fn can_redo(&self) -> bool {
         self.history.can_redo()
     }
@@ -167,10 +198,13 @@ impl Editor {
         self.history.seal();
     }
 
+    /// Edits until the matching [`Editor::end_group`] are one undo step
+    /// (Vim's Insert mode). Groups nest.
     pub fn begin_group(&mut self) {
         self.history.begin_group();
     }
 
+    /// Close the group [`Editor::begin_group`] opened.
     pub fn end_group(&mut self) {
         self.history.end_group();
     }
@@ -179,6 +213,7 @@ impl Editor {
     /// where `after` says, given the change set made. Every change must
     /// lie inside the text, run forwards and fall on `char` boundaries;
     /// otherwise nothing changes.
+    #[must_use = "the edits keep the host's copy of the text in step"]
     pub fn edit(
         &mut self,
         changes: Vec<Change>,
@@ -219,6 +254,7 @@ impl Editor {
 
     /// A change from outside the editor (a property edit, the agent):
     /// undoable, and the cursors move with it.
+    #[must_use = "the edits keep the host's copy of the text in step"]
     pub fn apply_external(&mut self, change: Change, now_ms: u64) -> Result<Edits, EditError> {
         self.buf.check(&change)?;
         Ok(self.commit_mapped(vec![change], now_ms))
@@ -234,6 +270,7 @@ impl Editor {
 
     /// The note changed on disk: become `text` as one undoable change,
     /// the cursors kept where they were as far as they can be.
+    #[must_use = "the edits keep the host's copy of the text in step"]
     pub fn reload(&mut self, text: &str, now_ms: u64) -> Edits {
         if self.buf.is(text) {
             return Vec::new();
@@ -242,6 +279,8 @@ impl Editor {
         self.commit_mapped(vec![change], now_ms)
     }
 
+    /// Take back the last step; the cursors go back to where they were.
+    #[must_use = "the edits keep the host's copy of the text in step"]
     pub fn undo(&mut self) -> Edits {
         let Some((sets, sels)) = self.history.undo() else {
             return Vec::new();
@@ -249,6 +288,8 @@ impl Editor {
         self.replay(sets, sels)
     }
 
+    /// Make the last undone step again.
+    #[must_use = "the edits keep the host's copy of the text in step"]
     pub fn redo(&mut self) -> Edits {
         let Some((sets, sels)) = self.history.redo() else {
             return Vec::new();
@@ -267,6 +308,7 @@ impl Editor {
     }
 
     /// Run `cmd`. `now_ms` groups typing into undo steps.
+    #[must_use = "the edits keep the host's copy of the text in step"]
     pub fn run(&mut self, cmd: Command, now_ms: u64) -> Edits {
         match cmd {
             Command::Insert(text) => self.insert(&text, now_ms),
@@ -274,19 +316,7 @@ impl Editor {
                 self.replace_before(delete, &insert, now_ms)
             }
             Command::Newline => self.newline(now_ms),
-            Command::Tab => {
-                let indent_lines = self.sels.all().iter().any(|s| {
-                    !s.is_empty() || {
-                        let line = self.buf.line_text(self.buf.line_of(s.head));
-                        crate::blocks::list_marker_len(line.trim_start()).is_some()
-                    }
-                });
-                if indent_lines {
-                    self.indent(true, now_ms)
-                } else {
-                    self.insert("\t", now_ms)
-                }
-            }
+            Command::Tab => self.tab(now_ms),
             Command::Outdent => self.indent(false, now_ms),
             Command::Backspace => self.delete_by(now_ms, |buf, at| (buf.prev_grapheme(at), at)),
             Command::Delete => self.delete_by(now_ms, |buf, at| (at, buf.next_grapheme(at))),
@@ -300,10 +330,7 @@ impl Editor {
             }),
             Command::DeleteLine => self.delete_lines(now_ms),
             Command::Move { motion, extend } => {
-                self.sels = self
-                    .sels
-                    .map_each(&self.buf, |s| move_sel(&self.buf, s, motion, extend));
-                self.history.seal();
+                self.move_carets(motion, extend);
                 Vec::new()
             }
             Command::MoveLines { up } => self.move_lines(up, now_ms),
@@ -329,25 +356,11 @@ impl Editor {
                 Vec::new()
             }
             Command::SelectLine => {
-                let buf = &self.buf;
-                // Up to the start of the line after the selection's end:
-                // whole lines already selected take the next one too.
-                self.sels = self.sels.map_each(buf, |s| {
-                    let first = buf.line_of(s.from());
-                    let last = buf.line_of(s.to());
-                    Selection::new(buf.line_start(first), buf.line_start(last + 1))
-                });
-                self.history.seal();
+                self.select_line();
                 Vec::new()
             }
             Command::Collapse => {
-                let p = self.sels.primary();
-                let caret = if self.sels.len() > 1 {
-                    p
-                } else {
-                    Selection::caret(p.head)
-                };
-                self.set_selections(vec![caret], 0);
+                self.collapse();
                 Vec::new()
             }
             Command::Click { at, how, count } => {
@@ -355,18 +368,68 @@ impl Editor {
                 Vec::new()
             }
             Command::Drag { at } => {
-                let mut all = self.sels.all().to_vec();
-                let i = self.sels.primary_index();
-                all[i].head = at;
-                all[i].goal = None;
-                self.set_selections(all, i);
+                self.drag(at);
                 Vec::new()
             }
         }
     }
 
+    /// Tab indents list items and selected lines; elsewhere it types a
+    /// tab.
+    fn tab(&mut self, now_ms: u64) -> Edits {
+        let indent_lines = self.sels.as_slice().iter().any(|s| {
+            !s.is_empty() || {
+                let line = self.buf.line_text(self.buf.line_of(s.head));
+                crate::blocks::list_marker_len(line.trim_start()).is_some()
+            }
+        });
+        if indent_lines {
+            self.indent(true, now_ms)
+        } else {
+            self.insert("\t", now_ms)
+        }
+    }
+
+    fn move_carets(&mut self, motion: Motion, extend: bool) {
+        self.sels = self
+            .sels
+            .map_each(&self.buf, |s| move_sel(&self.buf, s, motion, extend));
+        self.history.seal();
+    }
+
+    /// Up to the start of the line after each selection's end: whole
+    /// lines already selected take the next one too.
+    fn select_line(&mut self) {
+        let buf = &self.buf;
+        self.sels = self.sels.map_each(buf, |s| {
+            let first = buf.line_of(s.from());
+            let last = buf.line_of(s.to());
+            Selection::new(buf.line_start(first), buf.line_start(last + 1))
+        });
+        self.history.seal();
+    }
+
+    fn collapse(&mut self) {
+        let p = self.sels.primary();
+        let caret = if self.sels.len() > 1 {
+            p
+        } else {
+            Selection::caret(p.head)
+        };
+        self.set_selections(vec![caret], 0);
+    }
+
+    /// The primary's head follows a drag.
+    fn drag(&mut self, at: usize) {
+        let mut all = self.sels.as_slice().to_vec();
+        let i = self.sels.primary_index();
+        all[i].head = at;
+        all[i].goal = None;
+        self.set_selections(all, i);
+    }
+
     fn insert(&mut self, text: &str, now_ms: u64) -> Edits {
-        let sels = self.sels.all().to_vec();
+        let sels = self.sels.as_slice().to_vec();
         // Pasted text takes the note's line breaks.
         let unix = text.replace("\r\n", "\n").replace('\r', "\n");
         let lines: Vec<&str> = unix.split('\n').collect();
@@ -395,7 +458,7 @@ impl Editor {
         let text = self.buf.with_eol(insert);
         let changes = self
             .sels
-            .all()
+            .as_slice()
             .iter()
             .map(|s| {
                 let mut from = s.from();
@@ -431,7 +494,7 @@ impl Editor {
     ) -> Edits {
         let changes = self
             .sels
-            .all()
+            .as_slice()
             .iter()
             .map(|s| {
                 let (from, to) = if s.is_empty() {
@@ -449,7 +512,7 @@ impl Editor {
         let eol = self.buf.eol();
         let changes = self
             .sels
-            .all()
+            .as_slice()
             .iter()
             .map(|s| {
                 let line = self.buf.line_of(s.from());
@@ -472,7 +535,7 @@ impl Editor {
     /// The lines the cursors are on, each once, as `(first, last)` runs.
     fn line_runs(&self) -> Vec<(usize, usize)> {
         let mut runs: Vec<(usize, usize)> = Vec::new();
-        for s in self.sels.all() {
+        for s in self.sels.as_slice() {
             let first = self.buf.line_of(s.from());
             let mut last = self.buf.line_of(s.to());
             // A selection ending at a line's start does not take that line.
@@ -635,7 +698,7 @@ impl Editor {
     }
 
     fn add_cursor(&mut self, above: bool) {
-        let all = self.sels.all();
+        let all = self.sels.as_slice();
         let edge = if above { all.first() } else { all.last() };
         let Some(edge) = edge.copied() else { return };
         let moved = move_sel(
@@ -661,7 +724,7 @@ impl Editor {
             Click::Set => {
                 let sel = match count {
                     2 => word_at(&self.buf, at)
-                        .map_or(Selection::caret(at), |(f, t)| Selection::new(f, t)),
+                        .map_or(Selection::caret(at), |w| Selection::new(w.start, w.end)),
                     n if n >= 3 => {
                         let line = self.buf.line_of(at);
                         Selection::new(self.buf.line_start(line), self.buf.line_start(line + 1))
@@ -671,13 +734,13 @@ impl Editor {
                 self.set_selections(vec![sel], 0);
             }
             Click::Extend => {
-                let mut all = self.sels.all().to_vec();
+                let mut all = self.sels.as_slice().to_vec();
                 let i = self.sels.primary_index();
                 all[i].head = at;
                 self.set_selections(all, i);
             }
             Click::Add => {
-                let all = self.sels.all();
+                let all = self.sels.as_slice();
                 if all.len() > 1
                     && let Some(i) = all.iter().position(|s| s.is_empty() && s.head == at)
                 {
@@ -695,14 +758,14 @@ impl Editor {
         }
     }
 
-    /// The primary's text, or the word under it.
-    fn needle(&self) -> Option<(String, Option<(usize, usize)>)> {
+    /// The primary's text, or the word under it (and where it is).
+    fn needle(&self) -> Option<(String, Option<Range<usize>>)> {
         let p = self.sels.primary();
         if !p.is_empty() {
             return Some((self.buf.slice(p.from(), p.to()), None));
         }
-        let (f, t) = word_at(&self.buf, p.head)?;
-        Some((self.buf.slice(f, t), Some((f, t))))
+        let word = word_at(&self.buf, p.head)?;
+        Some((self.buf.slice(word.start, word.end), Some(word)))
     }
 
     fn select_next(&mut self) {
@@ -714,7 +777,7 @@ impl Editor {
             let buf = &self.buf;
             self.sels = self.sels.map_each(buf, |s| {
                 if s.is_empty() {
-                    word_at(buf, s.head).map_or(s, |(f, t)| Selection::new(f, t))
+                    word_at(buf, s.head).map_or(s, |w| Selection::new(w.start, w.end))
                 } else {
                     s
                 }
@@ -723,8 +786,8 @@ impl Editor {
             return;
         }
         let text = self.buf.to_string();
-        let start = self.sels.all().last().map_or(0, Selection::to);
-        let taken = |f: usize| self.sels.all().iter().any(|s| s.from() == f);
+        let start = self.sels.as_slice().last().map_or(0, Selection::to);
+        let taken = |f: usize| self.sels.as_slice().iter().any(|s| s.from() == f);
         let found = text[start..]
             .match_indices(&needle)
             .map(|(i, _)| start + i)
@@ -759,7 +822,7 @@ impl Editor {
 
     fn split_into_lines(&mut self) {
         let mut all = Vec::new();
-        for s in self.sels.all() {
+        for s in self.sels.as_slice() {
             let (first, last) = (self.buf.line_of(s.from()), self.buf.line_of(s.to()));
             if first == last {
                 all.push(*s);
@@ -776,13 +839,6 @@ impl Editor {
         }
         let primary = all.len().saturating_sub(1);
         self.set_selections(all, primary);
-    }
-}
-
-impl Selection {
-    fn with_goal(mut self, goal: Option<usize>) -> Selection {
-        self.goal = goal;
-        self
     }
 }
 
