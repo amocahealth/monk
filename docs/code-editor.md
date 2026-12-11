@@ -1,11 +1,14 @@
 # The code editor
 
-Code files in a vault open in Monk's code editor: Rust, Python,
-TypeScript, a `Makefile`, a log. It is built on the same Rust editor engine
-as source mode ([ADR 0023](adr/0023-rust-editor-engine.md)) and colours
-code with tree-sitter ([ADR 0027](adr/0027-code-intelligence.md)). Language
-servers, opening folders that are not vaults, and extensions from Open VSX
-are next ([PLAN.md](../PLAN.md), the code editor phase).
+Code files open in Monk's code editor: Rust, Python, TypeScript, a
+`Makefile`, a log. They can be in a vault, or in any folder opened as a
+project ([app.md](app.md#projects), [ADR 0026](adr/0026-projects.md)), which
+adds a `.gitignore`-aware file tree and search and replace across files.
+The editor is built on the same Rust editor engine as source mode
+([ADR 0023](adr/0023-rust-editor-engine.md)) and colours code with
+tree-sitter ([ADR 0027](adr/0027-code-intelligence.md)). Language servers
+and extensions from Open VSX are next ([PLAN.md](../PLAN.md), the code
+editor phase).
 
 ## Which files
 
@@ -102,3 +105,6 @@ always inserted as text, never as HTML.
 | `crates/monk-editor/src/find.rs` | Find and replace |
 | `crates/monk-editor/src/code.rs` | The code editor's model: keys, the hidden textarea, clicks, find, the window of lines |
 | `crates/monk-desktop/src/ui/code.rs`, `actions/code.rs` | The view and its events |
+| `crates/monk-vault/src/project.rs` | A project's file list, following `.gitignore`, and the watcher's ignore rules |
+| `crates/monk-app/src/project.rs`, `grep.rs` | A project's state folder and workspace trust; search and reviewed replace across files |
+| `crates/monk-desktop/src/ui/search.rs`, `actions/search.rs` | A project's Search pane |

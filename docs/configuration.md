@@ -106,6 +106,26 @@ format = "YYYYMMDDHHmm"
 reading = "MATCH (n:Note)-[:TAGGED]->(:Tag {name: 'book'}) RETURN n.id AS id"  # `monk map --query reading`
 ```
 
+## Trusted folders (`trust.toml`)
+
+Language servers run code from the folder they serve (build scripts,
+procedural macros), so they start only in a folder you trust
+([ADR 0026](adr/0026-projects.md)). The list is in the user's config folder,
+beside `recent.json`; trusting a folder trusts what is inside it.
+
+```toml
+trusted = ["/home/me/code/app"]   # canonical paths
+```
+
+## Projects (the data folder)
+
+A folder without `.monk/` opens as a project, and Monk keeps its layout,
+bookmarks, history and trash in the user's data folder instead of the
+folder: `projects/<hash>/` under `$MONK_DATA_DIR`, else
+`$XDG_DATA_HOME/monk/`, `~/.local/share/monk/` (Linux),
+`~/Library/Application Support/monk/` (macOS) or `%LOCALAPPDATA%\monk\`
+(Windows). See [app.md](app.md#projects).
+
 ## Appearance (`appearance.toml`)
 
 The desktop app's look is the same for every vault, so it is kept in the

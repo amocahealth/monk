@@ -100,12 +100,19 @@ those whose target would change. Before any of these writes, the version
 being replaced goes to `monk_vault::history` (`.monk/history/`, [ADR
 0008](adr/0008-history-snapshots.md)).
 
+A folder opened as a project (`Vault::open_project`, [ADR
+0026](adr/0026-projects.md)) takes the same paths, but its history, trash and
+trash log live in its state folder in the user's data folder, so nothing but
+the user's edits is written into it. `Vault::replace` writes a reviewed
+replace across files the same way: hash-checked, history first.
+
 ### Watching (`monk watch`)
 
 `monk_vault::VaultWatcher` wraps the platform file watcher (`notify`). It drops
 events under `.monk/`, which matters because Relate writes there on every sync
 and would otherwise re-trigger the watcher forever. It also drops other state
-folders and editor noise, and hands out debounced batches. Each batch triggers
+folders and editor noise (and, for a project, paths its own `.gitignore`
+covers), and hands out debounced batches. Each batch triggers
 the same `index_vault` as `monk index`: a full scan, with unchanged notes
 skipped by hash. Monk doesn't trust individual events, because editors save in
 very different ways (atomic rename, truncate-and-write, swap files); re-scanning

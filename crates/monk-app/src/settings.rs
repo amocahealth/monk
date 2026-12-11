@@ -46,6 +46,12 @@ impl Section {
         Section::About,
     ];
 
+    /// Whether the page is there in a project, which has no
+    /// `.monk/config.toml` (docs/adr/0026): only the app-wide pages are.
+    pub fn in_project(self) -> bool {
+        matches!(self, Section::Appearance | Section::About)
+    }
+
     /// The page's name in the view.
     pub fn label(self) -> &'static str {
         match self {

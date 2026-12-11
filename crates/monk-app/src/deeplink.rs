@@ -70,7 +70,7 @@ pub fn parse(url: &str, recent: &Recent) -> Result<DeepLink, LinkError> {
     let key = vault.filter(|v| !v.is_empty()).ok_or(LinkError::NoVault)?;
     let found = recent
         .find(&key)
-        .filter(|v| v.exists())
+        .filter(|v| v.kind == crate::recent::FolderKind::Vault && v.exists())
         .ok_or_else(|| LinkError::UnknownVault(key.clone()))?;
     let note = match note.filter(|n| !n.is_empty()) {
         None => None,

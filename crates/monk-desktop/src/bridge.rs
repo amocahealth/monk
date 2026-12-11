@@ -31,6 +31,15 @@ pub(crate) fn refocus() {
     );
 }
 
+/// Focus the Search pane's field, its text selected, once it is drawn:
+/// Ctrl+Shift+F works whether the pane was showing or not.
+pub(crate) fn focus_search() {
+    document::eval(
+        "setTimeout(() => { const f = document.querySelector('.panel input.search'); \
+           if (f) { f.focus(); f.select(); } }, 0);",
+    );
+}
+
 /// Once per page: a key pressed while focus is on the page body (the
 /// focused element went away, as a button does when what it did removes
 /// it) is given to the window's root, so the shortcuts and Escape still

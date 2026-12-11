@@ -34,8 +34,16 @@ pub const COMMANDS: &[Command] = &[
     c("daily.open", "Open today's daily note", "Mod+D"),
     c("note.save", "Save the note now", "Mod+S"),
     c("source.toggle", "Toggle source mode", "Mod+E"),
-    c("search.open", "Search the vault", "Mod+Shift+F"),
-    c("vault.switch", "Open another vault", "Mod+Shift+O"),
+    c(
+        "search.open",
+        "Search the vault, or across files",
+        "Mod+Shift+F",
+    ),
+    c(
+        "vault.switch",
+        "Open another vault or folder",
+        "Mod+Shift+O",
+    ),
     c("settings.open", "Open settings", "Mod+,"),
     c(
         "settings.ai",
@@ -88,6 +96,27 @@ pub const COMMANDS: &[Command] = &[
     c("settings.appearance", "Open appearance settings", ""),
     c("agent.open", "Ask the agent", "Mod+Shift+A"),
 ];
+
+/// Commands that need a vault's notes, graph or agent: a project
+/// (docs/adr/0026) leaves them out of the palette, and their keys do
+/// nothing there.
+pub const VAULT_ONLY: &[&str] = &[
+    "note.new",
+    "daily.open",
+    "settings.ai",
+    "pane.backlinks",
+    "pane.outgoing",
+    "pane.mentions",
+    "pane.tags",
+    "note.random",
+    "graph.open",
+    "agent.open",
+];
+
+/// Whether command `id` works in a project.
+pub fn in_project(id: &str) -> bool {
+    !VAULT_ONLY.contains(&id)
+}
 
 /// The command with id `id`.
 pub fn find(id: &str) -> Option<&'static Command> {

@@ -36,9 +36,9 @@ use crate::ui::vaults::RecentStore;
 /// packages install the same design as the desktop entry's icon.
 pub const APP_ICON: &[u8] = include_bytes!("../packaging/icons/hicolor/64x64/apps/monk.png");
 
-const USAGE: &str = "usage: monk-app [VAULT | monk://open?vault=NAME&note=PATH]\n\
-    Opens the Monk vault at VAULT, else $MONK_VAULT, else the vault around the current folder,\n\
-    else a window to pick or make one.";
+const USAGE: &str = "usage: monk-app [FOLDER | monk://open?vault=NAME&note=PATH]\n\
+    Opens FOLDER: a Monk vault, or any other folder as a project. Else $MONK_VAULT,\n\
+    else the vault around the current folder, else a window to pick or make one.";
 
 /// What the window shows first.
 #[derive(Debug, PartialEq)]
@@ -87,7 +87,7 @@ fn main() -> ExitCode {
         }
     };
     if let Err(e) = recent.touch(&root) {
-        eprintln!("monk-app: cannot remember this vault: {e}");
+        eprintln!("monk-app: cannot remember this folder: {e}");
     }
     let name = session.name.clone();
     let look = theme_css(recent.dir(), Some(&root));

@@ -13,6 +13,7 @@ publish.workspace = true
 monk-core.workspace = true
 blake3.workspace = true
 chrono.workspace = true
+ignore.workspace = true
 notify.workspace = true
 regex.workspace = true
 serde.workspace = true

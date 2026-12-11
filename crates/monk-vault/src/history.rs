@@ -74,6 +74,14 @@ impl History {
         }
     }
 
+    /// The store in `dir` (a project's, kept outside its folder).
+    pub fn at(dir: impl Into<PathBuf>) -> Self {
+        History {
+            dir: dir.into(),
+            latest: Mutex::new(None),
+        }
+    }
+
     /// Save `bytes` as the content of `path`, unless it is already the
     /// latest snapshot of that path. Returns whether a snapshot was added.
     pub fn snapshot(&self, path: &str, bytes: &[u8], reason: &str) -> Result<bool, HistoryError> {

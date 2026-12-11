@@ -1,8 +1,9 @@
 //! What the side panes show for the open note: outgoing links, unlinked
 //! mentions and saved versions (with restore). Also bookmarks
 //! (`.monk/bookmarks.toml`) and the recently opened notes
-//! (`.monk/workspace.json`). Those two are Monk's own files, not vault
-//! notes, so they are written here directly (atomically), not as patches.
+//! (`.monk/workspace.json`; a project keeps both in its state folder,
+//! docs/adr/0026). Those two are Monk's own files, not vault notes, so they
+//! are written here directly (atomically), not as patches.
 
 use std::path::PathBuf;
 
@@ -131,7 +132,7 @@ impl App {
     }
 
     fn monk_file(&self, name: &str) -> PathBuf {
-        self.root().join(monk_core::MONK_DIR).join(name)
+        self.state_dir().join(name)
     }
 
     /// Bookmarked files, in the order they were added.
