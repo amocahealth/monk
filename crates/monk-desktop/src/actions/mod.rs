@@ -6,7 +6,6 @@ use std::mem::DropGuard;
 use std::time::Duration;
 
 use base64::Engine as _;
-use chrono::Local;
 use dioxus::prelude::*;
 use monk_app::Changes;
 use monk_app::commands::Chord;
@@ -14,13 +13,10 @@ use monk_app::deeplink::{self, Route};
 use monk_app::layout::{Direction, GRAPH_TAB, Layout};
 use monk_app::recent::Recent;
 use monk_app::settings::Section;
+use monk_editor::Change;
 use monk_editor::blocks::{BlockType, blocks_of, frontmatter_end};
-use monk_editor::path::{base_name, ext_of, is_image};
-use monk_editor::slash::{self, complete_link, insert_snippet};
-use monk_editor::source::{Outcome, Source};
+use monk_editor::path::{ext_of, is_image};
 use monk_editor::table::Table;
-use monk_editor::vim::{Key as VimKey, Mode as VimMode};
-use monk_editor::{Change, byte_to_utf16, fuzzy::fuzzy_filter};
 use monk_vault::canvas::Canvas;
 use monk_vault::{Applied, FileKind, Saved};
 use serde_json::Map;
@@ -28,13 +24,21 @@ use serde_json::Map;
 use crate::bridge;
 use crate::open;
 use crate::session::Session;
-use crate::state::{
-    Completion, CompletionAction, CompletionItem, CompletionKind, Edit, Hover, Modal, NoteDoc,
-    Panel, Status, Ui, View,
-};
+use crate::state::{Edit, Modal, NoteDoc, Panel, Status, Ui, View};
+
+mod chat;
+mod complete;
+mod hover;
+mod source;
+
+pub(crate) use chat::{chat_ask, chat_decide, chat_new, chat_reload, chat_review};
+pub(crate) use complete::{accept_completion, complete_at};
+pub(crate) use hover::{hover_link, keep_hover, unhover};
+pub(crate) use source::{caret_report, source_input, source_key, source_mounted, toggle_source};
 
 /// Quiet time after the last keystroke before a note is saved.
 const SAVE_DELAY: Duration = Duration::from_millis(600);
+
 /// Embedded images larger than this are not shown inline.
 const MAX_IMAGE: usize = 16 * 1024 * 1024;
 
@@ -630,211 +634,6 @@ pub(crate) fn restore_version(s: &Session, ui: Ui, path: &str, hash: &str) {
     }
 }
 
-/// How long the pointer rests on a link before its preview shows, and
-/// how long the preview stays after the pointer leaves (to reach it).
-const HOVER_SHOW: Duration = Duration::from_millis(450);
-const HOVER_HIDE: Duration = Duration::from_millis(250);
-
-/// The pointer is on link `target`: preview it if it stays.
-pub(crate) fn hover_link(mut ui: Ui, target: &str, x: f64, y: f64) {
-    let generation = *ui.hover_gen.peek() + 1;
-    ui.hover_gen.set(generation);
-    let hover = Hover {
-        target: target.to_owned(),
-        x,
-        y,
-    };
-    ui.spawn(async move {
-        tokio::time::sleep(HOVER_SHOW).await;
-        if *ui.hover_gen.peek() == generation {
-            ui.hover.set(Some(hover));
-        }
-    });
-}
-
-/// The pointer left the link or the preview: hide it unless it comes back.
-pub(crate) fn unhover(mut ui: Ui) {
-    let generation = *ui.hover_gen.peek() + 1;
-    ui.hover_gen.set(generation);
-    ui.spawn(async move {
-        tokio::time::sleep(HOVER_HIDE).await;
-        if *ui.hover_gen.peek() == generation && ui.hover.peek().is_some() {
-            ui.hover.set(None);
-        }
-    });
-}
-
-/// The pointer reached the preview: keep it.
-pub(crate) fn keep_hover(mut ui: Ui) {
-    ui.hover_gen.with_mut(|g| *g += 1);
-}
-
-/// Turn whole-note source mode on or off. Vim starts over in Normal
-/// mode at the top.
-pub(crate) fn toggle_source(mut ui: Ui) {
-    if ui.note().is_none() {
-        return;
-    }
-    end_edit(ui);
-    let on = !*ui.source.peek();
-    ui.source.set(on);
-    ui.source_gen.with_mut(|g| *g += 1);
-    ui.source_doc.set(None);
-}
-
-/// Milliseconds since the app started: the clock undo groups typing by.
-fn now_ms() -> u64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    let start = START.get_or_init(std::time::Instant::now);
-    u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX)
-}
-
-/// Run `f` on source mode's model of the open note, made first if there
-/// is none or it holds another note or other text (the note was switched
-/// or reloaded): it never drifts from what is shown.
-fn with_source<R>(s: &Session, mut ui: Ui, f: impl FnOnce(&mut Source) -> R) -> Option<R> {
-    let note = ui.note()?;
-    let mut slot = ui.source_doc.write();
-    let stale = slot
-        .as_ref()
-        .is_none_or(|(path, src)| *path != note.path || !src.holds(&note.text));
-    if stale {
-        let vim = s.app.config().app.vim;
-        *slot = Some((note.path.clone(), Source::new(&note.text, vim)));
-    }
-    slot.as_mut().map(|(_, src)| f(src))
-}
-
-/// Apply source-mode edits to the open note's text and schedule a save.
-fn apply_source_edits(s: &Session, mut ui: Ui, edits: &monk_editor::engine::Edits) -> bool {
-    if edits.is_empty() {
-        return false;
-    }
-    {
-        let mut view = ui.view.write();
-        let View::Note(note) = &mut *view else {
-            return false;
-        };
-        note.text = monk_editor::engine::apply_edits(&note.text, edits);
-    }
-    schedule_save(s, ui);
-    true
-}
-
-/// Show an outcome: the note's text follows, the textarea gets the
-/// change written into it (its `input` event then finds the text already
-/// up to date), and the caret or selection goes where it says.
-fn show_outcome(s: &Session, ui: Ui, out: Outcome) {
-    let Some(old) = ui.note().map(|n| n.text) else {
-        return;
-    };
-    apply_source_edits(s, ui, &out.edits);
-    let Some(new) = ui.note().map(|n| n.text) else {
-        return;
-    };
-    let (from, to) = out.select;
-    if let Some(c) = &out.write {
-        bridge::replace_in_editor(
-            byte_to_utf16(&old, c.from),
-            byte_to_utf16(&old, c.to),
-            &c.insert,
-            byte_to_utf16(&new, to),
-        );
-    }
-    bridge::select_in_editor(byte_to_utf16(&new, from), byte_to_utf16(&new, to));
-}
-
-/// The source textarea was put on the page: focus is there; select what
-/// the model says (Vim's block caret).
-pub(crate) fn source_mounted(s: &Session, ui: Ui) {
-    bridge::watch_caret();
-    let Some((from, to)) = with_source(s, ui, |src| src.selection()) else {
-        return;
-    };
-    let Some(text) = ui.note().map(|n| n.text) else {
-        return;
-    };
-    bridge::select_in_editor(byte_to_utf16(&text, from), byte_to_utf16(&text, to));
-}
-
-/// The source textarea changed (typing, a paste, or a change Rust wrote
-/// into it): the model and the note's text follow.
-pub(crate) fn source_input(s: &Session, ui: Ui, value: &str) {
-    let now = now_ms();
-    if let Some(edits) = with_source(s, ui, |src| src.typed(value, now)) {
-        apply_source_edits(s, ui, &edits);
-    }
-}
-
-/// A caret report from the page (`m:12` after a click, `k:12` after an
-/// arrow key; UTF-16 units). In Normal and Visual mode Vim owns the caret,
-/// so only clicks move it there.
-pub(crate) fn caret_report(s: &Session, ui: Ui, report: &str) {
-    let Some((how, at)) = report.split_once(':') else {
-        return;
-    };
-    let Ok(units) = at.parse::<usize>() else {
-        return;
-    };
-    with_source(s, ui, |src| {
-        let at = monk_editor::utf16_to_byte(&src.text(), units);
-        src.caret_moved(at, how == "m");
-    });
-}
-
-/// A key in the source textarea. `Mod+Z` undoes and `Mod+Shift+Z` or
-/// `Mod+Y` redoes, from the model's history (the webview's own would not
-/// survive the textarea being drawn again). With Vim on, keys Vim takes
-/// are kept from the textarea; in Insert mode everything but Esc passes.
-pub(crate) fn source_key(s: &Session, ui: Ui, e: &KeyboardEvent) {
-    let m = e.modifiers();
-    if m.ctrl() || m.meta() {
-        let Key::Character(c) = e.key() else { return };
-        let out = match (c.to_lowercase().as_str(), m.shift()) {
-            ("z", false) => with_source(s, ui, Source::undo),
-            ("z", true) | ("y", false) => with_source(s, ui, Source::redo),
-            _ => return,
-        };
-        e.prevent_default();
-        if let Some(out) = out {
-            show_outcome(s, ui, out);
-        }
-        return;
-    }
-    if m.alt() {
-        return;
-    }
-    let Some(mode) = with_source(s, ui, |src| src.vim_mode()).flatten() else {
-        return;
-    };
-    let normal = mode != VimMode::Insert;
-    let key = match e.key() {
-        Key::Character(c) if c.chars().count() == 1 => {
-            VimKey::Char(c.chars().next().unwrap_or(' '))
-        }
-        Key::Escape => VimKey::Esc,
-        Key::Enter => VimKey::Enter,
-        Key::Backspace => VimKey::Backspace,
-        Key::ArrowLeft if normal => VimKey::Char('h'),
-        Key::ArrowRight if normal => VimKey::Char('l'),
-        Key::ArrowUp if normal => VimKey::Char('k'),
-        Key::ArrowDown if normal => VimKey::Char('j'),
-        _ => return,
-    };
-    let now = now_ms();
-    match with_source(s, ui, |src| src.key(key, now)) {
-        Some(Ok(Some(out))) => {
-            e.prevent_default();
-            show_outcome(s, ui, out);
-        }
-        Some(Ok(None)) | None => {}
-        Some(Err(err)) => {
-            e.prevent_default();
-            ui.error(format!("Vim could not make that change: {err}"));
-        }
-    }
-}
-
 /// Change the table block that starts at `from` in the open note with
 /// `edit`, and write it back if anything changed.
 pub(crate) fn edit_table(s: &Session, ui: Ui, from: usize, edit: impl FnOnce(&mut Table)) {
@@ -877,12 +676,14 @@ pub(crate) static ASSETS: std::sync::LazyLock<monk_app::assets::Assets> =
 pub const ASSET_ORIGIN: &str = "http://monkfile.localhost";
 #[cfg(target_os = "android")]
 pub const ASSET_ORIGIN: &str = "https://monkfile.localhost";
+
 #[cfg(not(any(target_os = "windows", target_os = "android")))]
 pub(crate) const ASSET_ORIGIN: &str = "monkfile://localhost";
 
 /// [`ASSET_ORIGIN`] as a CSP source.
 #[cfg(any(target_os = "windows", target_os = "android"))]
 pub const ASSET_SOURCE: &str = ASSET_ORIGIN;
+
 #[cfg(not(any(target_os = "windows", target_os = "android")))]
 pub(crate) const ASSET_SOURCE: &str = "monkfile:";
 
@@ -1026,83 +827,6 @@ pub(crate) fn canvas_edit(s: &Session, mut ui: Ui, edit: impl FnOnce(&mut Canvas
     }
 }
 
-/// The agent's worker, started on first use. Its events come back on a
-/// channel read in the window's root scope, so they keep arriving while
-/// the panel is hidden.
-fn chat(s: &Session, mut ui: Ui) -> std::rc::Rc<monk_app::chat::ChatHandle> {
-    if let Some(h) = ui.chat_handle.peek().clone() {
-        return h;
-    }
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let handle = std::rc::Rc::new(s.app.start_chat(Default::default(), move |e| {
-        _ = tx.send(e);
-    }));
-    ui.chat_handle.set(Some(handle.clone()));
-    ui.spawn(async move {
-        while let Some(e) = rx.recv().await {
-            if matches!(e, monk_app::chat::ChatEvent::Proposal(_))
-                && *ui.panel.peek() != Panel::Agent
-            {
-                let mut p = ui.panel;
-                p.set(Panel::Agent);
-                ui.toast("The agent proposes a change", false);
-            }
-            let mut log = ui.chat;
-            log.with_mut(|l| l.apply(e));
-        }
-    });
-    handle
-}
-
-/// Ask the agent `question`.
-pub(crate) fn chat_ask(s: &Session, mut ui: Ui, question: &str) {
-    let h = chat(s, ui);
-    ui.chat.with_mut(|l| l.asked(question));
-    if !h.ask(question) {
-        ui.chat.with_mut(|l| {
-            l.apply(monk_app::chat::ChatEvent::Failed(
-                "The agent stopped; reopen the vault.".into(),
-            ))
-        });
-    }
-}
-
-/// Go through the writes `monk mcp` queued.
-pub(crate) fn chat_review(s: &Session, mut ui: Ui) {
-    let h = chat(s, ui);
-    ui.chat.with_mut(monk_app::chat::ChatLog::reviewing);
-    h.review_queue();
-}
-
-/// Forget the conversation.
-pub(crate) fn chat_new(mut ui: Ui) {
-    if ui.chat.peek().busy {
-        return ui.error("Wait for the agent to finish first.");
-    }
-    if let Some(h) = ui.chat_handle.peek().as_ref() {
-        h.new_session();
-    }
-    ui.chat.set(monk_app::chat::ChatLog::default());
-}
-
-/// The AI settings or a saved key changed: the agent is made anew before
-/// the next question, in a new conversation.
-/// (No worker yet: nothing to do, the first question reads the settings.)
-pub(crate) fn chat_reload(ui: Ui) {
-    if let Some(h) = ui.chat_handle.peek().as_ref() {
-        h.reload();
-    }
-}
-
-/// The user's answer to a proposal.
-pub(crate) fn chat_decide(mut ui: Ui, id: u64, answer: monk_app::chat::Answer) {
-    let Some(h) = ui.chat_handle.peek().clone() else {
-        return;
-    };
-    ui.chat.with_mut(|l| l.decided(id, &answer));
-    h.decide(id, answer);
-}
-
 /// Read the snippets that are on again, after a toggle or an edit.
 pub(crate) fn reload_snippets(s: &Session, mut ui: Ui) {
     ui.css.set(s.app.snippet_css());
@@ -1166,149 +890,3 @@ pub(crate) fn overwrite(s: &Session, mut ui: Ui) {
 }
 
 // ---------------------------------------------------------------- completion
-
-/// Work out which menu (if any) belongs at `cursor` in the open note.
-pub(crate) fn complete_at(s: &Session, mut ui: Ui, cursor: usize) {
-    let Some(note) = ui.note() else { return };
-    let text = &note.text;
-    let completion = if let Some(trigger) = slash::slash_trigger(text, cursor) {
-        let mut items: Vec<CompletionItem> =
-            slash::match_slash(&trigger.query, trigger.at_line_start)
-                .into_iter()
-                .map(|i| CompletionItem {
-                    label: i.label.to_owned(),
-                    detail: i.detail.to_owned(),
-                    action: CompletionAction::Slash(i),
-                })
-                .collect();
-        let q = trigger.query.to_lowercase();
-        items.extend(
-            s.app
-                .templates()
-                .into_iter()
-                .filter(|t| base_name(t).to_lowercase().contains(&q))
-                .map(|t| CompletionItem {
-                    label: format!("Template: {}", base_name(&t)),
-                    detail: t.clone(),
-                    action: CompletionAction::Template(t),
-                }),
-        );
-        Some((CompletionKind::Slash(trigger), items))
-    } else if let Some((open, query)) = slash::link_trigger(text, cursor) {
-        let notes = ui.notes.peek();
-        let items = fuzzy_filter(
-            query,
-            &notes,
-            |n| {
-                let mut keys = vec![n.title.as_str(), n.path.as_str()];
-                keys.extend(n.aliases.iter().map(String::as_str));
-                keys
-            },
-            20,
-        )
-        .into_iter()
-        .map(|n| CompletionItem {
-            label: n.title.clone(),
-            detail: n.path.clone(),
-            action: CompletionAction::Link(base_name(&n.path).to_owned()),
-        })
-        .collect();
-        Some((CompletionKind::Link { open }, items))
-    } else if let Some((start, query)) = slash::tag_trigger(text, cursor)
-        && !query.is_empty()
-    {
-        let q = query.to_lowercase();
-        let items = s
-            .app
-            .tags()
-            .into_iter()
-            .filter(|(t, _)| t.to_lowercase().starts_with(&q) && t.as_str() != query)
-            .take(20)
-            .map(|(t, n)| CompletionItem {
-                label: format!("#{t}"),
-                detail: format!("{n}"),
-                action: CompletionAction::Tag(t),
-            })
-            .collect();
-        Some((CompletionKind::Tag { start }, items))
-    } else {
-        None
-    };
-    ui.completion.set(completion.and_then(|(kind, items)| {
-        (!items.is_empty()).then_some(Completion {
-            kind,
-            cursor,
-            items,
-            selected: 0,
-        })
-    }));
-}
-
-/// Apply the menu's item `index`.
-pub(crate) fn accept_completion(s: &Session, mut ui: Ui, index: usize) {
-    let Some(c) = ui.completion.peek().clone() else {
-        return;
-    };
-    let Some(item) = c.items.get(index).cloned() else {
-        return;
-    };
-    let Some(note) = ui.note() else { return };
-    let now = Local::now();
-    let (today, time) = (
-        now.format("%Y-%m-%d").to_string(),
-        now.format("%H:%M").to_string(),
-    );
-    // Replace the whole word typed after the trigger, even if letters came
-    // in after the menu last looked at the caret.
-    let limit = ui.edit.peek().as_ref().map_or(note.text.len(), |e| e.to);
-    let part = match c.kind {
-        CompletionKind::Slash(_) => slash::is_slash_char,
-        CompletionKind::Link { .. } => slash::is_link_char,
-        CompletionKind::Tag { .. } => slash::is_tag_char,
-    };
-    let end = slash::word_end(&note.text, c.cursor, limit, part);
-    let (change, cursor) = match (&c.kind, &item.action) {
-        (CompletionKind::Slash(t), CompletionAction::Slash(i)) => {
-            slash::apply_slash(t, i, end, &today, &time)
-        }
-        (CompletionKind::Slash(t), CompletionAction::Template(path)) => {
-            let title = base_name(&note.path).to_owned();
-            let body = match s.app.read(path) {
-                Ok(doc) => monk_app::render_template(&doc.text, &title, &now),
-                Err(e) => return ui.error(format!("cannot read {path}: {e}")),
-            };
-            insert_snippet(t.slash, end, &body)
-        }
-        (CompletionKind::Link { open }, CompletionAction::Link(target)) => {
-            complete_link(&note.text, *open, end, target)
-        }
-        (CompletionKind::Tag { start }, CompletionAction::Tag(tag)) => {
-            (Change::new(*start, end, tag.clone()), start + tag.len())
-        }
-        _ => return,
-    };
-    ui.completion.set(None);
-    // The textarea holds the truth while editing (it may already have
-    // letters Rust has not seen), so the change is made there, and its
-    // `input` event brings the result back through `edit_region`, which
-    // opens the next menu if there is one (`/link` leaves `[[`).
-    let Some(edit) = ui.edit.peek().clone() else {
-        return;
-    };
-    if change.from < edit.from || change.to > edit.to {
-        return;
-    }
-    let region = &note.text[edit.from..edit.to];
-    let (from, to) = (change.from - edit.from, change.to - edit.from);
-    let expected = Change::new(from, to, change.insert.as_str()).apply(region);
-    let caret = cursor - edit.from;
-    bridge::replace_in_editor(
-        byte_to_utf16(region, from),
-        byte_to_utf16(region, to),
-        &change.insert,
-        byte_to_utf16(&expected, caret),
-    );
-    if let Some(e) = &mut *ui.edit.write() {
-        e.expect = Some((expected, caret));
-    }
-}
