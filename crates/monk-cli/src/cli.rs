@@ -1,0 +1,597 @@
+//! The command line: every subcommand and its flags (clap derives the
+//! parser and the `--help` text from these doc comments).
+
+use std::path::PathBuf;
+
+use crate::{exchange, types};
+use clap::{Subcommand, ValueEnum};
+
+#[derive(Subcommand)]
+pub(crate) enum Cmd {
+    /// Turn a folder of Markdown (new or existing, e.g. an Obsidian vault)
+    /// into a Monk vault.
+    Init {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+    },
+    /// Scan the vault and bring the harness graph up to date.
+    Index {
+        /// Rewrite every note and every link and tag, not only what changed
+        /// since the last index (after upgrading Monk, for example).
+        #[arg(long)]
+        full: bool,
+    },
+    /// Index, then keep the graph up to date as notes change (Ctrl-C stops).
+    Watch {
+        /// Wait this long after the last change before re-indexing (ms).
+        #[arg(long, default_value_t = 500, value_name = "MS")]
+        debounce: u64,
+    },
+    /// Fix links that still use a renamed note's old name. Shows the changes;
+    /// writes them only with --apply.
+    FixLinks {
+        /// Write the changes to the notes (each is skipped if the note changed
+        /// since it was read), then re-index.
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Move or rename a note and fix every link to it in one step. Shows the
+    /// changes; writes them only with --apply.
+    Mv {
+        /// What to move: a note (id, title, file name or alias), or the
+        /// vault path of a note, attachment or folder.
+        note: String,
+        /// New vault-relative path. A folder (ending in `/`, or existing)
+        /// keeps the name; a note gets `.md` if it is missing.
+        to: String,
+        /// Move the files and write the link fixes, then re-index.
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Move a note or attachment to the vault's `.trash/` folder, as
+    /// Obsidian does. Shows what happens; moves only with --apply.
+    Rm {
+        /// Note (id, file name or alias) or vault-relative file path.
+        path: String,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// List or restore what is in `.trash/`.
+    Trash {
+        #[command(subcommand)]
+        action: TrashCmd,
+    },
+    /// List the saved earlier versions of a note (`.monk/history/`).
+    History {
+        /// Note (id, file name or alias), or the path of a deleted one.
+        note: String,
+    },
+    /// Put an earlier version of a note back. Shows the change; writes it
+    /// only with --apply (the current version is saved first).
+    Restore {
+        /// Note (id, file name or alias), or the path of a deleted one.
+        note: String,
+        /// Which version: its number in `monk history`, or a hash prefix.
+        version: String,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Show what a note links to and what links back to it.
+    Links { note: String },
+    /// List attachments (every file that is not a note) and the notes that
+    /// link or embed them.
+    Attachments {
+        /// Only the ones no note links or embeds.
+        #[arg(long)]
+        orphans: bool,
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
+    },
+    /// List places where other notes name a note (its title or an alias)
+    /// without linking it. With --link, turn them into links.
+    Mentions {
+        note: String,
+        /// Plan links for all mentions, or for the numbered ones
+        /// (`--link 1,3`).
+        #[arg(long, num_args = 0.., value_delimiter = ',', value_name = "N")]
+        link: Option<Vec<usize>>,
+        /// Write the links (needs --link).
+        #[arg(long, requires = "link")]
+        apply: bool,
+    },
+    /// Merge note FROM into note INTO: FROM's text is appended, links to it
+    /// point at INTO, and FROM goes to the trash. Shows the changes; writes
+    /// them only with --apply.
+    Merge {
+        into: String,
+        from: String,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Move a heading's section into a new note in the same folder, leaving
+    /// a link behind; links to the heading follow. Shows the changes;
+    /// writes them only with --apply.
+    Extract {
+        note: String,
+        heading: String,
+        /// Name of the new note (default: the heading).
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Show a canvas (`.canvas`): its cards, the notes and files on it and
+    /// its edges; or draw it as an offline HTML page.
+    Canvas {
+        /// The canvas: its vault path or file name (`.canvas` optional).
+        file: String,
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: exchange::CanvasFormat,
+        /// Where to write html or json; `-` for stdout. Default for html:
+        /// `.monk/views/canvas-<name>.html`.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Open the HTML page in the default browser.
+        #[arg(long)]
+        open: bool,
+    },
+    /// Print a note's headings as a tree, with line numbers.
+    Outline {
+        note: String,
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
+    },
+    /// Print the path of a random note.
+    Random {
+        /// Also open it with the system's default app.
+        #[arg(long)]
+        open: bool,
+    },
+    /// Draw a mind map / graph of a note's neighbourhood or the whole vault.
+    Map {
+        /// Note to center on (id, title or file name). Omit for the most
+        /// connected notes of the whole vault.
+        note: Option<String>,
+        /// How many links away from the note to go (1-5).
+        #[arg(short, long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..=5))]
+        depth: u32,
+        /// Maximum number of notes in the map.
+        #[arg(long, default_value_t = 300)]
+        limit: usize,
+        /// Also show tags as nodes.
+        #[arg(long)]
+        tags: bool,
+        /// Only notes with this tag (or a tag nested under it). Repeat for
+        /// any of several tags.
+        #[arg(long = "tag", value_name = "TAG")]
+        only_tags: Vec<String>,
+        /// Only notes inside this folder. Repeat for any of several folders.
+        #[arg(long = "folder", value_name = "FOLDER")]
+        folders: Vec<String>,
+        /// Only the notes a saved query (`[queries]` in the config) returns
+        /// in its `id` column.
+        #[arg(long, value_name = "NAME")]
+        query: Option<String>,
+        #[arg(short, long, value_enum, default_value_t = MapFormat::Html)]
+        format: MapFormat,
+        /// Where to write it; `-` for stdout. Default: html goes to
+        /// `.monk/views/<note>.html`, the others to stdout.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Open the HTML map in the default browser.
+        #[arg(long)]
+        open: bool,
+    },
+    /// Put a thought into the vault: a new note in the inbox, or a line in
+    /// today's daily note (`[app] capture` in the config). Reads stdin when
+    /// no text is given. Bind it to a desktop shortcut for quick capture.
+    Capture { text: Vec<String> },
+    /// List note types: those defined in `.monk/types/` and those notes
+    /// use (`type: Book`), with how many notes have each and what
+    /// properties a definition expects.
+    Types {
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
+    },
+    /// Create a note of a type: in the type's folder, from its template,
+    /// with `type:` and the type's properties. Property types the vault
+    /// does not know yet are added to `.obsidian/types.json`. With
+    /// --zettel, a unique note named by the time instead. Shows the note;
+    /// creates it only with --apply, and never over an existing one.
+    New {
+        /// `TYPE TITLE...`, e.g. `Book Dune` (see `monk types`); with
+        /// --zettel, an optional title.
+        #[arg(value_name = "TYPE TITLE")]
+        words: Vec<String>,
+        /// A unique note, `YYYYMMDDHHmm[ TITLE].md` (Obsidian's unique note
+        /// creator settings, else `[zettel]`).
+        #[arg(long)]
+        zettel: bool,
+        /// Answer a template prompt or fill a `{{NAME}}`: `--var
+        /// "Who wrote it?=Frank Herbert"`. Prompts left are asked on a
+        /// terminal.
+        #[arg(long = "var", value_name = "NAME=VALUE")]
+        vars: Vec<String>,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Check notes against their types and the vault's property types:
+    /// missing required properties, values of the wrong type, undefined
+    /// types. Exits with status 1 when it finds a problem.
+    Check {
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
+    },
+    /// Print today's daily note path, creating the note if needed.
+    Today,
+    /// Print today's (or DATE's) daily note path, creating the note if
+    /// needed. Folder, name format and template follow Obsidian's daily
+    /// notes settings when the vault has them.
+    Daily {
+        /// `YYYY-MM-DD`
+        date: Option<String>,
+    },
+    /// Print this week's (or DATE's week's) note path, creating it if needed.
+    Week { date: Option<String> },
+    /// Print this month's (or DATE's month's) note path, creating it if
+    /// needed.
+    Month { date: Option<String> },
+    /// What is on a day: its daily note, notes whose date properties or
+    /// links name it, and tasks with a date on it.
+    Day {
+        /// `YYYY-MM-DD`, `today` (default), `tomorrow` or `yesterday`.
+        date: Option<String>,
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
+    },
+    /// List tasks (`- [ ]` items), soonest due first. QUERY takes
+    /// `status:todo|done|in_progress|cancelled|open|all` (default open),
+    /// `due:DATE`, `due:before:DATE`, `due:after:DATE`, `due:none`,
+    /// `due:any`, `path:FOLDER` and words the task must contain.
+    Tasks {
+        query: Vec<String>,
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
+    },
+    /// Mark a task done (`[x]`, plus `✅ date` with `[tasks] done_date`).
+    /// TASK is `PATH:LINE` or words matching one open task. Shows the
+    /// change; writes it only with --apply.
+    Done {
+        #[arg(required = true)]
+        task: Vec<String>,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Show a database view of a `.base` file, or of a ` ```base ` block in
+    /// a note, as a table, JSON or CSV.
+    Base {
+        /// Path of the `.base` file or the note, relative to the vault root.
+        file: String,
+        /// View name (default: the first view).
+        #[arg(long)]
+        view: Option<String>,
+        /// Which ` ```base ` block of the note, from 1 (default: the first).
+        #[arg(long)]
+        block: Option<usize>,
+        #[arg(short, long, value_enum, default_value_t = BaseFormat::Table)]
+        format: BaseFormat,
+    },
+    /// Open the desktop app on this vault (the `monk-app` program).
+    App,
+    /// Search notes with Obsidian's search syntax; prints matching lines.
+    Search {
+        /// Words, "phrases", OR, -negation, (groups), /regex/, and the
+        /// operators file: path: content: line: block: section: tag: task:
+        /// task-todo: task-done: match-case: ignore-case: [property:value]
+        #[arg(required = true, num_args = 1.., allow_hyphen_values = true)]
+        query: Vec<String>,
+        /// Find notes by meaning instead: the query is plain text, matched
+        /// against embedded chunks (needs `monk model fetch` once).
+        #[arg(long)]
+        semantic: bool,
+        #[arg(short, long, default_value_t = 10)]
+        limit: usize,
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
+    },
+    /// Node and edge counts of the harness graph.
+    Stats,
+    /// Run a Cypher statement against the harness graph, print JSON rows.
+    /// Read-only unless --write is given.
+    Query {
+        cypher: String,
+        /// Allow the statement to change the graph. `monk index` rebuilds
+        /// vault-derived data, so hand edits to it do not last.
+        #[arg(long)]
+        write: bool,
+    },
+    /// Check the toolchain, the vault and the optional Neo4j server.
+    Doctor,
+    /// Built-in git: commit, history, reviewed pulls, push (docs/adr/0010).
+    Git {
+        #[command(subcommand)]
+        action: GitCmd,
+    },
+    /// List conflict copies left by sync tools (Syncthing, Dropbox,
+    /// Nextcloud, Obsidian, a Monk pull), or resolve one.
+    Conflicts {
+        #[command(subcommand)]
+        action: Option<ConflictsCmd>,
+    },
+    /// Build a static site from the notes marked `publish: true`.
+    Publish {
+        /// Output folder (default `[publish] out`, `.monk/site`). Must be
+        /// under `.monk/` or outside the vault; it is replaced each time.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Publish every note except those marked `publish: false`.
+        #[arg(long)]
+        all: bool,
+        /// Open the home page in the default browser.
+        #[arg(long)]
+        open: bool,
+    },
+    /// Render one note as a self-contained HTML page, or print it to PDF.
+    Export {
+        /// Note (id, title, file name or alias), for a one-note HTML or
+        /// PDF page.
+        #[arg(required_unless_present_any = ["bundle", "json"])]
+        note: Option<String>,
+        /// Output file (default `.monk/exports/<note>.html` or `.pdf`).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Print to PDF with a local headless Chromium (or `MONK_BROWSER`).
+        #[arg(long)]
+        pdf: bool,
+        /// Open the result.
+        #[arg(long)]
+        open: bool,
+        /// Copy the notes (all, or --folder/--tag) and their attachments to
+        /// a new folder outside the vault, and check every link still works.
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["note", "pdf", "out"])]
+        bundle: Option<PathBuf>,
+        /// Write the notes, properties, links and tasks as one JSON file
+        /// (`-` for stdout).
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["note", "pdf", "out"])]
+        json: Option<PathBuf>,
+        /// Only notes in this folder (with --bundle or --json).
+        #[arg(long)]
+        folder: Option<String>,
+        /// Only notes with this tag or one nested under it.
+        #[arg(long)]
+        tag: Option<String>,
+    },
+    /// Import another app's export into the vault: links become
+    /// [[wikilinks]], attachments are copied. Shows every file; creates
+    /// them only with --apply, and never over an existing file.
+    Import {
+        #[arg(value_enum)]
+        from: exchange::ImportFrom,
+        /// The unzipped export (Notion "Markdown & CSV", a Logseq graph
+        /// folder, AnyType "Markdown").
+        path: PathBuf,
+        /// Vault folder to put it in (default: Notion, Logseq or AnyType).
+        /// Logseq journals go to the daily notes folder.
+        #[arg(long)]
+        into: Option<String>,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Copy curated notes into long-term memory (Neo4j), keyed by vault
+    /// and note id. Shows what would go; pushes only with --apply.
+    Promote {
+        /// A scope from [memory.scopes] in .monk/config.toml.
+        scope: Option<String>,
+        /// Notes with this tag or one nested under it (repeatable).
+        #[arg(long = "tag")]
+        tags: Vec<String>,
+        /// Notes in this folder or below it; `/` takes every note.
+        #[arg(long = "folder")]
+        folders: Vec<String>,
+        /// This note (repeatable).
+        #[arg(long = "id")]
+        ids: Vec<String>,
+        /// Notes a saved query (`[queries]`) returns in an `id` column.
+        #[arg(long = "query")]
+        queries: Vec<String>,
+        /// Promote note bodies too.
+        #[arg(long)]
+        with_body: bool,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Run a read-only Cypher query against long-term memory, print JSON
+    /// rows. Neo4j refuses writes in it.
+    Recall {
+        cypher: String,
+        /// A parameter, `name=value`; the value is read as JSON if it can be.
+        #[arg(short, long = "param")]
+        params: Vec<String>,
+        /// Rows at most (default: [memory] row_limit).
+        #[arg(short, long)]
+        limit: Option<usize>,
+    },
+    /// Ask the agent one question about your notes. It reads freely; any
+    /// change it proposes waits for your approval on the terminal.
+    Ask {
+        question: Vec<String>,
+        /// Show Claude's thinking summaries (dimmed, on stderr).
+        #[arg(long)]
+        thinking: bool,
+    },
+    /// A conversation with the agent, saved as a session.
+    Chat {
+        #[arg(long)]
+        thinking: bool,
+    },
+    /// Long-term memory.
+    Memory {
+        #[command(subcommand)]
+        action: MemoryCmd,
+    },
+    /// Serve Monk's tools to other agents (Claude Code, ...) over MCP on
+    /// stdio. Reads answer at once; writes wait for `monk proposals review`.
+    Mcp,
+    /// Ask the agent a fixed set of questions and score its answers
+    /// (citations and required terms). Needs a key; never writes.
+    Eval {
+        /// An eval set (JSON); default the built-in one about examples/vault.
+        #[arg(long)]
+        set: Option<PathBuf>,
+        /// Run one case by id.
+        #[arg(long)]
+        only: Option<String>,
+    },
+    /// Writes that MCP clients proposed, waiting for you.
+    Proposals {
+        #[command(subcommand)]
+        action: Option<ProposalsCmd>,
+    },
+    /// The local embedding model behind semantic search.
+    Model {
+        #[command(subcommand)]
+        action: ModelCmd,
+    },
+    /// Notes alike in meaning but not linked, numbered best first.
+    /// `--pick` adds the chosen links (dry run unless --apply);
+    /// `--dismiss` stops suggesting a pair.
+    SuggestLinks {
+        /// Pairs scoring at least this, 0..1 (default `[embed]
+        /// suggest_min_score`).
+        #[arg(long)]
+        min_score: Option<f64>,
+        /// Suggestions kept for each note at most.
+        #[arg(long, default_value_t = 3)]
+        per_note: usize,
+        #[arg(short, long, default_value_t = 20)]
+        limit: usize,
+        /// Numbers from the last listing to link: a `[[link]]` is added under
+        /// `## Related` in the first note.
+        #[arg(long, value_delimiter = ',')]
+        pick: Vec<usize>,
+        /// Numbers from the last listing never to suggest again.
+        #[arg(long, value_delimiter = ',')]
+        dismiss: Vec<usize>,
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ProposalsCmd {
+    /// Show each proposal and approve, edit or reject it.
+    Review,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ModelCmd {
+    /// Download the pinned model files (about 30 MB) and check them.
+    Fetch,
+    /// Where the model is and what the graph was embedded with.
+    Status,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum MemoryCmd {
+    /// Whether Neo4j answers, and what each vault has promoted.
+    Status,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum GitCmd {
+    /// Make the vault a git repository (if needed) and let Monk commit to it.
+    Init,
+    /// Branch, upstream, and uncommitted changes.
+    Status,
+    /// Commit every change in the vault.
+    Commit {
+        #[arg(short, long)]
+        message: Option<String>,
+    },
+    /// Commits, newest first; with NOTE, those that changed it.
+    Log {
+        note: Option<String>,
+        #[arg(short = 'n', long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Put a note back as it was in a commit. Shows the change; writes it
+    /// only with --apply.
+    Restore {
+        note: String,
+        /// Commit (hash prefix, `HEAD~2`, ...), as `monk git log` shows.
+        rev: String,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Fetch and show what the upstream would change; with --apply, write
+    /// it through reviewed edits and record the merge.
+    Pull {
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Push to the upstream.
+    Push,
+    /// Commit, fetch and show incoming changes; with --apply, pull them and
+    /// push.
+    Sync {
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ConflictsCmd {
+    /// Settle one conflict copy. Shows the change; writes it only with
+    /// --apply. The losing file goes to `.trash/`.
+    Resolve {
+        /// The conflict copy's vault-relative path, as `monk conflicts` lists it.
+        copy: String,
+        #[arg(long, value_enum)]
+        keep: KeepSide,
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum KeepSide {
+    /// The original; trash the copy.
+    Original,
+    /// The copy's content; trash the copy.
+    Copy,
+    /// Add the copy's extra lines to the original (notes only).
+    Both,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum TrashCmd {
+    /// Files in `.trash/`, most recently deleted first.
+    List,
+    /// Put a file back where it was (or at --to). Moves only with --apply.
+    Restore {
+        /// Path inside `.trash/`, as `monk trash list` prints it.
+        path: String,
+        /// Restore to this vault-relative path instead.
+        #[arg(long)]
+        to: Option<String>,
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum BaseFormat {
+    Table,
+    Json,
+    Csv,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum MapFormat {
+    /// Interactive page: mind map and graph views, works offline.
+    Html,
+    /// Mermaid `mindmap` block to paste into a note.
+    Mermaid,
+    /// Nodes and edges as JSON.
+    Json,
+}
