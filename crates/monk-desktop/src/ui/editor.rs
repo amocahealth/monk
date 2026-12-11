@@ -13,7 +13,6 @@ use monk_app::props::{Field, parse_input};
 use monk_core::PropType;
 
 use crate::actions;
-use crate::bridge;
 use crate::session::Session;
 use crate::state::{Modal, Ui, View};
 use crate::ui::markdown::{self, Cx};
@@ -302,20 +301,26 @@ fn BlockRow(block: Block, text: String, drag: Signal<Option<Drag>>, cx: Cx) -> E
 }
 
 /// Whole-note source mode: the note as one textarea, saved like any edit
-/// (hash-checked). With `[app] vim`, keys go through Vim first.
+/// (hash-checked). Undo and Vim run on `monk_editor::source` (the editor
+/// engine); with `[app] vim`, keys go through Vim first.
 #[component]
 fn SourceEditor(text: String) -> Element {
     let s = use_context::<Session>();
     let ui = use_context::<Ui>();
     let vim = s.app.config().app.vim;
-    let mode = match ui.vim.read().mode {
+    let mode = ui
+        .source_doc
+        .read()
+        .as_ref()
+        .and_then(|(_, src)| src.vim_mode())
+        .unwrap_or_default();
+    let mode = match mode {
         VimMode::Normal => "NORMAL",
         VimMode::Insert => "INSERT",
         VimMode::Visual { line: false, .. } => "VISUAL",
         VimMode::Visual { line: true, .. } => "VISUAL LINE",
     };
-    let (s_in, s_key) = (s.clone(), s.clone());
-    let first = text.chars().next().map_or(0, char::len_utf16);
+    let (s_mount, s_in, s_key, s_caret) = (s.clone(), s.clone(), s.clone(), s.clone());
     rsx! {
         div { class: "source-wrap",
             textarea {
@@ -323,33 +328,28 @@ fn SourceEditor(text: String) -> Element {
                 "aria-label": "Note source",
                 initial_value: "{text}",
                 spellcheck: "true",
-                onmounted: move |e| async move {
-                    _ = e.set_focus(true).await;
-                    if vim {
-                        bridge::watch_caret();
-                        // Normal mode's block caret on the first character.
-                        bridge::select_in_editor(0, first);
+                onmounted: move |e| {
+                    let s = s_mount.clone();
+                    async move {
+                        _ = e.set_focus(true).await;
+                        actions::source_mounted(&s, ui);
                     }
                 },
                 oninput: move |e| actions::source_input(&s_in, ui, &e.value()),
-                onkeydown: move |e| {
-                    if vim {
-                        actions::vim_key(&s_key, ui, &e);
-                    }
-                },
+                onkeydown: move |e| actions::source_key(&s_key, ui, &e),
+            }
+            input {
+                class: "caret-report",
+                r#type: "text",
+                hidden: true,
+                "aria-hidden": "true",
+                tabindex: "-1",
+                oninput: move |e| actions::caret_report(&s_caret, ui, &e.value()),
             }
             if vim {
-                input {
-                    class: "caret-report",
-                    r#type: "text",
-                    hidden: true,
-                    "aria-hidden": "true",
-                    tabindex: "-1",
-                    oninput: move |e| actions::caret_report(ui, &e.value()),
-                }
                 div { class: "vim-mode", "-- {mode} --" }
             }
-            div { class: "muted source-hint", "Source mode. Ctrl+E for live preview." }
+            div { class: "muted source-hint", "Source mode. Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+E for live preview." }
         }
     }
 }

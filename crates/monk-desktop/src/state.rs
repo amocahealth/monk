@@ -255,10 +255,9 @@ pub struct Ui {
     pub completion: Signal<Option<Completion>>,
     /// Whole-note source mode: one textarea instead of blocks (Ctrl+E).
     pub source: Signal<bool>,
-    /// The Vim keys' state in source mode, and the caret they work from
-    /// (a byte offset in the note).
-    pub vim: Signal<monk_editor::vim::Vim>,
-    pub caret: Signal<usize>,
+    /// Source mode's model (undo history, Vim keys) for the note at the
+    /// path beside it; made again when the shown note is another one.
+    pub source_doc: Signal<Option<(String, monk_editor::source::Source)>>,
     /// Bumped when the source textarea must start over (mode toggled, the
     /// note reloaded from disk): it is uncontrolled.
     pub source_gen: Signal<u64>,
@@ -302,8 +301,7 @@ impl Ui {
             edit: use_signal(|| None),
             completion: use_signal(|| None),
             source: use_signal(|| false),
-            vim: use_signal(monk_editor::vim::Vim::new),
-            caret: use_signal(|| 0),
+            source_doc: use_signal(|| None),
             source_gen: use_signal(|| 0),
             hover: use_signal(|| None),
             hover_gen: use_signal(|| 0),

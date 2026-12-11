@@ -16,6 +16,8 @@
 //! - [`link`], [`path`]: small helpers.
 //! - [`engine`]: the source editor: a rope, any number of cursors, undo,
 //!   Markdown syntax with tree-sitter, and the lines the view draws.
+//! - [`source`]: whole-note source mode over a textarea, with the engine
+//!   as its model (undo, Vim).
 //!
 //! All offsets are byte offsets into the note's text, always on `char`
 //! boundaries.
@@ -33,6 +35,7 @@ pub mod mermaid;
 pub mod path;
 pub mod render;
 pub mod slash;
+pub mod source;
 pub mod table;
 pub mod vim;
 
