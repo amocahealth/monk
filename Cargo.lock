@@ -3820,6 +3820,7 @@ dependencies = [
  "monk-graph",
  "monk-lsp",
  "monk-memory",
+ "monk-research",
  "monk-vault",
  "monk-view",
  "regex",
@@ -3893,6 +3894,7 @@ version = "0.1.0"
 dependencies = [
  "math-core",
  "mermaid-rs-renderer",
+ "monk-vault",
  "proptest",
  "pulldown-cmark",
  "regex",
@@ -3994,6 +3996,21 @@ dependencies = [
  "monk-vault",
  "monk-view",
  "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "monk-research"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "monk-core",
+ "monk-vault",
+ "regex",
+ "reqwest",
  "serde",
  "serde_json",
  "tempfile",

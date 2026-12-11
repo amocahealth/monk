@@ -4,7 +4,7 @@
 //! forward. Also the dialog that saves and loads named workspaces.
 
 use dioxus::prelude::*;
-use monk_app::layout::{Direction, GRAPH_TAB, Pane};
+use monk_app::layout::{Direction, Pane};
 use monk_editor::path::{base_name, ext_of, is_image};
 use monk_editor::render::render_at;
 
@@ -82,8 +82,8 @@ fn PaneView(index: usize, pane: Pane, active: bool) -> Element {
 
 /// A file's tab title: its name without `.md`.
 fn title(path: &str) -> String {
-    if path == GRAPH_TAB {
-        return "Graph".into();
+    if let Some(title) = monk_app::layout::app_tab_title(path) {
+        return title.into();
     }
     let name = base_name(path);
     name.strip_suffix(".md").unwrap_or(name).to_owned()
@@ -181,8 +181,8 @@ fn Preview(path: String) -> Element {
     let s = use_context::<Session>();
     let ui = use_context::<Ui>();
     let _ = ui.rev.read();
-    if path == GRAPH_TAB {
-        return rsx! { div { class: "empty", "Graph. Click to show it here." } };
+    if let Some(title) = monk_app::layout::app_tab_title(&path) {
+        return rsx! { div { class: "empty", "{title}. Click to show it here." } };
     }
     match ext_of(&path).as_str() {
         "md" => {

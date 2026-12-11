@@ -137,6 +137,8 @@ pub(crate) enum ImportFrom {
     Notion,
     Logseq,
     Anytype,
+    /// A BibTeX, BibLaTeX or CSL-JSON bibliography.
+    Bib,
 }
 
 pub(crate) fn import(
@@ -152,6 +154,7 @@ pub(crate) fn import(
         ImportFrom::Notion => Source::Notion,
         ImportFrom::Logseq => Source::Logseq,
         ImportFrom::Anytype => Source::AnyType,
+        ImportFrom::Bib => return super::research::import_bib(root, relate, src, into, apply),
     };
     let into = into.unwrap_or(source.default_folder());
     let vault = Vault::open(root)?;

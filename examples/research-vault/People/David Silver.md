@@ -1,0 +1,4 @@
+---
+type: Author
+---
+# David Silver

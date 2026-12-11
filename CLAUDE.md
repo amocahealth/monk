@@ -60,8 +60,9 @@ Details per crate are in [docs/architecture.md](docs/architecture.md).
 | Crate | Job |
 |---|---|
 | `monk-core` | Plain data: `Note`, `Link`, `Config` (`.monk/config.toml`), `paths` (the user's data folder), `brand` (AMOCA Inc., `com.amoca.monk`, `user_agent()`; ADR 0024) |
-| `monk-vault` | Scan and parse Markdown, resolve links, watch, `.base` views, history, projects. **The only writer of vault files** (`edit.rs`) |
+| `monk-vault` | Scan and parse Markdown, resolve links, watch, `.base` views, history, projects, types and relations (`types.rs`), type packs (`packs.rs`, files in `crates/monk-vault/packs/`). **The only writer of vault files** (`edit.rs`) |
 | `monk-graph` | The `Relate` client (a `relate query` process, or HTTP to `relate serve`; ADR 0014), harness `schema.rs`, `sync_vault`, `index_vault`, `queries`, `map`, `semantic` |
+| `monk-research` | Research logic over the scan, no GUI: citations and citation graph, `.bib`/CSL-JSON import plans, lookups (`Fetch`, cached) and Zotero, discourse (balance, contradictions, provenance), bridges, Wikidata/MeSH ([docs/research.md](docs/research.md)) |
 | `monk-memory` | Long-term memory: the memory store (`store.rs`), `promote`, read-only `recall`, Neo4j `backup` and `restore`, snapshots ([docs/memory.md](docs/memory.md)) |
 | `monk-embed` | Note chunks and embeddings: local Model2Vec (fetched only by `monk model fetch`), hashed fallback (ADR 0012) |
 | `monk-agent` | The agent: Messages API client, credentials and keychain, tools, write proposals and approvals (`.monk/agent/approvals.jsonl`), sessions, `monk mcp`, Claude Code as a provider (ADR 0028), evals ([docs/agent.md](docs/agent.md)) |
@@ -154,7 +155,7 @@ Details per crate are in [docs/architecture.md](docs/architecture.md).
 
 ### Docs, decisions and the plan
 
-- User-visible changes update `docs/` (and the README's command table) in
+- User-visible changes update `docs/` (and the command table in `docs/commands.md`) in
   the same change. Diagrams in `docs/diagrams/` are SVG with text labels and
   a `<desc>`; keep both true.
 - Hard-to-reverse decisions get an ADR in `docs/adr/` (from `template.md`)

@@ -27,10 +27,12 @@ vaults, and the vault still opens in Obsidian.
 
 1. **A research type pack**, ordinary `.monk/types/*.toml` files Monk can
    add to a vault (`monk types add research`, `monk init --preset
-   research`): `Source` (a paper, book, talk or dataset citation; `Paper`
-   is an alias), `Author`, `Concept`, `Field`, `Question`, `Hypothesis`,
-   `Claim`, `Evidence`, `Experiment`, `Protocol`, `Dataset`, `Result`,
-   `Figure`. Each has a template and typed properties.
+   research`): `Source` (a paper, preprint, book, chapter, talk, dataset or
+   web page, told apart by its `kind`), `Author`, `Concept`, `Field`,
+   `Question`, `Hypothesis`, `Claim`, `Evidence`, `Experiment`, `Protocol`,
+   `Dataset`, `Result`, `Figure`. Each has a template (in
+   `<templates>/Research/`) and typed properties. Adding a pack only
+   creates files; the vault's own definitions and templates win.
 2. **Relations are link-valued frontmatter properties** (`supports:
    "[[Claim X]]"`). A type definition may give such a property a
    `relation`, from a fixed set: `SUPPORTS`, `OPPOSES`, `ANSWERS`, `CITES`,
@@ -72,3 +74,41 @@ vaults, and the vault still opens in Obsidian.
   every domain. Extending it is a later decision.
 - Which pack, if any, `monk init` uses by default stays open
   ([PLAN.md](../../PLAN.md), open questions).
+
+## Update (2026-12-12)
+
+The type pack has landed (`monk_vault::packs`, [research.md](../research.md)),
+with one change from the decision above: there is no `Paper` alias, since
+types have no aliases; a paper is a `Source` with `kind: paper`. Type
+definitions read the `relation` of a link property now (`PropDef::relation`,
+checked against the fixed set), so the pack declares its relations; the
+graph's typed edges built from them are the next item.
+
+Later the same day, the three workflows landed (crate `monk-research`, the
+app's Library, Claims and evidence and Bridges tabs, and the commands in
+[cli.md](../cli.md)). What they changed or settled:
+
+- **Typed edges** are written by sync as decided in 2, with `via` and, for
+  a citation's `CITES`, the `locator`; `INDEX_VERSION` is 7.
+- **A seventh identifier, `mesh`** (a MeSH descriptor id, `D012890`), on
+  `Concept` and `Field`, so a concept maps to both Wikidata and MeSH.
+  Memory keys prefer identifiers in the order `doi`, `arxiv`, `pmid`,
+  `isbn`, `orcid`, `wikidata`, `mesh`, after an explicit `entity_key`.
+- **No `biblatex` crate.** BibTeX and BibLaTeX are read by a small,
+  tolerant parser of our own: real libraries hold entries a strict parser
+  rejects, and an import must report the bad entry by line and go on with
+  the rest.
+- **Lookups** go to doi.org (content negotiation for CSL-JSON; arXiv
+  through its DataCite DOI, so no XML), NCBI E-utilities for PubMed, Open
+  Library for ISBNs, OpenAlex for a work's references, and Wikidata and
+  MeSH for concepts. Zotero is read through Better BibTeX's JSON-RPC on
+  loopback only. All are behind one `Fetch` trait, so tests never use the
+  network, and answers are cached in `.monk/cache/lookup/`.
+- **Dismissals** of contradictions and bridges are Monk's own state,
+  `.monk/research/dismissed.toml`, not notes: they say nothing about the
+  research, only about what the user has already looked at.
+- **Bridges** compare the embedded chunks of concepts, claims and
+  hypotheses; clusters are the notes' fields, else label propagation over
+  the links. They need the `[embed]` model on this computer, never the
+  network. Matches in other vaults come from long-term memory, read only,
+  by identifier.

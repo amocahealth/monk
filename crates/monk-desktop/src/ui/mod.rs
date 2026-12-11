@@ -3,17 +3,22 @@
 
 pub(crate) mod agent;
 pub(crate) mod ai;
+pub(crate) mod bridges;
 pub(crate) mod canvas;
+pub(crate) mod claims;
 pub(crate) mod code;
 pub(crate) mod editor;
 pub(crate) mod graph;
+pub(crate) mod graphsvg;
 pub(crate) mod icons;
 pub(crate) mod layout;
+pub(crate) mod library;
 pub(crate) mod markdown;
 pub(crate) mod palette;
 pub(crate) mod panels;
 pub(crate) mod panes;
 pub(crate) mod pdf;
+pub(crate) mod research;
 pub(crate) mod search;
 pub(crate) mod settings;
 pub(crate) mod system;
@@ -36,7 +41,7 @@ use crate::actions;
 use crate::bridge;
 use crate::links;
 use crate::session::Session;
-use crate::state::{Modal, Status, Ui, View};
+use crate::state::{Modal, ResearchTab, Status, Ui, View};
 
 /// The note to open first (a deep link named it).
 #[derive(Clone, Debug, PartialEq)]
@@ -232,6 +237,9 @@ pub(crate) fn ShownView() -> Element {
         Kind::Base => rsx! { panels::BaseView {} },
         Kind::File => rsx! { panels::FileView {} },
         Kind::Graph => rsx! { graph::GraphView {} },
+        Kind::Research(ResearchTab::Library) => rsx! { library::LibraryView {} },
+        Kind::Research(ResearchTab::Claims) => rsx! { claims::ClaimsView {} },
+        Kind::Research(ResearchTab::Bridges) => rsx! { bridges::BridgesView {} },
         Kind::Canvas => rsx! { canvas::CanvasView {} },
         // Keyed: another PDF starts on its first page, with an empty form.
         Kind::Pdf(path) => rsx! { pdf::PdfView { key: "{path}", path } },
@@ -247,6 +255,7 @@ enum Kind {
     Base,
     File,
     Graph,
+    Research(ResearchTab),
     Canvas,
     Pdf(String),
 }
@@ -260,6 +269,7 @@ fn ui_view_kind() -> Kind {
         View::Base { .. } => Kind::Base,
         View::Image { .. } | View::Other { .. } => Kind::File,
         View::Graph => Kind::Graph,
+        View::Research(t) => Kind::Research(*t),
         View::Canvas(_) => Kind::Canvas,
         View::Pdf { path } => Kind::Pdf(path.clone()),
     }
@@ -388,8 +398,8 @@ fn StatusBar() -> Element {
 /// A tab's place, as the bar shows it: its folders, then its name
 /// without `.md`.
 pub(crate) fn breadcrumb(tab: &str) -> Vec<String> {
-    if tab == monk_app::layout::GRAPH_TAB {
-        return vec!["Graph".into()];
+    if let Some(title) = monk_app::layout::app_tab_title(tab) {
+        return vec![title.into()];
     }
     let mut parts: Vec<String> = tab
         .split('/')
@@ -417,6 +427,8 @@ fn Modals() -> Element {
         Modal::Workspaces => rsx! { layout::Workspaces {} },
         Modal::Themes => rsx! { Shade { themes::ThemeStore {} } },
         Modal::Review => rsx! { Shade { code::ReviewDialog {} } },
+        Modal::Plan => rsx! { Shade { research::PlanDialog {} } },
+        Modal::Import(tab) => rsx! { Shade { research::ImportDialog { start: tab } } },
         Modal::Menu { x, y, block } => rsx! { BlockMenu { x, y, block } },
     }
 }

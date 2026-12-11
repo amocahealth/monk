@@ -1,8 +1,10 @@
 //! Project a scanned vault into the harness graph.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
-use monk_core::Note;
+use monk_core::{LinkKind, Note};
+use monk_vault::Relation;
 use monk_vault::canvas::{CanvasIndex, Points};
 use monk_vault::{Resolver, Target, link_key, name_keys};
 use serde_json::{Value, json};
@@ -41,7 +43,53 @@ pub struct SyncReport {
 /// resolution or the projection changes, so that a graph written before is
 /// rewritten in full on its next sync, including notes whose files did not
 /// change. Stored on `(:Meta {key: 'index'})`.
-pub const INDEX_VERSION: i64 = 6;
+pub const INDEX_VERSION: i64 = 7;
+
+/// Stands in the statement list for [`TYPED_EDGES`].
+const TYPED_EDGES_MARK: &str = "-- typed edges --";
+
+/// One statement per typed relationship (ADR 0030): `(a)-[:SUPPORTS]->(b)`
+/// beside `LINKS_TO` for each link through a property whose type declares
+/// that relation, and `CITES` for each `[@citekey]`. The relationship type
+/// comes from the fixed list [`Relation::ALL`]; the values stay `$params`.
+static TYPED_EDGES: LazyLock<Vec<String>> = LazyLock::new(|| {
+    Relation::ALL
+        .iter()
+        .map(|r| {
+            format!(
+                "UNWIND $typed AS l WITH l WHERE l.rel = '{r}'
+                 MATCH (a:Note {{id: l.from}}) MATCH (b:Note {{id: l.to}})
+                 CREATE (a)-[:{r} {{via: l.via, locator: l.locator}}]->(b)",
+                r = r.as_str()
+            )
+        })
+        .collect()
+});
+
+/// Every edge a note's own text makes, deleted before it is rewritten.
+static DELETE_EDGES: LazyLock<String> = LazyLock::new(|| {
+    let typed: Vec<&str> = Relation::ALL.iter().map(|r| r.as_str()).collect();
+    format!(
+        "MATCH (a:Note)-[e:LINKS_TO|TAGGED|OF_TYPE|ON_DAY|{}]->() WHERE a.id IN $dirty DELETE e",
+        typed.join("|")
+    )
+});
+
+/// The typed relationship a resolved link makes: `CITES` for a citation,
+/// else the relation its property declares.
+fn relation_of(from: Option<&Note>, link: &monk_core::Link) -> Option<&'static str> {
+    if link.kind == LinkKind::Cite {
+        return Some(Relation::Cites.as_str());
+    }
+    let via = link.via.as_deref()?;
+    let rel = from?
+        .props
+        .iter()
+        .find(|p| p.key.eq_ignore_ascii_case(via))?
+        .relation
+        .as_deref()?;
+    Relation::ALL.iter().map(|r| r.as_str()).find(|r| *r == rel)
+}
 
 /// What the graph already holds about a note.
 struct Known {
@@ -261,7 +309,8 @@ fn sync(
     }
 
     let resolver = Resolver::new(notes);
-    let (mut links, mut missing) = (Vec::new(), Vec::new());
+    let by_id: HashMap<&str, &Note> = notes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let (mut links, mut missing, mut typed) = (Vec::new(), Vec::new(), Vec::new());
     for l in resolver.resolve_all(notes) {
         let row = |to: &str| {
             json!({
@@ -284,7 +333,18 @@ fn sync(
             continue;
         }
         match &l.target {
-            Target::Note(id) => links.push(row(id.as_str())),
+            Target::Note(id) => {
+                links.push(row(id.as_str()));
+                if let Some(rel) = relation_of(by_id.get(l.from.as_str()).copied(), l.link) {
+                    typed.push(json!({
+                        "from": l.from.as_str(),
+                        "to": id.as_str(),
+                        "rel": rel,
+                        "via": l.link.via,
+                        "locator": if l.link.kind == LinkKind::Cite { l.link.alias.clone() } else { None },
+                    }));
+                }
+            }
             Target::Missing(name) => missing.push(row(name)),
         }
     }
@@ -420,7 +480,7 @@ fn sync(
              MERGE (n:Note {id: r.id})
              WITH n, r, n.former_ids AS former
              SET n = r.node, n.former_ids = former, n.indexed_at = datetime()",
-        "MATCH (a:Note)-[e:LINKS_TO|TAGGED|OF_TYPE|ON_DAY]->() WHERE a.id IN $dirty DELETE e",
+        DELETE_EDGES.as_str(),
         "MATCH (a:Note)-[:HAS_TASK|HAS_BLOCK]->(t) WHERE a.id IN $dirty DETACH DELETE t",
         "UNWIND $links AS l
              MATCH (a:Note {id: l.from}) MATCH (b:Note {id: l.to})
@@ -430,6 +490,7 @@ fn sync(
              MATCH (a:Note {id: l.from}) MERGE (m:Missing {name: l.to})
              CREATE (a)-[:LINKS_TO {kind: l.kind, heading: l.heading, alias: l.alias,
                                     via: l.via, order: l.order, block: l.block}]->(m)",
+        TYPED_EDGES_MARK,
         "UNWIND $types AS t
              MATCH (a:Note {id: t.from}) MERGE (y:Type {name: t.name})
              CREATE (a)-[:OF_TYPE]->(y)",
@@ -458,6 +519,10 @@ fn sync(
              MATCH (k:Task {id: t.node.id}) MERGE (x:Date {day: t.due})
              CREATE (k)-[:DUE_ON]->(x)",
     ]);
+    // The typed edges go where the marker is, after `LINKS_TO`.
+    if let Some(at) = statements.iter().position(|s| *s == TYPED_EDGES_MARK) {
+        statements.splice(at..=at, TYPED_EDGES.iter().map(String::as_str));
+    }
     if canvas_changed {
         statements.extend_from_slice(CANVAS_STATEMENTS);
     }
@@ -480,6 +545,7 @@ fn sync(
             "notes" => upserts,
             "links" => links,
             "missing" => missing,
+            "typed" => typed,
             "tags" => tags,
             "types" => types,
             "days" => days,

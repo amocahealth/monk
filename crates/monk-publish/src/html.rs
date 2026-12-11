@@ -278,6 +278,33 @@ impl<'l, L: Links> Writer<'l, L> {
                     escape(r)
                 ));
             }
+            Inline::Cite(items) => {
+                // Published as written, so Pandoc can still build it.
+                let keys: Vec<String> = items
+                    .iter()
+                    .map(|i| {
+                        let mut t = String::new();
+                        if let Some(p) = &i.prefix {
+                            t.push_str(p);
+                            t.push(' ');
+                        }
+                        if i.suppress_author {
+                            t.push('-');
+                        }
+                        t.push('@');
+                        t.push_str(&i.key);
+                        if let Some(l) = &i.locator {
+                            t.push_str(", ");
+                            t.push_str(l);
+                        }
+                        t
+                    })
+                    .collect();
+                self.out.push_str(&format!(
+                    "<span class=\"cite\">[{}]</span>",
+                    escape(&keys.join("; "))
+                ));
+            }
             Inline::SoftBreak => self.out.push('\n'),
             Inline::HardBreak => self.out.push_str("<br>\n"),
         }

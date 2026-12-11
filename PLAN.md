@@ -367,27 +367,35 @@ fields and vaults, while the vault stays plain Obsidian Markdown.
 properties, citekeys, identifier keys, network only on request.
 
 Literature and citations:
-- [ ] Research type pack (`Source`/`Paper`, `Author`, `Concept`, `Field`, `Question`, `Hypothesis`, `Claim`, `Evidence`, `Experiment`, `Protocol`, `Dataset`, `Result`, `Figure`): `monk types add research`, `monk init --preset research`, templates
-- [ ] Citations: Pandoc `[@key]` and `[see @key, p. 4]` resolve through `citekey` (`LINKS_TO {kind: 'cite'}`), unknown keys as `Missing`; `[@` autocomplete in the editor
-- [ ] Import BibTeX, BibLaTeX and CSL-JSON (`monk import bib <FILE> [--apply]`): one `Source` note per entry, authors as `Author` notes, re-import updates by citekey or DOI
-- [ ] Zotero: live sync through Better BibTeX's local endpoint (on request, loopback only), annotations into the source's note
-- [ ] DOI, arXiv and PubMed lookup on request (`monk cite <ID>`): metadata into a new `Source` note, cached in `.monk/cache/`
-- [ ] Citation graph view (what cites what, co-citation, bibliographic coupling) in the graph view and `monk map --cites`
+- [x] Research type pack (`Source`, `Author`, `Concept`, `Field`, `Question`, `Hypothesis`, `Claim`, `Evidence`, `Experiment`, `Protocol`, `Dataset`, `Result`, `Figure`): `monk types packs`, `monk types add research [--apply]` (creates only; the vault's own files and `types.json` keys win), `monk init --preset research`, templates in `<templates>/Research/`; link properties declare a `relation`, read and checked by the type loader ([research.md](docs/research.md)) *(a paper is a `Source` with `kind: paper`: types have no aliases)*
+- [ ] Notes in the templates folder stay out of typed results: the graph indexes them with their `type:` (a `{{title}}` question shows as open), so queries filter `Templates/` by hand for now
+- [x] The research pack in the app: offered on the welcome screen when making a folder a vault (**For research**), and in Settings › General › Research *(UI test for Settings; the welcome checkbox not screenshotted)*
+- [x] A research example vault (`examples/research-vault`: 8 sources with real DOIs, `library.bib`, two fields, questions, claims, evidence for and against, hypotheses, an experiment, protocol, dataset and result, concepts with Wikidata and MeSH ids), built with `monk types add` and `monk import bib`; `monk check` finds no problems
+- [x] The research example in the app: **Or load an example › Research example** on the welcome screen and in the vault switcher copies the example (built into the binary by `monk-app/build.rs`) to `<data dir>/examples/research-vault`, makes it a vault and opens it; a copy there already opens unchanged *(unit tests: every file built in byte for byte, the copy scans, an existing copy kept, a plain folder refused; welcome screen in a `dioxus-ssr` test; a copy indexes 66 notes and `monk check` finds no problems; the button not yet clicked in a running app)*
+- [x] Citations: Pandoc `[@key]` and `[see @key, p. 4]` resolve through `citekey` (`LINKS_TO {kind: 'cite'}`), unknown keys as `Missing`; `[@` autocomplete in the editor; citation chips in live preview
+- [x] Import BibTeX, BibLaTeX and CSL-JSON (`monk import bib <FILE> [--apply]`, the app's Import dialog): one `Source` note per entry, authors as `Author` notes, re-import fills empty fields by citekey or identifier *(a 200-entry library is a unit test; re-importing the example's `.bib` reports 8 unchanged)*
+- [x] Zotero: import a library or collection through Better BibTeX's local endpoint (on request, loopback only) *(tested with a fake endpoint; not yet run against a real Zotero)*
+- [ ] Zotero annotations into the source's note, and a live sync rather than an import on request
+- [x] DOI, arXiv, PubMed and ISBN lookup on request (`monk cite <ID>`, **Add by ID...**): metadata into a new `Source` note or the existing one, cached in `.monk/cache/lookup/`; OpenAlex fills a source's `cites` *(tested with canned answers; the real endpoints not yet called)*
+- [x] Citation graph (what cites what, co-citation, bibliographic coupling) in the Library's Graph mode and `monk map --cites`; `.bib` export for Pandoc
+- [ ] The Library, Claims and evidence and Bridges tabs seen in the running app, light and dark (so far checked only through `dioxus-ssr` tests)
 - [ ] PDF highlights become `Claim` or `Evidence` notes linked to their source and page
 - [ ] Bibliographies in `monk export` and `monk publish` (CSL styles bundled, no network)
 
 Claims and evidence:
-- [ ] Typed relation edges from link properties with a `relation` (`SUPPORTS`, `OPPOSES`, `ANSWERS`, `CITES`, `USES`, `PRODUCED`, `DERIVED_FROM`, `SAME_AS`, `IN_FIELD`), rebuilt by `monk index`
-- [ ] Evidence balance per claim (for, against, strength) in a pane and as a `.base` formula
-- [ ] `monk contradictions`: claims that support and oppose the same thing, or that a newer result undercuts
-- [ ] Open questions dashboard: `Question`s with no answering claim, hypotheses by `status` (`proposed`, `testing`, `supported`, `refuted`)
-- [ ] Claim provenance: `monk provenance <claim>` walks claim → evidence → result → dataset or source
+- [x] Typed relation edges from link properties with a `relation` (`SUPPORTS`, `OPPOSES`, `ANSWERS`, `CITES`, `USES`, `PRODUCED`, `DERIVED_FROM`, `SAME_AS`, `IN_FIELD`), rebuilt by `monk index` (`INDEX_VERSION` 7) *(graph test with real `relate`, also through `relate serve`; the example vault indexes twice with every note unchanged the second time)*
+- [x] Evidence balance per claim (for, against, strength) and flags (unsupported, contested, overconfident, no data) in the Claims tab and the Research pane
+- [ ] The evidence balance as a `.base` formula
+- [x] `monk contradictions` and the Contradictions page: notes that support and oppose the same thing, contested claims, hypotheses whose status goes against the evidence, newer evidence that undercuts a claim; dismissable
+- [x] Open questions board (open, answered, dropped) and hypotheses board by `status` (drag to change it)
+- [x] Claim provenance: `monk provenance <claim>` and the claim detail walk claim → evidence → result → dataset or source
 
 Cross-domain bridges:
-- [ ] `Concept` and `Field` nodes; `same_as` across vaults through Wikidata ids, so a concept named differently in two fields is one entity in long-term memory
-- [ ] `monk bridges`: concepts that are semantically close (chunk vectors) but far apart in the graph, or in different fields or vaults, proposed for review like `suggest-links`
-- [ ] Analogy suggestions: pairs of claims with the same shape in different fields (agent-proposed, reviewed)
-- [ ] Long-term memory keys papers and concepts by DOI and Wikidata id, and the queries that span vaults ship as saved queries
+- [x] `Concept` and `Field` notes with `wikidata` and `mesh` ids (found on request: **Find in Wikidata and MeSH...**, `monk concepts lookup`); long-term memory keys entities by identifier, so a concept named differently in two vaults is one entity; the concept pane shows it in other vaults *(promote test; Wikidata and MeSH tested with canned answers, the real endpoints not yet called)*
+- [x] `monk bridges` and the Bridges tab: concepts, claims and hypotheses that are alike (chunk vectors) but in different fields or far apart in the graph, and notes sharing an id; accepted as `same_as` or a See also link after review, or dismissed; a field map *(with the hashed model on the example vault: Synaptic downscaling ⇄ Weight decay; not yet tried with Model2Vec)*
+- [ ] Analogy suggestions: pairs of claims with the same shape in different fields (agent-proposed, reviewed) *(the app's "Ask the agent..." buttons fill the agent box; no analogy tool yet)*
+- [x] Long-term memory keys papers and concepts by DOI, Wikidata id and the other identifiers
+- [ ] The queries that span vaults ship as saved queries
 
 Lab notebook and data:
 - [ ] `Experiment`, `Protocol`, `Dataset`, `Result` templates and a daily lab-log template

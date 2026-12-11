@@ -10,6 +10,7 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
+monk-vault.workspace = true
 pulldown-cmark.workspace = true
 syntect.workspace = true
 math-core.workspace = true

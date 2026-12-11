@@ -1,0 +1,9 @@
+# What an analysis or experiment found, and what it was computed from.
+folder = "Results"
+template = "Templates/Research/Result.md"
+icon = "chart-line"
+
+[properties]
+derived_from = { type = "link", multiple = true, relation = "DERIVED_FROM" }
+supports = { type = "link", multiple = true, relation = "SUPPORTS" }
+opposes = { type = "link", multiple = true, relation = "OPPOSES" }

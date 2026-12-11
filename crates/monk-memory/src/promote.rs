@@ -123,9 +123,11 @@ pub fn note_key(vault: &str, id: &str) -> String {
 }
 
 /// A typed note's entity: `(key, kind, name)`. The key is the note's
-/// `entity_key` property when it has one, else `<type>:<title>`, both
-/// lower-cased with runs of spaces collapsed, so the same thing written in
-/// two vaults meets in one node.
+/// `entity_key` property when it has one, else its first identifier in
+/// the order `doi`, `arxiv`, `pmid`, `isbn`, `orcid`, `wikidata`, `mesh`
+/// (normalised: `doi:10.1038/nature04286`; ADR 0030), else
+/// `<type>:<title>`; lower-cased with runs of spaces collapsed, so the
+/// same paper, person or concept written in two vaults meets in one node.
 pub fn entity_of(note: &Note) -> Option<(String, String, String)> {
     let kind = note.note_type.as_deref()?.trim();
     if kind.is_empty() {
@@ -144,7 +146,22 @@ pub fn entity_of(note: &Note) -> Option<(String, String, String)> {
         .and_then(|p| p.value.as_str())
         .map(norm)
         .filter(|k| !k.is_empty());
-    let key = explicit.unwrap_or_else(|| format!("{}:{}", norm(kind), norm(&note.title)));
+    let ident = || {
+        monk_core::ident::IdKind::ALL.iter().find_map(|kind| {
+            note.props
+                .iter()
+                .find(|p| p.key.eq_ignore_ascii_case(kind.as_str()))
+                .and_then(|p| match &p.value {
+                    serde_json::Value::String(s) => Some(s.clone()),
+                    serde_json::Value::Number(n) => Some(n.to_string()),
+                    _ => None,
+                })
+                .and_then(|raw| kind.key(&raw))
+        })
+    };
+    let key = explicit
+        .or_else(ident)
+        .unwrap_or_else(|| format!("{}:{}", norm(kind), norm(&note.title)));
     Some((key, kind.to_owned(), note.title.clone()))
 }
 
@@ -530,6 +547,42 @@ mod tests {
     }
 
     #[test]
+    fn identifiers_key_entities_across_vaults() {
+        let mut a = note("Sources/Sleep", &[], Some("Source"), &[]);
+        a.props.push(monk_core::Property {
+            key: "doi".into(),
+            ty: monk_core::PropType::Text,
+            source: monk_core::TypeSource::Type,
+            value: json!("https://doi.org/10.1038/NATURE04286"),
+            valid: true,
+            relation: None,
+        });
+        // Another vault, another title, the same DOI.
+        let mut b = note("Papers/Stickgold 2005", &[], Some("Paper"), &[]);
+        b.props.push(monk_core::Property {
+            key: "DOI".into(),
+            ty: monk_core::PropType::Text,
+            source: monk_core::TypeSource::Inferred,
+            value: json!("10.1038/nature04286"),
+            valid: true,
+            relation: None,
+        });
+        assert_eq!(entity_of(&a).unwrap().0, "doi:10.1038/nature04286");
+        assert_eq!(entity_of(&a).unwrap().0, entity_of(&b).unwrap().0);
+        // A malformed id is not a key: the title is.
+        let mut c = note("Concepts/Sleep", &[], Some("Concept"), &[]);
+        c.props.push(monk_core::Property {
+            key: "wikidata".into(),
+            ty: monk_core::PropType::Text,
+            source: monk_core::TypeSource::Type,
+            value: json!("sleep"),
+            valid: true,
+            relation: None,
+        });
+        assert_eq!(entity_of(&c).unwrap().0, "concept:sleep");
+    }
+
+    #[test]
     fn entity_key_property_wins() {
         let mut jane = note("People/Jane Doe", &[], Some("Person"), &[]);
         jane.props.push(monk_core::Property {
@@ -538,6 +591,7 @@ mod tests {
             source: monk_core::TypeSource::Inferred,
             value: json!("Person:J.  Doe"),
             valid: true,
+            relation: None,
         });
         assert_eq!(entity_of(&jane).unwrap().0, "person:j. doe");
     }

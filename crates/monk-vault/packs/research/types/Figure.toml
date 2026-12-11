@@ -1,0 +1,9 @@
+# A figure or table: the image, what it shows and where it came from.
+folder = "Figures"
+template = "{{templates}}/Research/Figure.md"
+icon = "image"
+
+[properties]
+file = "text"
+derived_from = { type = "link", multiple = true, relation = "DERIVED_FROM" }
+sources = { type = "link", multiple = true, relation = "CITES" }

@@ -140,10 +140,25 @@ pub enum Inline {
     },
     /// `[^label]`.
     FootnoteRef(String),
+    /// A Pandoc citation group: `[@key]`, `[see @a, p. 4; @b]`.
+    Cite(Vec<CiteItem>),
     /// A line break in the source that joins lines.
     SoftBreak,
     /// A forced line break (two spaces or `\` at the end of a line).
     HardBreak,
+}
+
+/// One key of a citation group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CiteItem {
+    /// The citekey, without `@`.
+    pub key: String,
+    /// Text before the key: `see`.
+    pub prefix: Option<String>,
+    /// Text after the key: `p. 4`.
+    pub locator: Option<String>,
+    /// `[-@key]`: the year only.
+    pub suppress_author: bool,
 }
 
 /// The visible text of inlines (labels, alt text, titles).
@@ -166,6 +181,10 @@ pub fn plain_text(inlines: &[Inline]) -> String {
             Inline::WikiLink { link, .. } => out.push_str(&link.label()),
             Inline::Image { alt, .. } => out.push_str(alt),
             Inline::FootnoteRef(r) => out.push_str(&format!("[^{r}]")),
+            Inline::Cite(items) => {
+                let keys: Vec<String> = items.iter().map(|i| format!("@{}", i.key)).collect();
+                out.push_str(&format!("[{}]", keys.join("; ")));
+            }
             Inline::SoftBreak | Inline::HardBreak => out.push(' '),
         }
     }
@@ -555,7 +574,7 @@ fn obsidian_inlines(inlines: Vec<Inline>) -> Vec<Inline> {
     for i in merged {
         match i {
             Inline::Text(t) => {
-                split_text(&t, after_space, &mut out);
+                split_cites(&t, after_space, &mut out);
                 after_space = t.ends_with(char::is_whitespace) || t.ends_with('(');
             }
             other => {
@@ -586,6 +605,46 @@ fn block_id_start(text: &str) -> usize {
         before.trim_end().len()
     } else {
         text.len()
+    }
+}
+
+/// Pull Pandoc citation groups out of `text`, then tags and highlights
+/// out of what is left.
+fn split_cites(text: &str, after_space: bool, out: &mut Vec<Inline>) {
+    let found = monk_vault::cite::citations(text);
+    if found.is_empty() {
+        split_text(text, after_space, out);
+        return;
+    }
+    let mut at = 0;
+    let mut i = 0;
+    while i < found.len() {
+        let group = found[i].group.clone();
+        if group.start > at {
+            let before = &text[at..group.start];
+            let space = if at == 0 {
+                after_space
+            } else {
+                text[..at].ends_with(char::is_whitespace)
+            };
+            split_text(before, space, out);
+        }
+        let mut items = Vec::new();
+        while i < found.len() && found[i].group == group {
+            let c = &found[i];
+            items.push(CiteItem {
+                key: c.key.clone(),
+                prefix: c.prefix.clone(),
+                locator: c.locator.clone(),
+                suppress_author: c.suppress_author,
+            });
+            i += 1;
+        }
+        out.push(Inline::Cite(items));
+        at = group.end;
+    }
+    if at < text.len() {
+        split_text(&text[at..], false, out);
     }
 }
 
@@ -660,6 +719,38 @@ mod tests {
                 .iter()
                 .all(|n| !matches!(n, Node::Paragraph(_)))
         );
+    }
+
+    #[test]
+    fn citations_become_cite_groups() {
+        let v = para("As shown [see @walker2017, p. 4; -@stickgold2005] #sleep.");
+        assert_eq!(v[0], text("As shown "));
+        assert_eq!(
+            v[1],
+            Inline::Cite(vec![
+                CiteItem {
+                    key: "walker2017".into(),
+                    prefix: Some("see".into()),
+                    locator: Some("p. 4".into()),
+                    suppress_author: false,
+                },
+                CiteItem {
+                    key: "stickgold2005".into(),
+                    prefix: None,
+                    locator: None,
+                    suppress_author: true,
+                },
+            ])
+        );
+        assert_eq!(v[2], text(" "));
+        assert_eq!(v[3], Inline::Tag("sleep".into()));
+        // A Markdown link whose text starts with `@` is a link, not a citation.
+        assert!(
+            !para("[@x](https://e.org)")
+                .iter()
+                .any(|i| matches!(i, Inline::Cite(_)))
+        );
+        assert!(!para("`[@x]`").iter().any(|i| matches!(i, Inline::Cite(_))));
     }
 
     #[test]

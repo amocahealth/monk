@@ -1,0 +1,9 @@
+# A research question, open until a claim answers it.
+folder = "Questions"
+template = "{{templates}}/Research/Question.md"
+icon = "help-circle"
+
+[properties]
+status = { type = "text", required = true }  # open, answered, dropped
+asked_on = "date"
+fields = { type = "link", multiple = true, relation = "IN_FIELD" }

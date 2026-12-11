@@ -255,6 +255,49 @@ pub fn complete_link(text: &str, open: usize, cursor: usize, target: &str) -> (C
     (Change::new(open, cursor, insert), after)
 }
 
+/// Characters of a Pandoc citekey typed after `[@`.
+pub fn is_cite_char(c: char) -> bool {
+    c.is_alphanumeric() || "_:.#$%&-+?<>~/".contains(c)
+}
+
+/// An open `[@key` completion at `cursor`: the offset after `@` and the key
+/// typed since. The `@` starts an item of a bracketed citation: it follows
+/// `[`, `[-`, `; ` or a prefix such as `[see `, inside an unclosed `[` that
+/// is not a wikilink's `[[`.
+pub fn cite_trigger(text: &str, cursor: usize) -> Option<(usize, &str)> {
+    let before = &text[..cursor];
+    let at = before.rfind('@')?;
+    let query = &before[at + 1..];
+    if !query.chars().all(is_cite_char) {
+        return None;
+    }
+    let lead = &before[..at];
+    let open = lead.rfind('[')?;
+    let inside = &lead[open + 1..];
+    let lead_ok = lead
+        .chars()
+        .next_back()
+        .is_some_and(|c| c == '[' || c == '-' || c.is_whitespace());
+    let open_ok = !inside.contains([']', '\n']) && !lead[..open].ends_with('[');
+    (lead_ok && open_ok).then_some((at + 1, query))
+}
+
+/// Complete a `[@` citation with `key`, closing the bracket unless the text
+/// after the cursor already does.
+pub fn complete_cite(text: &str, open: usize, cursor: usize, key: &str) -> (Change, usize) {
+    let rest = &text[cursor..];
+    let closed = rest
+        .trim_start_matches(|c: char| c != ']' && c != '\n' && c != '[')
+        .starts_with(']');
+    let insert = if closed {
+        key.to_owned()
+    } else {
+        format!("{key}]")
+    };
+    let after = open + key.len() + usize::from(!closed);
+    (Change::new(open, cursor, insert), after)
+}
+
 /// An open `#tag` completion at `cursor`: the offset after `#` and the
 /// text typed since.
 pub fn tag_trigger(text: &str, cursor: usize) -> Option<(usize, &str)> {
@@ -288,6 +331,22 @@ mod tests {
         assert!(!labels(&match_slash("", false)).contains(&"Heading 1"));
         assert_eq!(labels(&match_slash("todo", true)), ["To-do"]);
         assert!(labels(&match_slash("equation", true)).contains(&"Math block"));
+    }
+
+    #[test]
+    fn citation_triggers() {
+        assert_eq!(cite_trigger("As [@wal", 8), Some((5, "wal")));
+        assert_eq!(cite_trigger("[see @do", 8), Some((6, "do")));
+        assert_eq!(cite_trigger("[@a; @b", 7), Some((6, "b")));
+        assert_eq!(cite_trigger("[-@x", 4), Some((3, "x")));
+        assert_eq!(cite_trigger("mail a@b", 8), None);
+        assert_eq!(cite_trigger("[[@note", 7), None);
+        assert_eq!(cite_trigger("[done] @x", 9), None);
+        let (c, after) = complete_cite("[@wa", 2, 4, "walker2017");
+        assert_eq!(c.apply("[@wa"), "[@walker2017]");
+        assert_eq!(after, 13);
+        let (c, _) = complete_cite("[@wa, p. 4]", 2, 4, "walker2017");
+        assert_eq!(c.apply("[@wa, p. 4]"), "[@walker2017, p. 4]");
     }
 
     #[test]

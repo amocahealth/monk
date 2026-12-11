@@ -1,0 +1,10 @@
+# A field or subfield of study. Concepts, sources and questions say which
+# fields they belong to; `parent` nests fields.
+folder = "Fields"
+template = "{{templates}}/Research/Field.md"
+icon = "compass"
+
+[properties]
+parent = { type = "link", relation = "IN_FIELD" }
+wikidata = "text"                          # Q-id, e.g. Q11425
+mesh = "text"                              # MeSH descriptor, e.g. D012890

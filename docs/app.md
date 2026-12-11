@@ -101,6 +101,16 @@ opens a vault as a vault and any other folder as a [project](#projects), and
 **Make it a vault** turns any folder into one (as `monk init` does; the
 notes in it are not changed).
 
+**Or load an example** (on the welcome screen and in the vault switcher,
+Ctrl+Shift+O) opens an example vault built into the app. **Research
+example** is `examples/research-vault`: sleep and memory across
+neuroscience and machine learning, with sources, claims, evidence for and
+against, hypotheses and concepts ([research.md](research.md)). The app
+copies it to `<data dir>/examples/research-vault` (on Linux
+`~/.local/share/monk/examples/`), makes the copy a vault and opens that.
+Change the copy as you like: loading the example again opens it as you
+left it. To start over, move the folder away and load it again.
+
 ## Vaults
 
 Every vault and project you open is remembered, newest first (20 at most),
@@ -466,7 +476,41 @@ The query and the layout run off the window's thread, so a slow query
 does not freeze the app.
 Without `relate` on PATH the view says so.
 
-**The right panel** has nine panes for the open note:
+**Research** (for a vault with the research types; [research.md](research.md)
+has every screen): the sidebar's Research section and the palette open
+three tabs.
+- **Library**: every `Source` in a sortable table (title, authors, year,
+  venue, kind, status, citekey, ids, cited by), with filters and a health
+  line (unresolved citekeys, duplicate DOIs, sources without a citekey).
+  **Import...** reads a `.bib` or CSL-JSON file, pasted text, or a Zotero
+  collection (through Better BibTeX on this computer); **Add by ID...**
+  looks up a DOI, arXiv id, PubMed id or ISBN; **Export .bib** writes one
+  for Pandoc. Each shows what it would write, and writes nothing until
+  approved. **Graph** draws the citation graph: cites, co-citation or
+  coupling, with a minimum weight.
+- **Claims and evidence**: claims with their balance bar (evidence for and
+  against, weighed by strength) and flags (unsupported, contested,
+  overconfident, no data), a detail with **+ Evidence for** and **+
+  Evidence against**, and the provenance down to datasets and sources; a
+  board of questions (open, answered, dropped); a board of hypotheses by
+  status (drag a card to change it); and the contradictions, each with
+  **Open**, **Dismiss** and **Ask the agent...**, which fills the agent
+  box for you to send.
+- **Bridges**: alike concepts and claims in distant fields, with the
+  closest passages, to accept as `same_as` or a "See also" link (reviewed
+  before it is written) or dismiss; the concepts with their Wikidata and
+  MeSH ids (**Find in Wikidata and MeSH...** asks the network, on that
+  click only) and the same concept in other vaults' long-term memory; and
+  a field map of links between fields.
+
+Lookups use the network only when their button is pressed and keep the
+answer in `.monk/cache/lookup/`. In a note, a citation (`[@walker2017]`)
+shows as a chip, "(Walker 2017, p. 4)", that opens the source, and `[@`
+completes citekeys. Settings › General › Research adds the research types
+to the open vault, and the welcome screen's **For research** box adds them
+when it makes a folder a vault.
+
+**The right panel** has ten panes for the open note:
 - **Backlinks.**
 - **Links**: outgoing, including links in properties, and ones to notes not
   created yet.
@@ -479,6 +523,10 @@ Without `relate` on PATH the view says so.
   and the current text is saved to the history first.
 - **Search.**
 - **Agent**: ask Claude about the vault (see below).
+- **Research**: by the note's type: a source's citation, ids and who cites
+  it; a claim's or hypothesis's balance, evidence and provenance; what a
+  piece of evidence supports or opposes; what answers a question; a
+  concept's ids and bridges; for any other note, its citations.
 
 **The agent panel** (Ctrl/Cmd+Shift+A) is the same agent as `monk ask`,
 with the same tools and limits ([agent.md](agent.md)). Type a question and

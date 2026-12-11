@@ -1,0 +1,10 @@
+# A person who writes what you read: the authors of your sources.
+folder = "People"
+template = "Templates/Research/Author.md"
+icon = "user"
+
+[properties]
+orcid = "text"
+affiliation = "text"
+website = "text"
+fields = { type = "link", multiple = true, relation = "IN_FIELD" }

@@ -26,6 +26,7 @@ the node and whatever is attached to it survive, and the old id goes into
 (:Note)-[:LINKS_TO {kind, heading, block, alias, via, order}]->(:Note)
 (:Note)-[:LINKS_TO {kind, heading, block, alias, via, order}]->(:Missing)
 (:Note)-[:LINKS_TO {kind, ...}]->(:File)
+(:Note)-[:SUPPORTS|OPPOSES|ANSWERS|CITES|USES|PRODUCED|DERIVED_FROM|SAME_AS|IN_FIELD {via, locator}]->(:Note)
 (:Note)-[:HAS_BLOCK]->(:Block)
 (:Canvas)-[:CONTAINS {node, via}]->(:Note|:File|:Missing)
 (:Note|:File|:Missing)-[:CANVAS_EDGE {canvas, id, label}]->(:Note|:File|:Missing)
@@ -74,19 +75,30 @@ the node and whatever is attached to it survive, and the old id goes into
 Orphaned `Tag`, `Missing`, `Type`, `Date` and `File` nodes are deleted at the end of every sync (a `File` or `Missing` a canvas shows is not orphaned).
 
 `(:Meta {key: 'index', version})` records which indexing wrote the graph
-(`INDEX_VERSION`, now 6); a sync that finds another version rewrites every note and
+(`INDEX_VERSION`, now 7); a sync that finds another version rewrites every note and
 edge.
 
 ### `LINKS_TO`
 
 | Property | Values |
 |---|---|
-| `kind` | `link` (`[[x]]`, `[t](x.md)`) or `embed` (`![[x]]`) |
+| `kind` | `link` (`[[x]]`, `[t](x.md)`), `embed` (`![[x]]`) or `cite` (`[@key]`, a Pandoc citation; resolved through the notes' `citekey`, else `Missing` named `@key`) |
 | `heading` | `Goals` in `[[x#Goals]]`, else absent |
 | `block` | `edges` in `[[x#^edges]]`, else absent. The edge goes to the note; `(:Note {id: x})-[:HAS_BLOCK]->(:Block {block_id: 'edges'})` is the block |
 | `alias` | `the plan` in `[[x\|the plan]]`, else absent |
 | `via` | The frontmatter property the link is the value of (`author` for `author: "[[Jane]]"`); absent for links in the body |
 | `order` | The link's position in that property's list, from 0 (a collection's `items`); absent for a single value |
+
+### Typed relations
+
+Beside each `LINKS_TO`, a link whose property declares a `relation`
+([vault-format.md](vault-format.md#properties-and-types)) is also a typed
+edge named by it: `evidence: supports: "[[Claim]]"` gives
+`(evidence)-[:SUPPORTS {via: 'supports'}]->(claim)`. A citation in the body
+is a `CITES` edge with `via` absent and `locator` the text after the key
+(`p. 4` in `[see @key, p. 4]`). Typed edges go only between notes (never to
+`Missing`), are rewritten with their note and rebuilt by `monk index`; the
+links in the note stay the only copy that counts.
 
 ### `ON_DAY`, `HAS_TASK`, `DUE_ON`
 
@@ -197,7 +209,7 @@ the harness graph's: keys name the vault. Code:
 | Label | Key | Properties |
 |---|---|---|
 | `Note` | `key` = `<vault>:<note id>` | `vault`, `source_id` (the note id), `path`, `title`, `type`, `tags`, `aliases`, `properties` (JSON string), `updated_at`, `promoted_at`, `body` (only when bodies are promoted), `archived_at` (once the note left its vault) |
-| `Entity` | `key` = `<type>:<title>` lower-cased, or the note's `entity_key` | `kind` (the type), `name` |
+| `Entity` | `key` = the note's `entity_key`; else its first identifier, in the order `doi:`, `arxiv:`, `pmid:`, `isbn:`, `orcid:`, `wikidata:`, `mesh:` (normalised: `doi:10.1038/nature04286`, `wikidata:Q35831`); else `<type>:<title>` lower-cased | `kind` (the type), `name` |
 | `Tag` | `name` | |
 
 | Relationship | Meaning |
@@ -221,3 +233,14 @@ Times are ISO-8601 UTC strings (`2026-12-08T06:20:44Z`).
 The constraints are the merge keys of a promotion and of `relate push`
 (created in Neo4j by the first backup). An entity key does not name a vault,
 so entities shared between vaults merge into one node; a note key does.
+Because identifiers come first, the same paper or concept merges across
+vaults even when its notes are titled differently.
+
+## Monk's own research state
+
+Not in either graph, and not vault notes:
+
+| File | Holds |
+|---|---|
+| `<vault>/.monk/research/dismissed.toml` | Keys of the contradictions and bridges dismissed in the app or with `monk bridges --dismiss`; a dismissed one is listed again only with `--all` or **Show dismissed** |
+| `<vault>/.monk/cache/lookup/<blake3>.json` | Answers of DOI, arXiv, PubMed, ISBN, Wikidata and MeSH lookups, by request URL; delete the folder to ask again. Git ignores `.monk/cache/` |

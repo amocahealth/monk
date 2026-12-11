@@ -99,6 +99,7 @@ pub(crate) fn typed(key: &str, raw: &Value, ty: PropType, source: TypeSource) ->
         source,
         value,
         valid,
+        relation: None,
     }
 }
 

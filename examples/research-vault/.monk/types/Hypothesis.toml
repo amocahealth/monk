@@ -1,0 +1,11 @@
+# A testable guess: which question it answers, and how far the evidence has
+# taken it.
+folder = "Hypotheses"
+template = "Templates/Research/Hypothesis.md"
+icon = "flask-conical"
+
+[properties]
+status = { type = "text", required = true }  # proposed, testing, supported, refuted
+answers = { type = "link", multiple = true, relation = "ANSWERS" }
+fields = { type = "link", multiple = true, relation = "IN_FIELD" }
+sources = { type = "link", multiple = true, relation = "CITES" }

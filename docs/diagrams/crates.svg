@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 760" width="1060" height="760" role="img" aria-labelledby="title desc">
   <title id="title">Monk's crates and what each depends on</title>
-  <desc id="desc">Two binaries sit on top: monk-desktop depends on monk-app and monk-editor; monk-cli depends on monk-app, monk-publish and monk-git. monk-app depends on monk-agent and monk-view. monk-agent depends on monk-memory. monk-publish depends on monk-view and monk-editor. monk-memory and monk-view depend on monk-graph. monk-graph depends on monk-vault and monk-embed. monk-git depends on monk-vault. monk-vault and monk-embed depend on monk-core. monk-editor depends on no other Monk crate.</desc>
+  <desc id="desc">Two binaries sit on top: monk-desktop depends on monk-app and monk-editor; monk-cli depends on monk-app, monk-publish and monk-git. monk-app depends on monk-agent, monk-view and monk-research. monk-agent depends on monk-memory. monk-publish depends on monk-view and monk-editor. monk-memory and monk-view depend on monk-graph. monk-graph depends on monk-vault and monk-embed. monk-git depends on monk-vault. monk-research and monk-editor depend on monk-vault. monk-vault and monk-embed depend on monk-core.</desc>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
     .h { font-size: 19px; font-weight: 700; }
@@ -46,6 +46,9 @@
   <path class="e" d="M330,504 L230,533"/>
   <path class="e" d="M395,592 L395,620"/>
   <path class="e" d="M230,592 L330,621"/>
+  <path class="e" d="M250,228 L520,228 L520,524 L645,524 L645,534"/>
+  <path class="e" d="M540,564 L502,564"/>
+  <path class="e" d="M752,404 L800,404 L800,612 L530,612 L530,582 L502,582"/>
 
   <!-- row 6: binaries -->
   <rect class="app" x="40" y="96" width="210" height="56" rx="8"/>
@@ -94,6 +97,10 @@
   <rect class="found" x="290" y="536" width="210" height="56" rx="8"/>
   <text class="n" x="304" y="560">monk-vault</text>
   <text class="j" x="304" y="580">scan, parse, links, the only writer</text>
+
+  <rect class="app" x="540" y="536" width="210" height="56" rx="8"/>
+  <text class="n" x="554" y="560">monk-research</text>
+  <text class="j" x="554" y="580">citations, claims, bridges</text>
 
   <!-- row 0 -->
   <rect class="found" x="290" y="624" width="210" height="56" rx="8"/>

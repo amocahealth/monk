@@ -9,6 +9,11 @@ use monk_app::recent::Recent;
 
 /// Copy `examples/vault` into a fresh folder and make it a Monk vault.
 fn example_vault() -> tempfile::TempDir {
+    example("vault")
+}
+
+/// Copy `examples/<name>` into a fresh folder and make it a Monk vault.
+fn example(name: &str) -> tempfile::TempDir {
     fn copy(from: &Path, to: &Path) {
         fs::create_dir_all(to).unwrap();
         for entry in fs::read_dir(from).unwrap() {
@@ -23,7 +28,9 @@ fn example_vault() -> tempfile::TempDir {
     }
     let dir = tempfile::tempdir().unwrap();
     copy(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/vault"),
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples")
+            .join(name),
         dir.path(),
     );
     fs::create_dir_all(dir.path().join(".monk")).unwrap();
@@ -84,10 +91,29 @@ fn Harness(
             Some("palette") => m.set(Modal::Palette),
             Some("workspaces") => m.set(Modal::Workspaces),
             Some("themes") => m.set(Modal::Themes),
+            Some("import") => m.set(Modal::Import(crate::state::ImportTab::File)),
             Some(other) if other.starts_with("collapse:") => {
                 // `collapse:<folder>`: that folder closed in the file tree.
                 let mut c = ui.collapsed;
                 c.write().insert(other["collapse:".len()..].to_owned());
+            }
+            Some(other) if other.starts_with("claims:") => {
+                // `claims:<n>`: the claims tab's page n.
+                let n: usize = other["claims:".len()..].parse().unwrap();
+                let mut r = ui.research;
+                r.write().claims_tab = crate::state::ClaimsTab::ALL[n].0;
+            }
+            Some(other) if other.starts_with("similarity:") => {
+                // `similarity:<n>`: bridges at n hundredths or more.
+                let n: u32 = other["similarity:".len()..].parse().unwrap();
+                let mut r = ui.research;
+                r.write().min_similarity = n;
+            }
+            Some(other) if other.starts_with("bridges:") => {
+                // `bridges:<n>`: the bridges tab's page n.
+                let n: usize = other["bridges:".len()..].parse().unwrap();
+                let mut r = ui.research;
+                r.write().bridges_tab = crate::state::BridgesTab::ALL[n].0;
             }
             Some(other) if other.starts_with("settings:") => {
                 // `settings:<n>`: settings open at section n.
@@ -232,8 +258,18 @@ fn render(vault: &Path, open: Option<&str>, edit: bool) -> String {
 /// Render, then let spawned work finish (a worker thread's answer) until
 /// the page passes `done`, or give up after 30 seconds.
 fn render_until(vault: &Path, open: Option<&str>, done: impl Fn(&str) -> bool) -> String {
+    render_until_with(vault, open, None, done)
+}
+
+/// [`render_until`] with the harness's `modal` setting.
+fn render_until_with(
+    vault: &Path,
+    open: Option<&str>,
+    modal: Option<&str>,
+    done: impl Fn(&str) -> bool,
+) -> String {
     let recent = Recent::new(vault.join(".monk/test-config"));
-    let mut dom = dom_with(vault, open, false, None, &recent);
+    let mut dom = dom_with(vault, open, false, modal, &recent);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
         dom.process_events();
@@ -386,6 +422,9 @@ fn the_welcome_screen_lists_recent_vaults_and_says_why() {
     assert!(html.contains("Notes") && html.contains(">Open<"));
     assert!(html.contains("moved or deleted"), "a vault that is gone");
     assert!(html.contains("Make it a vault"));
+    // The examples built into the app, each with where its copy goes.
+    assert!(html.contains("Or load an example") && html.contains(">Research example<"));
+    assert!(html.contains("research-vault"), "where the copy goes");
     // Names and reasons are text.
     assert!(!html.contains("<script>") && !html.contains("<b>vault"));
     assert!(html.contains("&#60;script&#62;"));
@@ -1475,4 +1514,257 @@ fn settings_code_lists_languages_and_trusted_folders() {
     assert!(html.contains("Start language servers"), "{html}");
     assert!(html.contains(">Rust<") && html.contains("rust-analyzer"));
     assert!(html.contains("This folder:") && html.contains(" trusted"));
+}
+
+// ------------------------------------------------------------ research
+
+fn research_panel() -> String {
+    let n = crate::state::Panel::ALL
+        .iter()
+        .position(|(p, _)| *p == crate::state::Panel::Research)
+        .unwrap();
+    format!("panel:{n}")
+}
+
+fn render_modal(vault: &Path, open: Option<&str>, modal: &str) -> String {
+    render_with(
+        vault,
+        open,
+        false,
+        Some(modal),
+        &Recent::new(vault.join(".monk/test-config")),
+    )
+}
+
+#[test]
+fn the_library_lists_sources_and_their_health() {
+    let vault = example("research-vault");
+    let html = render(vault.path(), Some(monk_app::layout::LIBRARY_TAB), false);
+    for text in [
+        "Library",
+        "Sleep-dependent memory consolidation",
+        "stickgold2005sleep",
+        "Robert Stickgold",
+        "Nature",
+        "<table",
+        // `[@walker2017why]` cites a key no note has.
+        "1 citekeys no note has",
+        "Add sources...",
+    ] {
+        assert!(html.contains(text), "{text} in the library");
+    }
+    // The sidebar offers the research tabs in a vault with the types.
+    assert!(html.contains("Claims and evidence"));
+}
+
+#[test]
+fn the_library_without_research_types_offers_them() {
+    let vault = example_vault();
+    let html = render(vault.path(), Some(monk_app::layout::LIBRARY_TAB), false);
+    assert!(html.contains("Add them to this vault"));
+    assert!(
+        !html.contains("Claims and evidence"),
+        "no research section in the sidebar"
+    );
+}
+
+#[test]
+fn citations_render_as_chips() {
+    let vault = example("research-vault");
+    let html = render(
+        vault.path(),
+        Some("Reading notes on sleep and memory.md"),
+        false,
+    );
+    assert!(html.contains("class=\"cite\""));
+    assert!(
+        html.contains("Stickgold 2005"),
+        "a resolved key shows author and year"
+    );
+    assert!(html.contains("p. 1274"), "with its locator");
+    assert!(html.contains("cite-missing"), "an unknown key is marked");
+    assert!(html.contains("@walker2017why"));
+    assert!(
+        !html.contains("[@stickgold2005sleep"),
+        "the syntax is drawn, not shown"
+    );
+}
+
+#[test]
+fn the_research_pane_shows_a_source_and_who_cites_it() {
+    let vault = example("research-vault");
+    let html = render_modal(
+        vault.path(),
+        Some("Sources/Sleep-dependent memory consolidation.md"),
+        &research_panel(),
+    );
+    for text in [
+        "research-pane",
+        "Robert Stickgold",
+        "[@stickgold2005sleep]",
+        "10.1038/nature04286",
+        // Cited by the reading notes and named by claims.
+        "Reading notes on sleep and memory",
+        "Sleep consolidates declarative memory",
+    ] {
+        assert!(html.contains(text), "{text} in the research pane");
+    }
+}
+
+#[test]
+fn the_import_dialog_writes_nothing_until_approved() {
+    let vault = example("research-vault");
+    let before = fs::read_dir(vault.path().join("Sources")).unwrap().count();
+    let html = render_modal(vault.path(), None, "import");
+    assert!(html.contains("Add sources"));
+    assert!(html.contains("BibTeX"));
+    let after = fs::read_dir(vault.path().join("Sources")).unwrap().count();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn the_claims_tab_weighs_each_claim() {
+    let vault = example("research-vault");
+    let html = render(vault.path(), Some(monk_app::layout::CLAIMS_TAB), false);
+    for text in [
+        "Claims and evidence",
+        "Sleep consolidates declarative memory",
+        "REM sleep is necessary for memory consolidation",
+        "class=\"bbar\"",
+        "overconfident",
+        "contested",
+        "Ask the agent to check...",
+    ] {
+        assert!(html.contains(text), "{text} in the claims tab");
+    }
+}
+
+#[test]
+fn the_claims_tab_boards_and_contradictions() {
+    let vault = example("research-vault");
+    let tab = Some(monk_app::layout::CLAIMS_TAB);
+    let questions = render_modal(vault.path(), tab, "claims:1");
+    for text in [
+        "Why do we sleep",
+        "Does dream content matter for memory",
+        "Open",
+        "Answered",
+    ] {
+        assert!(questions.contains(text), "{text} on the questions board");
+    }
+    let hyps = render_modal(vault.path(), tab, "claims:2");
+    for text in [
+        "Synaptic homeostasis hypothesis",
+        "testing",
+        "Its status goes against the evidence.",
+    ] {
+        assert!(hyps.contains(text), "{text} on the hypotheses board");
+    }
+    let found = render_modal(vault.path(), tab, "claims:3");
+    for text in [
+        "Status against evidence",
+        "REM consolidation hypothesis",
+        "Marked supported, but the evidence weighs 3 to 0 the other way.",
+        "Dismiss",
+    ] {
+        assert!(found.contains(text), "{text} in the contradictions");
+    }
+}
+
+#[test]
+fn the_research_pane_shows_a_claims_evidence_and_provenance() {
+    let vault = example("research-vault");
+    let html = render_modal(
+        vault.path(),
+        Some("Claims/Sleep consolidates declarative memory.md"),
+        &research_panel(),
+    );
+    for text in [
+        "For (3)",
+        "Against (0)",
+        "Hippocampal place cells replay during sleep",
+        "+ Evidence for",
+        "Provenance",
+        "Overnight recall dataset",
+        "Why do we sleep",
+    ] {
+        assert!(html.contains(text), "{text} in the claim pane");
+    }
+}
+
+/// The research example with the hashed embedder: no model download.
+fn research_hashed() -> tempfile::TempDir {
+    let vault = example("research-vault");
+    fs::write(
+        vault.path().join(".monk/config.toml"),
+        "[embed]\nmodel = \"hash\"\n",
+    )
+    .unwrap();
+    vault
+}
+
+#[test]
+fn the_bridges_tab_suggests_alike_concepts_across_fields() {
+    let vault = research_hashed();
+    let html = render_until_with(
+        vault.path(),
+        Some(monk_app::layout::BRIDGES_TAB),
+        Some("similarity:30"),
+        |h| h.contains("Compared "),
+    );
+    for text in [
+        "Bridges",
+        "Compared 13 concepts, claims and hypotheses with hash-256",
+        "Synaptic downscaling",
+        "Weight decay",
+        "Link as same_as",
+        "Dismiss",
+        "Ask the agent for analogies...",
+    ] {
+        assert!(html.contains(text), "{text} in the bridges tab");
+    }
+}
+
+#[test]
+fn without_a_model_the_bridges_tab_says_how_to_get_one() {
+    let vault = example("research-vault");
+    fs::write(
+        vault.path().join(".monk/config.toml"),
+        "[embed]\nmodel = \"off\"\n",
+    )
+    .unwrap();
+    let html = render_until(vault.path(), Some(monk_app::layout::BRIDGES_TAB), |h| {
+        h.contains("embedding model")
+    });
+    assert!(html.contains("monk model fetch"), "names the fix");
+}
+
+#[test]
+fn the_bridges_concepts_and_field_map() {
+    let vault = research_hashed();
+    let tab = Some(monk_app::layout::BRIDGES_TAB);
+    let concepts = render_modal(vault.path(), tab, "bridges:1");
+    for text in ["Synaptic downscaling", "Q35831", "D012890", "Neuroscience"] {
+        assert!(concepts.contains(text), "{text} in the concepts table");
+    }
+    let map = render_modal(vault.path(), tab, "bridges:2");
+    for text in ["field-map", "Neuroscience", "Machine learning", "fm-cell"] {
+        assert!(map.contains(text), "{text} in the field map");
+    }
+}
+
+#[test]
+fn the_research_pane_shows_a_concept_and_its_ids() {
+    let vault = research_hashed();
+    let html = render_modal(vault.path(), Some("Concepts/Sleep.md"), &research_panel());
+    for text in [
+        "Q35831",
+        "D012890",
+        "Find in Wikidata and MeSH...",
+        "In your other vaults",
+        // Read only when asked.
+        "Look in long-term memory",
+    ] {
+        assert!(html.contains(text), "{text} in the concept pane");
+    }
 }

@@ -18,6 +18,7 @@ monk-agent.workspace = true
 monk-embed = { workspace = true, features = ["model2vec", "fetch"] }
 monk-memory.workspace = true
 monk-lsp.workspace = true
+monk-research.workspace = true
 chrono.workspace = true
 ignore.workspace = true
 serde.workspace = true

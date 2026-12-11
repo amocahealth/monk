@@ -128,7 +128,7 @@ not change pick up the new reading too.
    with a test.
 2. Add the subcommand in `crates/monk-cli/src/main.rs`; it should only parse
    arguments and print.
-3. Document it in `docs/cli.md` and in the README's command table.
+3. Document it in `docs/cli.md` and in the command table in `docs/commands.md`.
 
 ## Relate tips
 

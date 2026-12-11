@@ -32,6 +32,7 @@ mod complete;
 mod hover;
 pub(crate) mod look;
 pub(crate) mod lsp;
+pub(crate) mod research;
 pub(crate) mod search;
 mod source;
 
@@ -158,6 +159,10 @@ fn show(s: &Session, mut ui: Ui, path: &str) -> bool {
     ui.status.set(Status::Saved);
     if path == GRAPH_TAB {
         ui.view.set(View::Graph);
+        return true;
+    }
+    if let Some(tab) = crate::state::ResearchTab::of(path) {
+        ui.view.set(View::Research(tab));
         return true;
     }
     let view = match ext_of(path).as_str() {
@@ -589,6 +594,13 @@ pub(crate) fn run_command(s: &Session, mut ui: Ui, id: &str) {
         "pane.tags" => show(Panel::Tags),
         "pane.bookmarks" => show(Panel::Bookmarks),
         "pane.history" => show(Panel::History),
+        "pane.research" => show(Panel::Research),
+        "research.library" => research::open_tab(s, ui, crate::state::ResearchTab::Library),
+        "research.claims" => research::open_tab(s, ui, crate::state::ResearchTab::Claims),
+        "research.bridges" => research::open_tab(s, ui, crate::state::ResearchTab::Bridges),
+        "research.import" => ui.modal.set(Modal::Import(crate::state::ImportTab::File)),
+        "research.lookup" => ui.modal.set(Modal::Import(crate::state::ImportTab::Lookup)),
+        "research.types" => research::add_types(s, ui),
         "tab.close" => with_layout(s, ui, Layout::close_current),
         "tab.next" => with_layout(s, ui, |l| l.cycle(false)),
         "tab.prev" => with_layout(s, ui, |l| l.cycle(true)),

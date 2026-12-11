@@ -24,12 +24,36 @@ pub(crate) fn open_vault(flag: Option<PathBuf>) -> Result<(PathBuf, Config)> {
     Ok((root, cfg))
 }
 
-pub(crate) fn init(path: &Path) -> Result<()> {
+pub(crate) fn init(path: &Path, preset: Option<&str>) -> Result<()> {
+    let pack = preset.map(crate::types::find_pack).transpose()?;
     if monk_app::init_vault(path)?.already {
         println!("{} is already a Monk vault", path.display());
+        if let Some(pack) = pack {
+            println!(
+                "add the {} types with `monk types add {}` (it shows what it writes first)",
+                pack.name, pack.name
+            );
+        }
         return Ok(());
     }
     println!("initialized Monk vault at {}", path.display());
+    if let Some(pack) = pack {
+        // A new vault: the pack only creates files and adds property types
+        // to `.obsidian/types.json`, never changing a key already there.
+        let vault = monk_vault::Vault::open(path)?;
+        let plan = vault.plan_pack(pack)?;
+        for (file, applied) in vault.apply_pack(&plan)? {
+            match applied {
+                monk_vault::Applied::Written => println!("  created {file}"),
+                monk_vault::Applied::Skipped(why) => println!("  kept {file}: {why}"),
+            }
+        }
+        println!(
+            "added the {} types: {} (see `monk types`)",
+            pack.name,
+            pack.type_names().join(", ")
+        );
+    }
     println!("next: `monk index` (needs `relate` on PATH), then `monk stats`");
     Ok(())
 }

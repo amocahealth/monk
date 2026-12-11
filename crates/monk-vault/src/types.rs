@@ -12,7 +12,11 @@
 //! author = { type = "link", required = true }
 //! rating = "number"
 //! genres = "multitext"
+//! cites = { type = "link", multiple = true, relation = "CITES" }
 //! ```
+//!
+//! A link property may name a [`Relation`] (docs/adr/0030): what a link in
+//! it means, beyond "links to".
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -58,6 +62,85 @@ pub struct PropDef {
     pub required: bool,
     /// A `link` property holding a list of links.
     pub multiple: bool,
+    /// What a link in this property means (`relation = "SUPPORTS"`); only
+    /// on `link` properties.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relation: Option<Relation>,
+}
+
+/// What a link in a property means, from a fixed set (docs/adr/0030). The
+/// link points from the note to the target: a claim `SUPPORTS` a
+/// hypothesis, an experiment `USES` a protocol.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Relation {
+    /// Evidence for the target.
+    Supports,
+    /// Evidence against the target.
+    Opposes,
+    /// Answers a question, or tests a hypothesis.
+    Answers,
+    /// Cites a source.
+    Cites,
+    /// Uses a protocol, dataset or method.
+    Uses,
+    /// Produced a result, dataset or figure.
+    Produced,
+    /// Was derived from the target (a result from data, a figure from a result).
+    DerivedFrom,
+    /// The same thing as the target, written elsewhere or in another field.
+    SameAs,
+    /// Belongs to a field of study.
+    InField,
+}
+
+impl Relation {
+    /// Every relation, in declaration order.
+    pub const ALL: [Relation; 9] = [
+        Relation::Supports,
+        Relation::Opposes,
+        Relation::Answers,
+        Relation::Cites,
+        Relation::Uses,
+        Relation::Produced,
+        Relation::DerivedFrom,
+        Relation::SameAs,
+        Relation::InField,
+    ];
+
+    /// The relationship type's name: `SUPPORTS`, `DERIVED_FROM`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Relation::Supports => "SUPPORTS",
+            Relation::Opposes => "OPPOSES",
+            Relation::Answers => "ANSWERS",
+            Relation::Cites => "CITES",
+            Relation::Uses => "USES",
+            Relation::Produced => "PRODUCED",
+            Relation::DerivedFrom => "DERIVED_FROM",
+            Relation::SameAs => "SAME_AS",
+            Relation::InField => "IN_FIELD",
+        }
+    }
+
+    /// Read a relation, case and `-`/`_`/space ignored: `supports`,
+    /// `derived-from`, `SAME_AS`.
+    pub fn parse(s: &str) -> Option<Relation> {
+        let want: String = s
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect::<String>()
+            .to_ascii_uppercase();
+        Relation::ALL
+            .into_iter()
+            .find(|r| r.as_str().replace('_', "") == want)
+    }
+}
+
+impl std::fmt::Display for Relation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 impl TypeDef {
@@ -132,6 +215,7 @@ struct PropFile {
     required: bool,
     #[serde(default)]
     multiple: bool,
+    relation: Option<String>,
 }
 
 impl Vault {
@@ -213,7 +297,18 @@ fn read_type(
     path: &str,
 ) -> Result<(TypeDef, Vec<CheckIssue>), String> {
     let text = fs::read_to_string(file).map_err(|e| e.to_string())?;
-    let parsed: TypeFile = toml::from_str(&text).map_err(|e| e.message().to_owned())?;
+    parse_type(&text, name, path)
+}
+
+/// A type definition from its TOML text: the definition, and problems with
+/// single properties (which are left out). `Err` when the file as a whole
+/// cannot be read.
+pub(crate) fn parse_type(
+    text: &str,
+    name: &str,
+    path: &str,
+) -> Result<(TypeDef, Vec<CheckIssue>), String> {
+    let parsed: TypeFile = toml::from_str(text).map_err(|e| e.message().to_owned())?;
     let mut issues = Vec::new();
     let mut properties = Vec::new();
     for (key, spec) in parsed.properties {
@@ -222,6 +317,7 @@ fn read_type(
                 ty: Some(ty),
                 required: false,
                 multiple: false,
+                relation: None,
             },
             other => match other.try_into::<PropFile>() {
                 Ok(p) => p,
@@ -249,11 +345,35 @@ fn read_type(
                 }
             },
         };
+        let relation = match spec.relation.as_deref() {
+            None => None,
+            Some(r) => match (Relation::parse(r), ty) {
+                (Some(rel), Some(PropType::Link)) => Some(rel),
+                (Some(_), _) => {
+                    issues.push(CheckIssue {
+                        path: path.to_owned(),
+                        key: Some(key.clone()),
+                        problem: format!("relation {r:?} needs type = \"link\""),
+                    });
+                    None
+                }
+                (None, _) => {
+                    let known: Vec<&str> = Relation::ALL.iter().map(|r| r.as_str()).collect();
+                    issues.push(CheckIssue {
+                        path: path.to_owned(),
+                        key: Some(key.clone()),
+                        problem: format!("unknown relation {r:?}; known: {}", known.join(", ")),
+                    });
+                    None
+                }
+            },
+        };
         properties.push(PropDef {
             name: key,
             ty,
             required: spec.required,
             multiple: spec.multiple,
+            relation,
         });
     }
     let clean = |s: Option<String>| {
@@ -312,7 +432,8 @@ impl Schema {
         map.iter()
             .filter(|(k, _)| !OWN_FIELDS.contains(&k.to_ascii_lowercase().as_str()))
             .map(|(key, raw)| {
-                let declared = def.and_then(|d| d.property(key)).and_then(|p| p.ty);
+                let prop_def = def.and_then(|d| d.property(key));
+                let declared = prop_def.and_then(|p| p.ty);
                 let (ty, source) = match (self.vault_type(key), declared) {
                     (Some(PropType::Text | PropType::Multitext), Some(PropType::Link)) => {
                         (PropType::Link, TypeSource::Type)
@@ -321,7 +442,13 @@ impl Schema {
                     (None, Some(d)) => (d, TypeSource::Type),
                     (None, None) => (infer(raw), TypeSource::Inferred),
                 };
-                typed(key, raw, ty, source)
+                let mut p = typed(key, raw, ty, source);
+                if ty == PropType::Link {
+                    p.relation = prop_def
+                        .and_then(|d| d.relation)
+                        .map(|r| r.as_str().to_owned());
+                }
+                p
             })
             .collect()
     }
@@ -330,10 +457,18 @@ impl Schema {
     /// `.obsidian/types.json`, for the ones it does not list yet; `None`
     /// when there is nothing to add. Keys already there are never changed.
     pub fn types_json_update(&self, def: &TypeDef) -> Option<(FileOp, String, String)> {
-        let missing: Vec<(&str, &str)> = def
-            .properties
+        self.types_json_update_all(&[def])
+    }
+
+    /// [`Schema::types_json_update`] for several definitions in one write.
+    /// A key two of them declare takes the first one's type.
+    pub fn types_json_update_all(&self, defs: &[&TypeDef]) -> Option<(FileOp, String, String)> {
+        let mut seen = std::collections::BTreeSet::new();
+        let missing: Vec<(&str, &str)> = defs
             .iter()
+            .flat_map(|d| &d.properties)
             .filter(|p| self.vault_type(&p.name).is_none())
+            .filter(|p| seen.insert(p.name.to_ascii_lowercase()))
             .filter_map(|p| Some((p.name.as_str(), p.obsidian_type()?)))
             .collect();
         if missing.is_empty() {
@@ -647,5 +782,28 @@ genres = { type = "list" }
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn relations_are_read_on_link_properties_only() {
+        assert_eq!(Relation::parse("derived-from"), Some(Relation::DerivedFrom));
+        assert_eq!(Relation::parse(" Same_As "), Some(Relation::SameAs));
+        assert_eq!(Relation::parse("refutes"), None);
+        let text = r#"
+[properties]
+cites = { type = "link", multiple = true, relation = "cites" }
+note = { type = "text", relation = "SUPPORTS" }
+odd = { type = "link", relation = "REFUTES" }
+"#;
+        let (def, issues) = parse_type(text, "Claim", ".monk/types/Claim.toml").unwrap();
+        assert_eq!(
+            def.property("cites").unwrap().relation,
+            Some(Relation::Cites)
+        );
+        assert_eq!(def.property("note").unwrap().relation, None);
+        assert_eq!(def.property("odd").unwrap().relation, None);
+        let problems: Vec<_> = issues.iter().map(|i| i.key.as_deref().unwrap()).collect();
+        assert_eq!(problems, ["note", "odd"]);
+        assert!(issues[1].problem.contains("known: SUPPORTS"), "{issues:?}");
     }
 }

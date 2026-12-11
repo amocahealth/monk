@@ -9,6 +9,23 @@ use serde::{Deserialize, Serialize};
 /// The tab of the graph view. Tabs hold vault paths, or one of these
 /// `monk:` names for a view of the app's own.
 pub const GRAPH_TAB: &str = "monk:graph";
+/// The library of sources (docs/research.md).
+pub const LIBRARY_TAB: &str = "monk:library";
+/// Claims and evidence: balance, questions, hypotheses, contradictions.
+pub const CLAIMS_TAB: &str = "monk:claims";
+/// Bridges between fields: suggestions, concepts and ontologies, the field map.
+pub const BRIDGES_TAB: &str = "monk:bridges";
+
+/// The title of an app tab (`Graph`, `Library`); `None` for a vault path.
+pub fn app_tab_title(tab: &str) -> Option<&'static str> {
+    Some(match tab {
+        GRAPH_TAB => "Graph",
+        LIBRARY_TAB => "Library",
+        CLAIMS_TAB => "Claims and evidence",
+        BRIDGES_TAB => "Bridges",
+        _ => return None,
+    })
+}
 
 /// A tab of the app's own, not a vault file.
 pub fn is_app_tab(tab: &str) -> bool {

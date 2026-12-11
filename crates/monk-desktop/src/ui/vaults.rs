@@ -116,6 +116,7 @@ fn VaultChooser(
     let store = use_context::<RecentStore>();
     let mut list = use_signal(|| store.0.list());
     let mut folder = use_signal(String::new);
+    let mut research = use_signal(|| false);
     let current_real = current.as_deref().and_then(|c| c.canonicalize().ok());
     let shown: Vec<RecentVault> = list
         .read()
@@ -199,12 +200,40 @@ fn VaultChooser(
                         if root.as_os_str().is_empty() {
                             return on_error.call("Type a folder first".into());
                         }
-                        match monk_app::init_vault(&root) {
-                            Ok(_) => open(root),
+                        let made = match research() {
+                            true => monk_app::init_research_vault(&root),
+                            false => monk_app::init_vault(&root).map(|_| ()),
+                        };
+                        match made {
+                            Ok(()) => open(root),
                             Err(e) => on_error.call(e.to_string()),
                         }
                     },
                     "Make it a vault"
+                }
+                label {
+                    class: "muted",
+                    title: "Adds types for sources, claims, evidence, questions, hypotheses, concepts and fields, with their templates (docs/research.md)",
+                    input {
+                        r#type: "checkbox",
+                        checked: research(),
+                        onchange: move |e| research.set(e.checked()),
+                    }
+                    " For research"
+                }
+            }
+            div { class: "vault-examples",
+                span { class: "muted", "Or load an example:" }
+                for ex in monk_app::examples::ALL {
+                    button {
+                        key: "{ex.id}",
+                        title: "{ex.about} It is copied to {ex.default_dir().display()} and opens from there; a copy made before opens as you left it.",
+                        onclick: move |_| match ex.install(&ex.default_dir()) {
+                            Ok(done) => open(done.path),
+                            Err(e) => on_error.call(e.to_string()),
+                        },
+                        "{ex.title}"
+                    }
                 }
             }
         }

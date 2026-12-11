@@ -1,0 +1,14 @@
+# Something you ran: what it tested, the protocol and data it used, and the
+# results it produced.
+folder = "Experiments"
+template = "Templates/Research/Experiment.md"
+icon = "beaker"
+
+[properties]
+status = { type = "text", required = true }  # planned, running, done, abandoned
+started = "date"
+finished = "date"
+answers = { type = "link", multiple = true, relation = "ANSWERS" }
+protocols = { type = "link", multiple = true, relation = "USES" }
+datasets = { type = "link", multiple = true, relation = "USES" }
+produced = { type = "link", multiple = true, relation = "PRODUCED" }

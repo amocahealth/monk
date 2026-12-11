@@ -13,6 +13,7 @@ mod files;
 mod memory;
 mod os;
 mod print;
+mod research;
 mod semantic;
 mod setup;
 mod share;
@@ -32,7 +33,9 @@ use monk_vault::Vault;
 use monk_view::HtmlOptions;
 use share::{conflicts_list, conflicts_resolve, export, git_cmd, publish};
 
-use cli::{Cmd, ConflictsCmd, GitCmd, KeepSide, MapFormat, MemoryCmd, ModelCmd, TrashCmd};
+use cli::{
+    Cmd, ConflictsCmd, GitCmd, KeepSide, MapFormat, MemoryCmd, ModelCmd, TrashCmd, TypesCmd,
+};
 use files::{
     fix_links, history_list, move_note, named_note, old_name_hint, prune_history, reindex,
     restore_file, restore_version, trash_file, trash_list,
@@ -73,8 +76,15 @@ struct Cli {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
-        Cmd::Init { path } => init(&path),
+        Cmd::Init { path, preset } => init(&path, preset.as_deref()),
         Cmd::Doctor => doctor(cli.vault),
+        Cmd::Types {
+            action: Some(TypesCmd::Packs),
+            ..
+        } => {
+            types::packs();
+            Ok(())
+        }
         Cmd::Model { action } => {
             let vault = open_vault(cli.vault).ok();
             let cfg = vault.as_ref().map(|v| v.1.clone()).unwrap_or_default();
@@ -149,7 +159,11 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             let verb = if out.created { "created" } else { "added to" };
             println!("{verb} {}", out.path);
         }
-        Cmd::Types { format } => types::types(root, format)?,
+        Cmd::Types { action, format } => match action {
+            None => types::types(root, format)?,
+            Some(TypesCmd::Packs) => unreachable!("handled in main"),
+            Some(TypesCmd::Add { pack, apply }) => types::add_pack(root, relate, &pack, apply)?,
+        },
         Cmd::New {
             words,
             zettel,
@@ -236,7 +250,12 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             format,
             out,
             open,
+            cites,
+            min_weight,
         } => {
+            if let Some(mode) = cites {
+                return research::cite_map(root, mode, min_weight, format, out, open);
+            }
             let ro = relate.clone().read_only();
             let config = Config::load(root)?;
             let query = match query {
@@ -409,6 +428,22 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             into,
             apply,
         } => exchange::import(root, relate, from, &path, into.as_deref(), apply)?,
+        Cmd::Cite { id, apply } => research::cite(root, relate, &id, apply)?,
+        Cmd::Contradictions { all, format } => research::contradictions(root, all, format)?,
+        Cmd::Provenance { note, format } => research::provenance(root, &note, format)?,
+        Cmd::Bridges {
+            min,
+            link,
+            apply,
+            dismiss,
+            format,
+        } => research::bridges(root, relate, min, link, apply, dismiss, format)?,
+        Cmd::Concepts { cmd } => match cmd.unwrap_or(cli::ConceptsCmd::List) {
+            cli::ConceptsCmd::List => research::concepts(root)?,
+            cli::ConceptsCmd::Lookup { note, pick, apply } => {
+                research::concept_lookup(root, relate, &note, pick, apply)?
+            }
+        },
         Cmd::Promote {
             scope,
             tags,

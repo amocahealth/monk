@@ -12,11 +12,17 @@ copyright line; `monk --help` ends with the copyright line. HTTP requests
 Monk makes (the Claude API, model downloads, Neo4j, `relate serve`) send
 `User-Agent: Monk/<version> (AMOCA Inc.)`.
 
-## `monk init [PATH]`
+## `monk init [PATH] [--preset PACK]`
 
 Makes `PATH` (default `.`) a vault. It creates `.monk/config.toml` and
 `.monk/.gitignore`. If the folder has no Markdown at the top level, it also adds
 a `Welcome.md`. Running it again does nothing. Existing notes are never touched.
+
+`--preset research` also adds a type pack (see `monk types packs`) to the new
+vault, as `monk types add` would: it creates the pack's type definitions and
+templates and adds its property types to `.obsidian/types.json`, never
+changing a key already there. On a folder that is already a vault it only
+points at `monk types add`, which shows what it writes first.
 
 ## `monk index [--full]`
 
@@ -410,6 +416,81 @@ to where the pages land, and attachments are copied with their links.
 The importers were built from each app's documented export and tested on
 small hand-made exports; check a large import with the dry run first.
 
+## `monk import bib <FILE> [--into FOLDER] [--apply]`
+
+Reads a BibTeX, BibLaTeX or CSL-JSON file (as Zotero, Mendeley, JabRef and
+Paperpile export them) into `Source` notes, in the `Source` type's folder
+(default `Sources`, or `FOLDER`), and an `Author` note for each author the
+vault has no note for. Shows each file with its diff and a summary
+(`8 new, 1 updated, 15 new authors`); writes only with `--apply`, then
+re-indexes.
+
+A work the vault already has (same citekey, DOI, arXiv id, PubMed id or
+ISBN) only gets the properties it leaves empty, and its abstract if it has
+none; a value that differs is kept and reported as a `note:`. Importing the
+same file twice changes nothing. An entry that cannot be read is reported
+by line (`line 19: ...`) and the rest are imported. A missing citekey is
+made from the first author, year and first title word (`walker2017sleep`).
+No network. See [research.md](research.md).
+
+## `monk cite <ID> [--apply]`
+
+Adds the work a DOI, arXiv id, PubMed id or ISBN names (a link to one
+works too) as a `Source` note, or fills the one the vault has. Network:
+only the identifier is sent, to doi.org (DOIs, and arXiv through its
+DataCite DOI), NCBI or Open Library, with Monk's user agent; the answer is
+kept in `.monk/cache/lookup/`, so asking again stays offline. Shows the
+note; writes only with `--apply`.
+
+## `monk contradictions [--all] [-f text|json]`
+
+Lists contradictions among claims and evidence, most severe first: a note
+that both supports and opposes one target; a hypothesis whose `status` goes
+against its evidence; evidence against a claim newer than all its support;
+a claim both supported and opposed. Evidence weighs by `strength` (weak or
+unrated 1, moderate 2, strong 3). Contradictions dismissed in the app
+(`.monk/research/dismissed.toml`) are left out unless `--all`. JSON rows:
+`{kind, target, why, severity, for, against, notes, key, dismissed}`.
+
+## `monk provenance <NOTE> [-f text|json]`
+
+Where a claim (or any note) comes from: its balance and flags, then a tree
+of the evidence for and against it, what that was derived from, the
+experiments that produced it and the protocols and datasets they used, down
+to the sources. A note reached twice is expanded once (`, above` the second
+time).
+
+```text
+Sleep consolidates declarative memory (Claim)
+  for 6, against 0, net +6
+  supports Sleep after learning improves recall (Evidence)
+    derived from Overnight recall result (Result)
+      derived from Overnight recall dataset (Dataset)
+      ...
+```
+
+## `monk bridges [--min X] [-f text|json]` / `--link N [--apply]` / `--dismiss N`
+
+Suggests bridges between fields: concepts, claims and hypotheses whose text
+is alike (at least `--min`, default 0.6) but which are in different fields,
+or three or more links apart in one; and notes that carry the same Wikidata
+or MeSH id but are not `same_as`. Each line names both notes, their fields,
+the similarity and the distance, then the closest passage from each. Notes
+are compared with the `[embed]` model on this computer (the hashed model
+gives lower similarities: try `--min 0.3`). `--link N` shows the
+`same_as: [[...]]` write for suggestion N and writes it with `--apply`;
+`--dismiss N` stops suggesting it.
+
+## `monk concepts` / `monk concepts lookup <NOTE> [--pick N [--apply]]`
+
+`monk concepts` lists every concept and field with its fields (or the
+field its links put it in), Wikidata and MeSH ids and `same_as` links.
+
+`lookup` searches Wikidata (`wbsearchentities`, then each item's MeSH id,
+P486) and MeSH for the note's title. Network: only the title is sent;
+answers are cached in `.monk/cache/lookup/`. `--pick N` shows the write
+that sets `wikidata` and `mesh` from candidate N; `--apply` writes it.
+
 ## `monk canvas <FILE> [-f text|html|json] [-o PATH] [--open]`
 
 A JSON Canvas (`.canvas`): its cards, the notes and files on it (with
@@ -467,6 +548,8 @@ Prints the path of a random note; `--open` opens it with the system's
 default app.
 
 ## `monk map [NOTE] [-d DEPTH] [--tags] [--tag T] [--folder F] [--query NAME] [-f html|mermaid|json] [-o PATH] [--open]`
+
+(With `--cites`, the citation graph: see below.)
 
 Draws your notes as a **mind map** and as a **graph**. With `NOTE`, the map
 covers everything within `--depth` links of that note (default 2, max 5),
@@ -526,6 +609,17 @@ it where you want it.
 edges: [{from, to, kind}], truncated}`. Node keys are the note id, `?name` for
 missing notes and `#name` for tags.
 
+### `monk map --cites [cites|co-citation|coupling] [--min-weight N]`
+
+The citation graph instead, read from the vault (no graph store needed):
+`cites` draws each note and the sources it cites (`[@key]` citations and
+`cites`/`sources` properties); `co-citation` joins sources cited by the
+same note, weighted by how many notes do; `coupling` joins notes that cite
+the same sources. `--min-weight` leaves out lighter pairs. Sources are
+labelled `Walker 2017`; a citekey no note has is a missing node. Formats
+and `--out` as above; HTML goes to `.monk/views/cites.html` (or
+`co-citation.html`, `coupling.html`).
+
 ## `monk capture [TEXT]`
 
 Put a thought into the vault in one step. With `[app] capture = "note"` (the
@@ -545,7 +639,9 @@ created Inbox/Read about CRDTs.md
 
 List note types: the ones defined in `.monk/types/` and the ones notes use
 (`type: Book`), with how many notes have each and the properties a
-definition expects. Notes in the templates folder are not counted.
+definition expects, with the relation a link property carries
+(`supports  link, multiple, SUPPORTS`). Notes in the templates folder are
+not counted.
 
 ```
 $ monk types
@@ -557,6 +653,26 @@ Book (4 notes)  folder Books, template Templates/Book.md
 Collection (1 note)
   items  link, multiple, required
 ```
+
+## `monk types packs` / `monk types add <PACK> [--apply]`
+
+`packs` lists the type packs Monk ships. `add` adds one to the vault: a type
+definition per type in `.monk/types/`, a template per type in
+`<templates>/<Pack>/` (`Templates/Research/` by default), and the property
+types they declare in `.obsidian/types.json`. It only creates: a definition
+or template the vault already has is kept (`keep`) and its own property
+types win. Without `--apply` it lists what it would create and shows the
+`types.json` diff; adding a pack twice does nothing.
+
+```
+$ monk types add research --apply
+create .monk/types/Source.toml
+create Templates/Research/Source.md
+...
+added 27 file(s); new types: Source, Author, Concept, Field, Question, ...
+```
+
+The research pack is described in [research.md](research.md).
 
 ## `monk new <TYPE> <TITLE> [--var NAME=VALUE]... [--apply]` / `monk new --zettel [TITLE]`
 

@@ -48,7 +48,7 @@ report that instead of claiming they passed.
 
 ## 4. Close the loop
 
-- `docs/`: CLI changes → `docs/cli.md` and the README command table; schema →
+- `docs/`: CLI changes → `docs/cli.md` and the command table in `docs/commands.md`; schema →
   `docs/data-model.md`; config → `docs/configuration.md`; syntax →
   `docs/vault-format.md`.
 - Tick the `PLAN.md` checkbox; add follow-ups you discovered as new unchecked items.

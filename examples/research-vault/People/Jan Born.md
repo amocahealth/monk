@@ -1,0 +1,4 @@
+---
+type: Author
+---
+# Jan Born

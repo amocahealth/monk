@@ -1,0 +1,13 @@
+# An idea, term, method or phenomenon, defined once and linked from
+# everywhere. `same_as` joins one concept named differently in two fields.
+folder = "Concepts"
+template = "{{templates}}/Research/Concept.md"
+icon = "lightbulb"
+
+[properties]
+definition = "text"
+wikidata = "text"                          # Q-id, e.g. Q11425
+mesh = "text"                              # MeSH descriptor, e.g. D012890
+fields = { type = "link", multiple = true, relation = "IN_FIELD" }
+same_as = { type = "link", multiple = true, relation = "SAME_AS" }
+sources = { type = "link", multiple = true, relation = "CITES" }

@@ -1,0 +1,109 @@
+# Commands
+
+Every `monk` command on one page, grouped by job. The full reference, with
+every flag and an example for each, is [cli.md](cli.md).
+
+Commands that change files show what they would do first. Add `--apply` to
+write it.
+
+## Set up and index
+
+| Command | What it does |
+|---|---|
+| `monk init [PATH] [--preset research]` | Make a folder a Monk vault (creates `.monk/`), optionally with a type pack |
+| `monk index [--full]` | Scan the vault and update the harness graph incrementally (`--full` rewrites everything, e.g. after an upgrade) |
+| `monk watch` | Index, then re-index automatically as you edit notes |
+| `monk stats` | Notes, tags, links, missing links |
+| `monk doctor` | Check `relate`, the vault, long-term memory and its Neo4j backup, the embedding model, and the agent's model server and credentials |
+| `monk app` | Open the desktop app on the vault ([app.md](app.md)) |
+
+## Find and explore
+
+| Command | What it does |
+|---|---|
+| `monk search <QUERY>` | Search with Obsidian's syntax (`tag:`, `path:`, `line:`, `[prop:value]`, `/regex/`, `OR`, `-`), showing matching lines; `--semantic` finds notes by meaning |
+| `monk query <CYPHER> [--write]` | Raw openCypher on the harness graph, read-only by default |
+| `monk links <NOTE>` | Outgoing links (including to missing notes) and backlinks |
+| `monk attachments [--orphans]` | Files that are not notes, and which notes use them |
+| `monk outline <NOTE>` | A note's headings as a tree |
+| `monk random [--open]` | A random note |
+| `monk map [NOTE]` | Interactive mind map and graph views (offline HTML), or a Mermaid mind map / JSON; filter by `--tag`, `--folder` or a saved `--query`; `--cites` for the citation, co-citation or coupling graph |
+| `monk canvas <FILE> [-f html]` | What a `.canvas` shows, or the canvas as an offline page |
+| `monk base <FILE> [--view V] [--block N] [-f table\|json\|csv]` | A `.base` database view, or a note's ` ```base ` block, with summaries and groups |
+
+## Write and organise
+
+| Command | What it does |
+|---|---|
+| `monk capture [TEXT]` | Put a thought in the inbox (or today's daily note); reads stdin without TEXT |
+| `monk new <TYPE> <TITLE> [--var Q=A] [--apply]` | Create a note from a type: its folder, template (with prompts) and properties; `--zettel` for a timestamped unique note |
+| `monk types` | Note types (defined and in use) and their properties |
+| `monk types packs` / `add <PACK> [--apply]` | Ready-made type packs (`research`: sources, claims, evidence, experiments, data, concepts) |
+| `monk check` | Notes whose properties do not match their type; exit status 1 if any |
+| `monk fix-links [--apply]` | Show (then, with `--apply`, write) fixes for links that use a renamed note's old name |
+| `monk mv <NOTE\|PATH> <TO> [--apply]` | Move or rename a note, attachment or folder and fix every link to it |
+| `monk rm <NOTE\|PATH> [--apply]` | Move a note or file to `.trash/` |
+| `monk trash list` / `restore <PATH> [--apply]` | What is in `.trash/`; put a file back |
+| `monk history <NOTE>` | Earlier versions of a note (`.monk/history/`) |
+| `monk restore <NOTE> <VERSION> [--apply]` | Put an earlier version back |
+| `monk merge <INTO> <FROM> [--apply]` | Merge one note into another and point its links there |
+| `monk extract <NOTE> <HEADING> [--title T] [--apply]` | Move a heading's section into a new note; its links follow |
+| `monk mentions <NOTE> [--link [N,...]] [--apply]` | Where other notes name a note without linking it; turn them into links |
+| `monk suggest-links [--pick N,...] [--dismiss N,...] [--apply]` | Notes alike in meaning but not linked; add the chosen links under `## Related` |
+
+## Days and tasks
+
+| Command | What it does |
+|---|---|
+| `monk today`, `monk daily\|week\|month [DATE]` | Path of the period's note, created if needed, following Obsidian's daily/periodic notes settings |
+| `monk day [DATE]` | What is on a day: daily note, dated notes, tasks |
+| `monk tasks [QUERY]` | Open tasks, soonest due first (`status:`, `due:`, `path:`, words) |
+| `monk done <TASK> [--apply]` | Mark a task done, as a reviewed patch |
+
+## Research
+
+More: [research.md](research.md).
+
+| Command | What it does |
+|---|---|
+| `monk import bib <FILE> [--apply]` | Import a BibTeX, BibLaTeX or CSL-JSON library as `Source` and `Author` notes; a work the vault has only gets its empty fields filled |
+| `monk cite <ID> [--apply]` | Add or fill a `Source` from a DOI, arXiv id, PubMed id or ISBN (network on this command only, cached) |
+| `monk contradictions [--all]` | Claims and hypotheses whose evidence disagrees, most severe first |
+| `monk provenance <NOTE>` | A claim's balance and the tree of evidence, results, datasets and sources behind it |
+| `monk bridges [--min X] [--link N [--apply]]` | Alike concepts and claims in distant fields, and notes sharing a Wikidata or MeSH id; accept one as `same_as` |
+| `monk concepts [lookup <NOTE> [--pick N --apply]]` | Concepts with their fields and ids; find a concept's Wikidata and MeSH ids |
+
+## Agent
+
+More: [agent.md](agent.md).
+
+| Command | What it does |
+|---|---|
+| `monk ask "<QUESTION>"` | Ask the agent about your notes; answers cite them, and any change waits for your approval |
+| `monk chat` | A conversation with the agent, saved as a session |
+| `monk mcp` | Serve Monk's tools to other agents (Claude Code, ...) over MCP; their writes wait for `monk proposals review` |
+| `monk proposals [review]` | Writes that MCP clients proposed: list them, or approve, edit or reject each |
+| `monk eval [--only ID]` | Score the agent on a fixed question set (citations and required terms) |
+| `monk model fetch` / `status` | Download the local embedding model once (30 MB, checked against pinned digests) |
+
+## Long-term memory
+
+More: [memory.md](memory.md).
+
+| Command | What it does |
+|---|---|
+| `monk promote [SCOPE] [--tag/--folder/--id/--query] [--apply]` | Copy curated notes into long-term memory (a local store shared by your vaults), with provenance |
+| `monk recall <CYPHER> [-p K=V] [--neo4j]` | Read-only query across every vault's long-term memory (or its Neo4j backup) |
+| `monk memory status` / `path` / `snapshot` | What each vault has promoted and the last backup; where the store is; a one-file copy of it |
+| `monk memory backup [--apply]` / `restore --from-neo4j [--apply]` | Copy long-term memory to the Neo4j backup, or pull it back (the replaced store is kept) |
+
+## Sync, import and share
+
+| Command | What it does |
+|---|---|
+| `monk git init` / `status` / `commit` / `log` / `restore` / `pull` / `push` / `sync` | Built-in git, opt-in; pulls are reviewed and written like any Monk edit |
+| `monk conflicts` / `resolve <COPY> --keep original\|copy\|both [--apply]` | Find and settle sync-tool conflict copies |
+| `monk import notion\|logseq\|anytype <PATH> [--apply]` | Import another app's export: links, properties, types, journals and attachments follow |
+| `monk publish [-o DIR] [--all]` | Static site (pages, backlinks, graph, search) from `publish: true` notes |
+| `monk export <NOTE> [--pdf]` | One note as a self-contained HTML page, or a PDF |
+| `monk export --bundle DIR \| --json FILE` | All notes (or `--folder`/`--tag`) as a Markdown bundle with attachments, link-checked, or as JSON |

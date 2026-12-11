@@ -1,0 +1,13 @@
+# One statement you can be wrong about, in one sentence, with where it comes
+# from and what it bears on.
+folder = "Claims"
+template = "Templates/Research/Claim.md"
+icon = "quote"
+
+[properties]
+confidence = "text"                          # low, medium, high
+sources = { type = "link", multiple = true, relation = "CITES" }
+supports = { type = "link", multiple = true, relation = "SUPPORTS" }
+opposes = { type = "link", multiple = true, relation = "OPPOSES" }
+answers = { type = "link", multiple = true, relation = "ANSWERS" }
+fields = { type = "link", multiple = true, relation = "IN_FIELD" }

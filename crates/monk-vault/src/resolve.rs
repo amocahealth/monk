@@ -39,6 +39,8 @@ pub struct Resolver<'a> {
     by_id: HashMap<String, &'a NoteId>,
     by_suffix: HashMap<String, Vec<&'a NoteId>>,
     by_alias: HashMap<String, Vec<&'a NoteId>>,
+    /// Notes by their `citekey` property, lower-cased: where `[@key]` goes.
+    by_citekey: HashMap<String, Vec<&'a NoteId>>,
 }
 
 /// Every link key (see [`link_key`]) that can resolve to a note with this
@@ -75,8 +77,12 @@ impl<'a> Resolver<'a> {
             by_id: HashMap::new(),
             by_suffix: HashMap::new(),
             by_alias: HashMap::new(),
+            by_citekey: HashMap::new(),
         };
         for n in notes {
+            if let Some(key) = citekey(n) {
+                r.by_citekey.entry(key).or_default().push(&n.id);
+            }
             let id = n.id.as_str().to_lowercase();
             for (i, _) in id.match_indices('/') {
                 r.by_suffix
@@ -92,7 +98,12 @@ impl<'a> Resolver<'a> {
                 r.by_alias.entry(a.to_lowercase()).or_default().push(&n.id);
             }
         }
-        for ids in r.by_suffix.values_mut().chain(r.by_alias.values_mut()) {
+        for ids in r
+            .by_suffix
+            .values_mut()
+            .chain(r.by_alias.values_mut())
+            .chain(r.by_citekey.values_mut())
+        {
             ids.sort_by_key(|id| (id.as_str().len(), id.as_str().to_owned()));
         }
         r
@@ -101,6 +112,15 @@ impl<'a> Resolver<'a> {
     /// Where `target` (a link's target as written) points. A miss keeps the
     /// target, trimmed.
     pub fn resolve(&self, target: &str) -> Target {
+        // `@key`, a citation: the note with that citekey, else by name.
+        if let Some(key) = target.trim().strip_prefix('@')
+            && let Some(id) = self
+                .by_citekey
+                .get(&key.to_lowercase())
+                .and_then(|ids| ids.first())
+        {
+            return Target::Note((*id).clone());
+        }
         let key = link_key(target);
         let key = key.as_str();
         if let Some(id) = self.by_id.get(key) {
@@ -140,12 +160,23 @@ pub fn link_key(target: &str) -> String {
     }
 }
 
+/// A note's `citekey` property, trimmed and lower-cased, when it has one.
+pub fn citekey(note: &Note) -> Option<String> {
+    note.frontmatter
+        .get("citekey")
+        .and_then(serde_json::Value::as_str)
+        .map(|k| k.trim().trim_start_matches('@').to_lowercase())
+        .filter(|k| !k.is_empty())
+}
+
 /// Whether a link target names a file that is not a note (it has an
-/// extension other than `.md`).
+/// extension other than `.md`). A citation's `@key` never does, even
+/// `@doe.2020`.
 pub fn is_attachment(target: &str) -> bool {
-    target.rsplit_once('.').is_some_and(|(_, ext)| {
-        !ext.eq_ignore_ascii_case("md") && !ext.contains('/') && ext.len() <= 5
-    })
+    !target.trim_start().starts_with('@')
+        && target.rsplit_once('.').is_some_and(|(_, ext)| {
+            !ext.eq_ignore_ascii_case("md") && !ext.contains('/') && ext.len() <= 5
+        })
 }
 
 /// Attachment paths, for resolving `![[image.png]]` and `![](img/a.png)`:

@@ -135,6 +135,41 @@ pub(crate) enum View {
     Pdf {
         path: String,
     },
+    /// One of the research views (docs/research.md).
+    Research(ResearchTab),
+}
+
+/// The research views, each a tab of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ResearchTab {
+    /// Sources, citations, imports and lookups.
+    Library,
+    /// Claims, evidence, questions, hypotheses, contradictions.
+    Claims,
+    /// Bridges between fields, concepts and their ontology ids.
+    Bridges,
+}
+
+impl ResearchTab {
+    /// The layout's tab for the view.
+    pub(crate) fn tab(self) -> &'static str {
+        match self {
+            ResearchTab::Library => monk_app::layout::LIBRARY_TAB,
+            ResearchTab::Claims => monk_app::layout::CLAIMS_TAB,
+            ResearchTab::Bridges => monk_app::layout::BRIDGES_TAB,
+        }
+    }
+
+    /// The view a layout tab names, if it is a research one.
+    pub(crate) fn of(tab: &str) -> Option<ResearchTab> {
+        [
+            ResearchTab::Library,
+            ResearchTab::Claims,
+            ResearchTab::Bridges,
+        ]
+        .into_iter()
+        .find(|t| t.tab() == tab)
+    }
 }
 
 impl View {
@@ -142,13 +177,14 @@ impl View {
     pub(crate) fn tab(&self) -> Option<&str> {
         match self {
             View::Graph => Some(monk_app::layout::GRAPH_TAB),
+            View::Research(t) => Some(t.tab()),
             other => other.path(),
         }
     }
 
     pub(crate) fn path(&self) -> Option<&str> {
         match self {
-            View::Empty | View::Graph => None,
+            View::Empty | View::Graph | View::Research(_) => None,
             View::Note(n) => Some(&n.path),
             View::Base { path, .. }
             | View::Image { path, .. }
@@ -200,12 +236,115 @@ pub(crate) enum Modal {
     Themes,
     /// Edits across files from a language server, for review.
     Review,
+    /// Research writes (an import, a lookup, an export), for review.
+    Plan,
+    /// Import a bibliography, or add a source by its identifier.
+    Import(ImportTab),
     /// The block menu, at the pointer.
     Menu {
         x: f64,
         y: f64,
         block: Block,
     },
+}
+
+/// The import dialog's tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ImportTab {
+    /// A BibTeX or CSL-JSON file, or pasted text.
+    #[default]
+    File,
+    /// Zotero on this machine.
+    Zotero,
+    /// A DOI, arXiv id, PubMed id or ISBN.
+    Lookup,
+}
+
+/// The research views' state, kept while the window is open so filters
+/// and selections survive switching tabs.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Research {
+    /// The library's filter and order.
+    pub filter: monk_app::research::model::library::Filter,
+    /// Sources picked in the library (for export, bulk status).
+    pub picked: std::collections::BTreeSet<String>,
+    /// The source shown in the library's side panel.
+    pub focus: Option<String>,
+    /// The library as a citation graph rather than a table.
+    pub graph: bool,
+    /// Which citation graph.
+    pub mode: monk_app::research::model::citegraph::Mode,
+    /// Its lightest edge.
+    pub min_weight: usize,
+    /// A network request is running: what it is.
+    pub busy: Option<String>,
+    /// The claims tab's page.
+    pub claims_tab: ClaimsTab,
+    /// The claims list's filter.
+    pub claims: ClaimFilter,
+    /// The claim shown beside the list.
+    pub claim_focus: Option<String>,
+    /// Show dismissed contradictions too.
+    pub show_dismissed: bool,
+    /// The bridges tab's page.
+    pub bridges_tab: BridgesTab,
+    /// The lowest similarity a bridge suggestion needs, in hundredths.
+    pub min_similarity: u32,
+    /// Bridges between these two fields only (from the field map).
+    pub field_pair: Option<(String, String)>,
+    /// Show dismissed and accepted bridges too.
+    pub show_settled: bool,
+}
+
+/// The pages of the claims and evidence tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ClaimsTab {
+    #[default]
+    Claims,
+    Questions,
+    Hypotheses,
+    Contradictions,
+}
+
+impl ClaimsTab {
+    pub(crate) const ALL: [(ClaimsTab, &'static str); 4] = [
+        (ClaimsTab::Claims, "Claims"),
+        (ClaimsTab::Questions, "Questions"),
+        (ClaimsTab::Hypotheses, "Hypotheses"),
+        (ClaimsTab::Contradictions, "Contradictions"),
+    ];
+}
+
+/// What the claims list shows.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct ClaimFilter {
+    /// Words in the title.
+    pub text: String,
+    /// Only this field (its title); empty for any.
+    pub field: String,
+    /// Only this confidence; empty for any.
+    pub confidence: String,
+    /// Only claims with this flag.
+    pub flag: Option<monk_app::research::model::discourse::Flag>,
+    /// Hypotheses too.
+    pub hypotheses: bool,
+}
+
+/// The pages of the bridges tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum BridgesTab {
+    #[default]
+    Suggestions,
+    Concepts,
+    Fields,
+}
+
+impl BridgesTab {
+    pub(crate) const ALL: [(BridgesTab, &'static str); 3] = [
+        (BridgesTab::Suggestions, "Suggestions"),
+        (BridgesTab::Concepts, "Concepts"),
+        (BridgesTab::Fields, "Field map"),
+    ];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -220,11 +359,12 @@ pub(crate) enum Panel {
     History,
     Search,
     Problems,
+    Research,
     Agent,
 }
 
 impl Panel {
-    pub(crate) const ALL: [(Panel, &'static str); 10] = [
+    pub(crate) const ALL: [(Panel, &'static str); 11] = [
         (Panel::Backlinks, "Backlinks"),
         (Panel::Outgoing, "Links"),
         (Panel::Mentions, "Mentions"),
@@ -234,6 +374,7 @@ impl Panel {
         (Panel::History, "History"),
         (Panel::Search, "Search"),
         (Panel::Problems, "Problems"),
+        (Panel::Research, "Research"),
         (Panel::Agent, "Agent"),
     ];
 
@@ -327,8 +468,16 @@ impl Edit {
 #[derive(Debug, Clone)]
 pub(crate) enum CompletionKind {
     Slash(SlashTrigger),
-    Link { open: usize },
-    Tag { start: usize },
+    Link {
+        open: usize,
+    },
+    Tag {
+        start: usize,
+    },
+    /// A `[@` citation: the offset after `@`.
+    Cite {
+        open: usize,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -337,6 +486,8 @@ pub(crate) enum CompletionAction {
     Template(String),
     Link(String),
     Tag(String),
+    /// A citekey.
+    Cite(String),
 }
 
 #[derive(Debug, Clone)]
@@ -416,6 +567,10 @@ pub(crate) struct Ui {
     pub problems: Signal<Vec<(String, Vec<monk_app::lsp::Problem>)>>,
     /// Edits across files waiting for review.
     pub review: Signal<Option<CodeReview>>,
+    /// Research writes waiting for review.
+    pub plan: Signal<Option<monk_app::research::Plan>>,
+    /// The research views' filters and selections.
+    pub research: Signal<Research>,
     /// The link whose note previews in a popover, and where.
     pub hover: Signal<Option<Hover>>,
     /// Bumped by every hover change; a delayed show or hide runs only if
@@ -429,6 +584,9 @@ pub(crate) struct Ui {
     pub css: Signal<String>,
     /// The agent panel's conversation and waiting proposals.
     pub chat: Signal<monk_app::chat::ChatLog>,
+    /// Text to put in the agent's question box, numbered so the box takes
+    /// each new one (the research views' "Ask the agent" buttons).
+    pub agent_draft: Signal<(u64, String)>,
     /// The agent's worker, started by the first question or review.
     pub chat_handle: Signal<Option<std::rc::Rc<monk_app::chat::ChatHandle>>>,
     /// Bumped to put the cursor in the quick-capture box (the global
@@ -493,6 +651,13 @@ impl Ui {
             lsp: use_signal(LspView::default),
             problems: use_signal(Vec::new),
             review: use_signal(|| None),
+            plan: use_signal(|| None),
+            research: use_signal(|| Research {
+                min_weight: 1,
+                min_similarity: 60,
+                ..Research::default()
+            }),
+            agent_draft: use_signal(|| (0, String::new())),
             hover: use_signal(|| None),
             hover_gen: use_signal(|| 0),
             save_gen: use_signal(|| 0),

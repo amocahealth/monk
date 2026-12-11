@@ -113,12 +113,35 @@ status = { type = "text", required = true }
 rating = "number"
 genres = "multitext"
 items = { type = "link", multiple = true }  # a list of links
+cites = { type = "link", multiple = true, relation = "CITES" }
 ```
+
+A link property may carry a **relation**, what a link in it means:
+`SUPPORTS`, `OPPOSES`, `ANSWERS`, `CITES`, `USES`, `PRODUCED`,
+`DERIVED_FROM`, `SAME_AS` or `IN_FIELD` (case and `-`/`_` ignored;
+[ADR 0030](adr/0030-research-knowledge-model.md)). The link itself stays an
+ordinary link in the note. `monk check` reports an unknown relation, or one
+on a property that is not a link. The research pack
+([research.md](research.md)) uses them throughout; the graph holds each
+such link also as an edge named by its relation
+([data-model.md](data-model.md#typed-relations)).
 
 A **collection** is a note of type `Collection` whose `items:` lists links;
 like every list-valued link property it keeps its order
 (`LINKS_TO {via: 'items', order: 0, 1, ...}`), and `monk links` shows it.
 The example vault's `Reading list.md` is one.
+
+### Citations
+
+Pandoc citations in the body are links to sources: `[@walker2017]`,
+`[@walker2017; @tononi2014]`, `[see @walker2017, p. 4]` and
+`[-@walker2017]` (the year only). A key resolves to the note whose
+`citekey` property is that key; one no note has is a missing link named
+`@key`. Citations in code, in `%%comments%%` and in a link
+(`[@x](https://...)`) are text. Since the note keeps Pandoc's syntax, a
+`.bib` exported from Monk (or Zotero) still builds the document with
+`pandoc --citeproc`. A link target that starts with `@` is never an
+attachment.
 
 ## Database views (`.base`)
 

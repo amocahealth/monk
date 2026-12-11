@@ -1,0 +1,26 @@
+[package]
+name = "monk-research"
+description = "Monk's research model: references, citations, imports, lookups, claims and evidence, bridges between fields (docs/adr/0030)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+monk-core.workspace = true
+monk-vault.workspace = true
+blake3.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

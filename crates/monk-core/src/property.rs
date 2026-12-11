@@ -116,4 +116,9 @@ pub struct Property {
     pub value: Value,
     /// Whether the raw value fits `ty`. An empty value always fits.
     pub valid: bool,
+    /// For a link property, the typed relationship its type definition
+    /// declares (`SUPPORTS`, `CITES`, ...; ADR 0030): the graph gets that
+    /// edge beside `LINKS_TO`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relation: Option<String>,
 }

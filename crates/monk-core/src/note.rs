@@ -58,14 +58,18 @@ pub enum LinkKind {
     Link,
     /// `![[Target]]`
     Embed,
+    /// A Pandoc citation, `[@key]`: the target is `@key`, resolved through
+    /// the `citekey` property (docs/adr/0030).
+    Cite,
 }
 
 impl LinkKind {
-    /// `link` or `embed`, as stored in the graph.
+    /// `link`, `embed` or `cite`, as stored in the graph.
     pub fn as_str(self) -> &'static str {
         match self {
             LinkKind::Link => "link",
             LinkKind::Embed => "embed",
+            LinkKind::Cite => "cite",
         }
     }
 }

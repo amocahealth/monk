@@ -24,6 +24,14 @@ pub fn AgentPanel() -> Element {
     let mut question = use_signal(String::new);
     // Bumped after a question is sent: the field starts over, empty.
     let mut sent = use_signal(|| 0u64);
+    // A draft from a research view: the field starts over with it.
+    let draft = ui.agent_draft.read().clone();
+    use_effect(move || {
+        let (n, text) = ui.agent_draft.read().clone();
+        if n > 0 {
+            question.set(text);
+        }
+    });
     let (s_ask, s_review) = (s.clone(), s.clone());
     let mut ask = move || {
         let q = question.peek().trim().to_owned();
@@ -33,6 +41,8 @@ pub fn AgentPanel() -> Element {
         actions::chat_ask(&s_ask, ui, &q);
         question.set(String::new());
         sent.with_mut(|n| *n += 1);
+        let mut d = ui.agent_draft;
+        d.with_mut(|d| d.1.clear());
     };
     let mut ask_key = ask.clone();
     // The server and model, read again whenever a dialog (settings) closes.
@@ -119,11 +129,11 @@ pub fn AgentPanel() -> Element {
             for p in log.waiting.iter() {
                 ProposalCard { key: "{p.id}", p: p.clone() }
             }
-            div { key: "{sent}", class: "agent-ask",
+            div { key: "{sent}-{draft.0}", class: "agent-ask",
                 textarea {
                     placeholder: "Ask about your notes (Enter to send, Shift+Enter for a new line)",
                     "aria-label": "Question for the agent",
-                    initial_value: "",
+                    initial_value: "{draft.1}",
                     oninput: move |e| question.set(e.value()),
                     onkeydown: move |e| {
                         if e.key() == Key::Enter && !e.modifiers().shift() {
