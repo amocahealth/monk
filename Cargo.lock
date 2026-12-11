@@ -3832,6 +3832,7 @@ dependencies = [
  "ropey",
  "roxmltree 0.21.2",
  "syntect",
+ "thiserror 2.0.21",
  "tree-sitter",
  "tree-sitter-md",
  "unicode-segmentation",

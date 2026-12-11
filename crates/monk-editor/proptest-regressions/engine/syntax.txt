@@ -1,0 +1,10 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 902c548e173a9173a3cc0a78b632e7610b3255db8410d806001937c55c81a5ab # shrinks to lines = ["</pre>", "~~~", "", "", "~~~", "", "text *em* `code`"]
+cc 8d25375f2c980655b952b7fe0b5ede0d46be1404a0acb1c343fa2e35540528b8 # shrinks to lines = ["", "---", "---", ""]
+cc c2e226fa148b2da94b001e2a17eacfc6f6f93b42e472fa9a7a2bf4abb7907d22 # shrinks to lines = ["", "# Heading"]
+cc 17a839b69e60f9cdd22a9360ae53151cecd154e5e49b79e7139df92952741f80 # shrinks to lines = ["# Heading", "</pre>", "```", "", "```", "", "~~~"]

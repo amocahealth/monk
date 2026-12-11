@@ -9,7 +9,7 @@
 //! same reason; [`Layout`] maps them back to the note.
 
 use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{DefaultHasher, Hasher};
 use std::sync::Arc;
 
 use super::Editor;
@@ -98,12 +98,12 @@ impl Layout {
         if line >= buf.line_count() {
             return Some(buf.len());
         }
-        let start = buf.line_start(line);
-        let rest = buf.slice(
-            start + at.min(buf.line_end(line) - start),
-            buf.line_end(line),
-        );
-        Some(buf.clamp(start + at + crate::utf16_to_byte(&rest, units)))
+        let (start, end) = (buf.line_start(line), buf.line_end(line));
+        // The page's numbers may be stale: stay on this line, on a
+        // character.
+        let at = buf.floor(start + at.min(end - start));
+        let rest = buf.slice(at, end);
+        Some(buf.clamp(at + crate::utf16_to_byte(&rest, units)))
     }
 
     /// The first line of chunk `chunk`.
@@ -130,8 +130,9 @@ pub fn chunks(editor: &Editor, opts: &Options, cache: &mut Cache) -> (Vec<Chunk>
         let end_line = starts.get(i + 1).copied().unwrap_or(buf.line_count());
         let (from, to) = (buf.line_start(first), buf.line_start(end_line));
         let mut h = DefaultHasher::new();
+        // Bytes, not `str`s: ids must not depend on the rope's chunking.
         for piece in buf.rope().byte_slice(from..to).chunks() {
-            piece.hash(&mut h);
+            h.write(piece.as_bytes());
         }
         let base = h.finish();
         let n = seen.entry(base).or_insert(0);

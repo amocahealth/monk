@@ -9,7 +9,7 @@ use super::change::{Assoc, ChangeSet};
 pub struct Selection {
     pub anchor: usize,
     pub head: usize,
-    /// The column (in `char`s) Up and Down aim for, kept while moving
+    /// The column (in graphemes) Up and Down aim for, kept while moving
     /// through shorter lines.
     pub goal: Option<usize>,
 }

@@ -13,7 +13,7 @@
 use unicode_segmentation::GraphemeCursor;
 
 use crate::Change;
-use crate::engine::{EditKind, Editor, Edits, Selection, Selections};
+use crate::engine::{EditError, EditKind, Editor, Edits, Selection, Selections};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -62,15 +62,16 @@ pub enum Driven {
 /// Run `key` through `vim` on the editor engine: Vim's changes become
 /// undoable edits, `u` is the editor's undo, and one Insert-mode session
 /// (with the change that began it, as in `cw`) is one undo step. In Visual
-/// mode the editor's selection shows Vim's.
-pub fn drive(vim: &mut Vim, ed: &mut Editor, key: Key, now_ms: u64) -> Driven {
+/// mode the editor's selection shows Vim's. An error is a change Vim got
+/// wrong; the text is then left as it was.
+pub fn drive(vim: &mut Vim, ed: &mut Editor, key: Key, now_ms: u64) -> Result<Driven, EditError> {
     let text = ed.text();
     let caret = ed.selections().primary().head;
     let was_insert = vim.mode == Mode::Insert;
     let step = vim.key(&text, caret, key);
     let is_insert = vim.mode == Mode::Insert;
     let edits = match step {
-        Step::Pass => return Driven::Pass,
+        Step::Pass => return Ok(Driven::Pass),
         Step::Undo => ed.undo(),
         Step::Do { change, caret } => {
             if is_insert && !was_insert {
@@ -82,7 +83,7 @@ pub fn drive(vim: &mut Vim, ed: &mut Editor, key: Key, now_ms: u64) -> Driven {
             match change {
                 Some(change) => ed.edit(vec![change], EditKind::Other, now_ms, |_, _| {
                     Selections::single(Selection::caret(caret))
-                }),
+                })?,
                 None => {
                     ed.set_selections(vec![Selection::caret(caret)], 0);
                     Vec::new()
@@ -93,7 +94,7 @@ pub fn drive(vim: &mut Vim, ed: &mut Editor, key: Key, now_ms: u64) -> Driven {
     if let Mode::Visual { anchor, line } = vim.mode {
         show_visual(ed, anchor, line);
     }
-    Driven::Done(edits)
+    Ok(Driven::Done(edits))
 }
 
 /// Select what Visual mode covers, the head staying on Vim's caret (the
@@ -1087,7 +1088,7 @@ mod tests {
             };
             rest = &rest[len..];
             now += 10;
-            if drive(vim, &mut ed, key, now) == Driven::Pass {
+            if drive(vim, &mut ed, key, now).unwrap() == Driven::Pass {
                 // The editor types the key.
                 let cmd = match key {
                     Key::Char(c) => Command::Insert(c.to_string()),
@@ -1236,17 +1237,17 @@ mod tests {
         for c in "vee".chars() {
             assert!(matches!(
                 drive(&mut vim, &mut ed, Key::Char(c), 0),
-                Driven::Done(_)
+                Ok(Driven::Done(_))
             ));
         }
         let s = ed.selections().primary();
         assert_eq!((s.anchor, s.head), (0, 6), "the head on Vim's caret");
-        let Driven::Done(edits) = drive(&mut vim, &mut ed, Key::Char('d'), 1) else {
+        let Ok(Driven::Done(edits)) = drive(&mut vim, &mut ed, Key::Char('d'), 1) else {
             panic!("d is Vim's");
         };
         assert_eq!(crate::engine::apply_edits(T, &edits), ed.text());
         assert_eq!(ed.text(), " three\nfour five\n\nsix\n");
-        let Driven::Done(edits) = drive(&mut vim, &mut ed, Key::Char('u'), 2) else {
+        let Ok(Driven::Done(edits)) = drive(&mut vim, &mut ed, Key::Char('u'), 2) else {
             panic!("u is Vim's");
         };
         assert!(!edits.is_empty());

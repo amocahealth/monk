@@ -22,12 +22,15 @@
 /// What an input event does to the note.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
+    /// Nothing to do.
     None,
     /// Replace every selection with this text (from mirror mode).
     Replace(String),
     /// Delete `delete` characters before each cursor, then insert.
     Edit {
+        /// Characters to delete before each cursor.
         delete: usize,
+        /// Text to insert after that.
         insert: String,
     },
 }
@@ -37,19 +40,28 @@ pub enum Effect {
 /// otherwise report `nack:<gen>` with its value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reset {
+    /// Echoed back in the answer.
     pub generation: u64,
+    /// What the textarea must hold for the reset to happen.
     pub expect: String,
+    /// What it holds afterwards.
     pub value: String,
+    /// Select all of it (mirror mode).
     pub select_all: bool,
 }
 
 /// The textarea grows with typing; past this many bytes it is emptied.
 const MAX_SHADOW: usize = 256;
 
+/// Rust's side of the hidden textarea: what it holds, and the reset on
+/// its way to it.
 #[derive(Debug, Clone, Default)]
 pub struct InputSync {
     shadow: String,
     mirror: bool,
+    /// The cursors moved since the textarea last took typing: what it
+    /// holds was typed somewhere else.
+    moved: bool,
     generation: u64,
     pending: Option<Reset>,
     composing: bool,
@@ -57,6 +69,7 @@ pub struct InputSync {
 }
 
 impl InputSync {
+    /// An empty textarea, in caret mode.
     pub fn new() -> InputSync {
         InputSync::default()
     }
@@ -66,10 +79,13 @@ impl InputSync {
         &self.preedit
     }
 
+    /// An input method is composing.
     pub fn composing(&self) -> bool {
         self.composing
     }
 
+    /// The textarea's `input` event: it now holds `value`.
+    #[must_use = "the effect is the user's typing"]
     pub fn on_input(&mut self, value: &str) -> Effect {
         if self.composing || value == self.shadow {
             return Effect::None;
@@ -86,16 +102,20 @@ impl InputSync {
         Effect::Edit { delete, insert }
     }
 
+    /// `compositionstart`: an input method begins.
     pub fn on_composition_start(&mut self) {
         self.composing = true;
         self.preedit.clear();
     }
 
+    /// `compositionupdate`: the text being composed is `data`.
     pub fn on_composition_update(&mut self, data: &str) {
         self.composing = true;
         self.preedit = data.to_owned();
     }
 
+    /// `compositionend`: the input method committed `data`.
+    #[must_use = "the effect is the user's typing"]
     pub fn on_composition_end(&mut self, data: &str) -> Effect {
         self.composing = false;
         self.preedit.clear();
@@ -123,6 +143,7 @@ impl InputSync {
     }
 
     /// The page did not reset `generation`: the textarea holds `value`.
+    #[must_use = "the effect is the user's typing"]
     pub fn on_nack(&mut self, generation: u64, value: &str) -> Effect {
         if self
             .pending
@@ -134,20 +155,44 @@ impl InputSync {
         self.on_input(value)
     }
 
+    /// The cursors moved without typing (a click, an arrow key). Text
+    /// typed before belongs elsewhere now, so an autocorrect of it must
+    /// not reach the new place: the next [`InputSync::want`] empties the
+    /// textarea.
+    pub fn caret_moved(&mut self) {
+        self.moved = true;
+    }
+
+    /// The page lost the textarea (it was drawn again, the page
+    /// reloaded): start over with an empty one, and stop waiting for an
+    /// answer to a reset that will never come.
+    pub fn restart(&mut self) {
+        *self = InputSync {
+            generation: self.generation,
+            ..InputSync::default()
+        };
+    }
+
     /// After a command or a cursor move: the textarea should mirror
     /// `selected` (the selections' text), or be in caret mode when it is
     /// `None`. A reset to send, if one is needed and none is on its way.
+    #[must_use = "an unsent reset is waited for forever; see InputSync::restart"]
     pub fn want(&mut self, selected: Option<&str>) -> Option<Reset> {
         if self.composing || self.pending.is_some() {
             return None;
         }
         let needed = match selected {
             Some(t) => !(self.mirror && self.shadow == t),
-            None => self.mirror || self.shadow.len() > MAX_SHADOW,
+            None => {
+                self.mirror
+                    || self.shadow.len() > MAX_SHADOW
+                    || (self.moved && !self.shadow.is_empty())
+            }
         };
         if !needed {
             return None;
         }
+        self.moved = false;
         self.generation += 1;
         let reset = Reset {
             generation: self.generation,
@@ -184,7 +229,7 @@ mod tests {
         );
         assert_eq!(s.on_input("ab"), Effect::None);
         let mut s = InputSync::new();
-        s.on_input("teh ");
+        let _ = s.on_input("teh ");
         assert_eq!(
             s.on_input("the "),
             Effect::Edit {
@@ -243,7 +288,7 @@ mod tests {
     fn a_reset_overtaken_by_typing_is_refused_and_retried() {
         let mut s = InputSync::new();
         let long = "x".repeat(MAX_SHADOW + 1);
-        s.on_input(&long);
+        let _ = s.on_input(&long);
         let r = s.want(None).unwrap();
         // The page typed "y" before the reset ran: nack with its value.
         let e = s.on_nack(r.generation, &format!("{long}y"));
@@ -381,5 +426,23 @@ mod tests {
             self.mirror = false;
             r
         }
+    }
+
+    #[test]
+    fn a_caret_move_empties_the_textarea_and_restart_forgets_a_lost_reset() {
+        let mut s = InputSync::new();
+        let _ = s.on_input("teh");
+        assert_eq!(s.want(None), None, "typing stays for autocorrect");
+        s.caret_moved();
+        let r = s.want(None).expect("typing elsewhere is dropped");
+        assert_eq!((r.expect.as_str(), r.value.as_str()), ("teh", ""));
+        // The answer never comes (the page reloaded): no reset is sent
+        // until the sync restarts.
+        s.caret_moved();
+        assert_eq!(s.want(Some("x")), None);
+        s.restart();
+        let r2 = s.want(Some("x")).expect("asks again after a restart");
+        assert!(r2.generation > r.generation, "generations never repeat");
+        assert_eq!(r2.expect, "");
     }
 }

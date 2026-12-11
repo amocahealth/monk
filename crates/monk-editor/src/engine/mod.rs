@@ -9,7 +9,8 @@
 pub mod buffer;
 pub mod change;
 pub mod display;
-pub mod history;
+mod error;
+mod history;
 pub mod input;
 pub mod motion;
 pub mod selection;
@@ -17,10 +18,13 @@ pub mod syntax;
 
 pub use buffer::Buffer;
 pub use change::{Assoc, ChangeSet};
+pub use error::EditError;
 pub use history::EditKind;
 pub use motion::Motion;
 pub use selection::{Selection, Selections};
 pub use syntax::Syntax;
+
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::Change;
 
@@ -30,6 +34,15 @@ pub enum Command {
     /// Typed or pasted text, replacing each selection. With as many lines
     /// as cursors, each cursor gets one line.
     Insert(String),
+    /// Typing in the hidden textarea, rewritten ([`input::Effect::Edit`],
+    /// autocorrect): delete `delete` characters before each cursor, then
+    /// insert `insert`.
+    ReplaceBefore {
+        /// Characters to delete before each cursor.
+        delete: usize,
+        /// Text to insert after that.
+        insert: String,
+    },
     /// Enter: a new line that continues a list, task list or quote and
     /// keeps the indent; on an empty list item, ends the list instead.
     Newline,
@@ -63,7 +76,8 @@ pub enum Command {
     /// Extend each selection to whole lines (and the next line when it is
     /// one already).
     SelectLine,
-    /// Esc: one cursor, the primary, with nothing selected.
+    /// Esc: with several cursors, keep only the primary (its selection
+    /// too); with one, drop its selection.
     Collapse,
     /// A click: `count` 2 selects the word, 3 the line.
     Click {
@@ -162,20 +176,38 @@ impl Editor {
     }
 
     /// Make `changes` (against the current text), then put the cursors
-    /// where `after` says, given the change set made.
+    /// where `after` says, given the change set made. Every change must
+    /// lie inside the text, run forwards and fall on `char` boundaries;
+    /// otherwise nothing changes.
     pub fn edit(
         &mut self,
         changes: Vec<Change>,
         kind: EditKind,
         now_ms: u64,
         after: impl FnOnce(&ChangeSet, &Buffer) -> Selections,
+    ) -> Result<Edits, EditError> {
+        for c in &changes {
+            self.buf.check(c)?;
+        }
+        Ok(self.commit(changes, kind, now_ms, after))
+    }
+
+    /// [`Editor::edit`] for changes made from the buffer itself, valid by
+    /// construction.
+    fn commit(
+        &mut self,
+        changes: Vec<Change>,
+        kind: EditKind,
+        now_ms: u64,
+        after: impl FnOnce(&ChangeSet, &Buffer) -> Selections,
     ) -> Edits {
+        debug_assert!(changes.iter().all(|c| self.buf.check(c).is_ok()));
         let cs = ChangeSet::new(changes);
         if cs.is_empty() {
             return Vec::new();
         }
         let inverse = cs.invert(&self.buf);
-        self.buf.apply(cs.changes());
+        self.buf.apply(&cs);
         self.syntax.update(&self.buf);
         let mut sels = after(&cs, &self.buf);
         sels.normalize(&self.buf);
@@ -187,9 +219,15 @@ impl Editor {
 
     /// A change from outside the editor (a property edit, the agent):
     /// undoable, and the cursors move with it.
-    pub fn apply_external(&mut self, change: Change, now_ms: u64) -> Edits {
+    pub fn apply_external(&mut self, change: Change, now_ms: u64) -> Result<Edits, EditError> {
+        self.buf.check(&change)?;
+        Ok(self.commit_mapped(vec![change], now_ms))
+    }
+
+    /// Make `changes`, an edit of its own, with the cursors following it.
+    fn commit_mapped(&mut self, changes: Vec<Change>, now_ms: u64) -> Edits {
         let before = self.sels.clone();
-        self.edit(vec![change], EditKind::Other, now_ms, |cs, buf| {
+        self.commit(changes, EditKind::Other, now_ms, |cs, buf| {
             before.map(cs, buf)
         })
     }
@@ -201,7 +239,7 @@ impl Editor {
             return Vec::new();
         }
         let change = crate::minimal_change(&self.buf.to_string(), text);
-        self.apply_external(change, now_ms)
+        self.commit_mapped(vec![change], now_ms)
     }
 
     pub fn undo(&mut self) -> Edits {
@@ -220,7 +258,7 @@ impl Editor {
 
     fn replay(&mut self, sets: Vec<ChangeSet>, mut sels: Selections) -> Edits {
         for cs in &sets {
-            self.buf.apply(cs.changes());
+            self.buf.apply(cs);
         }
         self.syntax.update(&self.buf);
         sels.normalize(&self.buf);
@@ -232,6 +270,9 @@ impl Editor {
     pub fn run(&mut self, cmd: Command, now_ms: u64) -> Edits {
         match cmd {
             Command::Insert(text) => self.insert(&text, now_ms),
+            Command::ReplaceBefore { delete, insert } => {
+                self.replace_before(delete, &insert, now_ms)
+            }
             Command::Newline => self.newline(now_ms),
             Command::Tab => {
                 let indent_lines = self.sels.all().iter().any(|s| {
@@ -326,17 +367,20 @@ impl Editor {
 
     fn insert(&mut self, text: &str, now_ms: u64) -> Edits {
         let sels = self.sels.all().to_vec();
-        let lines: Vec<&str> = text.split('\n').collect();
+        // Pasted text takes the note's line breaks.
+        let unix = text.replace("\r\n", "\n").replace('\r', "\n");
+        let lines: Vec<&str> = unix.split('\n').collect();
         let spread = sels.len() > 1 && lines.len() == sels.len();
+        let whole = self.buf.with_eol(text);
         let changes = sels
             .iter()
             .enumerate()
             .map(|(i, s)| {
-                let piece = if spread { lines[i] } else { text };
+                let piece = if spread { lines[i] } else { whole.as_str() };
                 Change::new(s.from(), s.to(), piece)
             })
             .collect::<Vec<_>>();
-        let kind = if text.chars().count() == 1 && text != "\n" {
+        let kind = if !text.contains(['\n', '\r']) && text.graphemes(true).count() == 1 {
             EditKind::Insert
         } else {
             EditKind::Other
@@ -344,11 +388,34 @@ impl Editor {
         self.edit_carets_after(changes, kind, now_ms)
     }
 
+    fn replace_before(&mut self, delete: usize, insert: &str, now_ms: u64) -> Edits {
+        if delete == 0 {
+            return self.insert(insert, now_ms);
+        }
+        let text = self.buf.with_eol(insert);
+        let changes = self
+            .sels
+            .all()
+            .iter()
+            .map(|s| {
+                let mut from = s.from();
+                for _ in 0..delete {
+                    match self.buf.char_before(from) {
+                        Some(c) => from -= c.len_utf8(),
+                        None => break,
+                    }
+                }
+                Change::new(from, s.to(), text.clone())
+            })
+            .collect();
+        self.edit_carets_after(changes, EditKind::Other, now_ms)
+    }
+
     /// Make one change per cursor; each cursor ends after its change.
     fn edit_carets_after(&mut self, changes: Vec<Change>, kind: EditKind, now_ms: u64) -> Edits {
         let ends: Vec<usize> = changes.iter().map(|c| c.to).collect();
         let primary = self.sels.primary_index().min(ends.len().saturating_sub(1));
-        self.edit(changes, kind, now_ms, |cs, buf| {
+        self.commit(changes, kind, now_ms, |cs, buf| {
             let all = ends
                 .iter()
                 .map(|&to| Selection::caret(cs.map_pos(to, Assoc::After)))
@@ -379,6 +446,7 @@ impl Editor {
     }
 
     fn newline(&mut self, now_ms: u64) -> Edits {
+        let eol = self.buf.eol();
         let changes = self
             .sels
             .all()
@@ -394,7 +462,7 @@ impl Editor {
                     // An empty item: end the list.
                     Change::new(start, s.to(), cont.indent.clone())
                 } else {
-                    Change::new(s.from(), s.to(), format!("\n{}", cont.next))
+                    Change::new(s.from(), s.to(), format!("{eol}{}", cont.next))
                 }
             })
             .collect();
@@ -442,7 +510,7 @@ impl Editor {
             }
         }
         let before = self.sels.clone();
-        self.edit(changes, EditKind::Other, now_ms, |cs, buf| {
+        self.commit(changes, EditKind::Other, now_ms, |cs, buf| {
             before.map(cs, buf)
         })
     }
@@ -472,7 +540,12 @@ impl Editor {
 
     fn move_lines(&mut self, up: bool, now_ms: u64) -> Edits {
         let runs = self.line_runs();
-        let last_line = self.buf.line_count() - 1;
+        // The empty line after a final line break stays last, so the
+        // note keeps ending with one.
+        let mut last_line = self.buf.line_count() - 1;
+        if last_line > 0 && self.buf.line_start(last_line) == self.buf.len() {
+            last_line -= 1;
+        }
         if runs
             .iter()
             .any(|&(f, l)| if up { f == 0 } else { l >= last_line })
@@ -509,15 +582,17 @@ impl Editor {
                 format!("{other_text}{br}{block}")
             };
             let by = (other_text.len() + br.len()) as isize;
+            // A selection of whole lines ends at the next line's start:
+            // it moves with the block too.
             shifts.push((
                 self.buf.line_start(first),
-                self.buf.line_end(last),
+                self.buf.line_start(last + 1),
                 if up { -by } else { by },
             ));
             changes.push(Change::new(from, to, moved));
         }
         let before = self.sels.clone();
-        self.edit(changes, EditKind::Other, now_ms, |_, buf| {
+        self.commit(changes, EditKind::Other, now_ms, |_, buf| {
             before.map_each(buf, |s| {
                 let shift = |p: usize| {
                     shifts
@@ -536,7 +611,7 @@ impl Editor {
         for (first, last) in self.line_runs() {
             let (start, end) = (self.buf.line_start(first), self.buf.line_end(last));
             let br = match self.line_break_after(last) {
-                b if b.is_empty() => "\n".to_owned(),
+                b if b.is_empty() => self.buf.eol().to_owned(),
                 b => b,
             };
             let copy = format!("{br}{}", self.buf.slice(start, end));
@@ -545,7 +620,7 @@ impl Editor {
         }
         let before = self.sels.clone();
         // The cursors go to the copy, as in Zed and VS Code.
-        self.edit(changes, EditKind::Other, now_ms, |cs, buf| {
+        self.commit(changes, EditKind::Other, now_ms, |cs, buf| {
             before.map_each(buf, |s| {
                 let shift = |p: usize| {
                     let mapped = cs.map_pos(p, Assoc::Before);

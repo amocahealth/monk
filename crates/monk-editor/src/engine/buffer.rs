@@ -3,9 +3,11 @@
 //! `\r` before it belongs to the line break, so a CRLF note is shown
 //! without it and saved back byte for byte.
 
-use ropey::Rope;
-use unicode_segmentation::GraphemeCursor;
+use ropey::{Rope, RopeSlice};
+use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete};
 
+use super::EditError;
+use super::change::ChangeSet;
 use crate::Change;
 
 #[derive(Debug, Clone)]
@@ -84,8 +86,10 @@ impl Buffer {
         self.slice(self.line_start(line), self.line_end(line))
     }
 
+    /// Bytes `from..to` as a string, each end moved back to a `char`
+    /// boundary and into the text.
     pub fn slice(&self, from: usize, to: usize) -> String {
-        let (from, to) = (from.min(self.len()), to.min(self.len()));
+        let (from, to) = (self.floor(from), self.floor(to));
         if from >= to {
             return String::new();
         }
@@ -116,12 +120,21 @@ impl Buffer {
         self.rope.char_to_byte(self.rope.byte_to_char(at))
     }
 
-    /// `at` as a caret position: on a `char` boundary and never inside a
+    /// `at` as a caret position: on a grapheme boundary (never inside a
+    /// letter with its accents or an emoji sequence) and never inside a
     /// line break.
     pub fn clamp(&self, at: usize) -> usize {
         let at = self.floor(at);
         let line = self.line_of(at);
-        at.clamp(self.line_start(line), self.line_end(line))
+        let (start, end) = (self.line_start(line), self.line_end(line));
+        let at = at.clamp(start, end);
+        let slice = self.rope.byte_slice(start..end);
+        let local = at - start;
+        if is_grapheme_boundary(slice, local) {
+            at
+        } else {
+            start + prev_grapheme_boundary(slice, local)
+        }
     }
 
     /// The caret position after the grapheme at `at`; the next line's
@@ -136,12 +149,7 @@ impl Buffer {
                 self.len()
             };
         }
-        let text = self.line_text(line);
-        let mut c = GraphemeCursor::new(at - start, text.len(), true);
-        match c.next_boundary(&text, 0) {
-            Ok(Some(b)) => start + b,
-            _ => end,
-        }
+        start + next_grapheme_boundary(self.rope.byte_slice(start..end), at - start)
     }
 
     /// The caret position before the grapheme that ends at `at`; the
@@ -156,26 +164,54 @@ impl Buffer {
                 self.line_end(line - 1)
             };
         }
-        let text = self.line_text(line);
-        let at = (at - start).min(text.len());
-        let mut c = GraphemeCursor::new(at, text.len(), true);
-        match c.prev_boundary(&text, 0) {
-            Ok(Some(b)) => start + b,
-            _ => start,
+        let end = self.line_end(line);
+        let at = at.min(end);
+        start + prev_grapheme_boundary(self.rope.byte_slice(start..end), at - start)
+    }
+
+    /// The note's line break: `\r\n` when its first line ends with one,
+    /// else `\n`. New lines are written with it, so a CRLF note stays one.
+    pub fn eol(&self) -> &'static str {
+        if self.line_count() > 1 && self.line_end(0) + 2 == self.line_start(1) {
+            "\r\n"
+        } else {
+            "\n"
         }
     }
 
-    /// Byte offset of UTF-16 unit `units` of line `line` (webviews count
-    /// in UTF-16), clamped to the line.
-    pub fn line_utf16_to_byte(&self, line: usize, units: usize) -> usize {
-        let text = self.line_text(line);
-        self.line_start(line) + crate::utf16_to_byte(&text, units)
+    /// `text` with its line breaks (`\r\n`, `\r` or `\n`) written as
+    /// this note's.
+    pub fn with_eol(&self, text: &str) -> String {
+        let unix = text.replace("\r\n", "\n").replace('\r', "\n");
+        match self.eol() {
+            "\n" => unix,
+            eol => unix.replace('\n', eol),
+        }
     }
 
-    /// Apply changes made against this text (sorted, not overlapping).
-    pub fn apply(&mut self, changes: &[Change]) {
+    /// Whether `change` can be made to this text: inside it, not
+    /// backwards, on `char` boundaries.
+    pub fn check(&self, change: &Change) -> Result<(), EditError> {
+        let (from, to, len) = (change.from, change.to, self.len());
+        if from > to {
+            return Err(EditError::Reversed { from, to });
+        }
+        if to > len {
+            return Err(EditError::OutOfRange { from, to, len });
+        }
+        for at in [from, to] {
+            if self.floor(at) != at {
+                return Err(EditError::NotCharBoundary { at });
+            }
+        }
+        Ok(())
+    }
+
+    /// Apply a change set made against this text (checked: every change
+    /// passed [`Buffer::check`]).
+    pub(crate) fn apply(&mut self, cs: &ChangeSet) {
         // From the end, so earlier offsets stay valid.
-        for c in changes.iter().rev() {
+        for c in cs.changes().iter().rev() {
             let from = self.rope.byte_to_char(c.from);
             let to = self.rope.byte_to_char(c.to);
             if from < to {
@@ -186,6 +222,66 @@ impl Buffer {
             }
         }
         self.rev += 1;
+    }
+}
+
+/// Whether byte `at` of `slice` is a grapheme boundary. The cursor reads
+/// the rope's own chunks: nothing is copied, however long the line.
+fn is_grapheme_boundary(slice: RopeSlice, at: usize) -> bool {
+    let (mut chunk, mut chunk_start, _, _) = slice.chunk_at_byte(at);
+    let mut gc = GraphemeCursor::new(at, slice.len_bytes(), true);
+    loop {
+        match gc.is_boundary(chunk, chunk_start) {
+            Ok(b) => return b,
+            Err(GraphemeIncomplete::PreContext(n)) => {
+                let (ctx, ctx_start, _, _) = slice.chunk_at_byte(n - 1);
+                gc.provide_context(ctx, ctx_start);
+            }
+            Err(GraphemeIncomplete::PrevChunk) if chunk_start > 0 => {
+                (chunk, chunk_start, _, _) = slice.chunk_at_byte(chunk_start - 1);
+            }
+            Err(_) => return true,
+        }
+    }
+}
+
+/// The grapheme boundary after byte `at` of `slice` (its end at the end).
+fn next_grapheme_boundary(slice: RopeSlice, at: usize) -> usize {
+    let len = slice.len_bytes();
+    let (mut chunk, mut chunk_start, _, _) = slice.chunk_at_byte(at);
+    let mut gc = GraphemeCursor::new(at, len, true);
+    loop {
+        match gc.next_boundary(chunk, chunk_start) {
+            Ok(b) => return b.unwrap_or(len),
+            Err(GraphemeIncomplete::NextChunk) if chunk_start + chunk.len() < len => {
+                chunk_start += chunk.len();
+                chunk = slice.chunk_at_byte(chunk_start).0;
+            }
+            Err(GraphemeIncomplete::PreContext(n)) => {
+                let (ctx, ctx_start, _, _) = slice.chunk_at_byte(n - 1);
+                gc.provide_context(ctx, ctx_start);
+            }
+            Err(_) => return len,
+        }
+    }
+}
+
+/// The grapheme boundary before byte `at` of `slice` (0 at the start).
+fn prev_grapheme_boundary(slice: RopeSlice, at: usize) -> usize {
+    let (mut chunk, mut chunk_start, _, _) = slice.chunk_at_byte(at);
+    let mut gc = GraphemeCursor::new(at, slice.len_bytes(), true);
+    loop {
+        match gc.prev_boundary(chunk, chunk_start) {
+            Ok(b) => return b.unwrap_or(0),
+            Err(GraphemeIncomplete::PrevChunk) if chunk_start > 0 => {
+                (chunk, chunk_start, _, _) = slice.chunk_at_byte(chunk_start - 1);
+            }
+            Err(GraphemeIncomplete::PreContext(n)) => {
+                let (ctx, ctx_start, _, _) = slice.chunk_at_byte(n - 1);
+                gc.provide_context(ctx, ctx_start);
+            }
+            Err(_) => return 0,
+        }
     }
 }
 
@@ -230,7 +326,7 @@ mod tests {
     fn changes_apply_like_strings() {
         let mut b = Buffer::new("one two three");
         let cs = [Change::new(0, 3, "1"), Change::new(8, 13, "3")];
-        b.apply(&cs);
+        b.apply(&ChangeSet::new(cs.to_vec()));
         assert!(b.is("1 two 3"));
         assert_eq!(b.rev(), 1);
         assert_eq!(b.to_string(), "1 two 3");

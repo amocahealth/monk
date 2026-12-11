@@ -12,7 +12,7 @@
 //! `#tags`, `==highlights==`, `%%comments%%`) is added on top.
 
 use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{DefaultHasher, Hasher};
 
 use tree_sitter::{Language, Node, Parser, Point, Range, Tree};
 
@@ -77,13 +77,18 @@ fn parser(language: &Language) -> Parser {
     p
 }
 
-/// Parse bytes `base..end` of `buf` as a document of their own.
+/// Parse bytes `base..end` of `buf` as a document of their own. Text that
+/// does not end with a line break is read with one after it: the block
+/// grammar fails on a last line without one (`# Heading` at the end of a
+/// note is an `ERROR`). Nodes may then reach one byte past `end`; painting
+/// clamps them.
 fn parse_at(parser: &mut Parser, buf: &Buffer, base: usize, end: usize) -> Option<Tree> {
     let rope = buf.rope();
+    let open_end = end > base && rope.byte(end - 1) != b'\n';
     let mut read = |byte: usize, _: Point| -> &[u8] {
         let at = base + byte;
         if at >= end {
-            return &[];
+            return if at == end && open_end { b"\n" } else { &[] };
         }
         let (chunk, start, _, _) = rope.chunk_at_byte(at);
         let bytes = &chunk.as_bytes()[at - start..];
@@ -92,12 +97,26 @@ fn parse_at(parser: &mut Parser, buf: &Buffer, base: usize, end: usize) -> Optio
     parser.parse_with_options(&mut read, None, None)
 }
 
+/// An HTML block the parser is inside, and what ends it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Html {
+    /// CommonMark kinds 1-5: the line holding this text (lowercase), over
+    /// blank lines.
+    Until(&'static str),
+    /// Kinds 6 and 7: the next blank line. Fences inside are not fences.
+    UntilBlank,
+}
+
 /// Where regions start: `(line, byte)` pairs, the first `(0, 0)`.
 fn region_starts(buf: &Buffer) -> Vec<(usize, usize)> {
     let mut out = vec![(0, 0)];
     let mut fence: Option<(u8, usize)> = None;
+    let mut html: Option<Html> = None;
     let mut front = false;
     let mut prev_blank = false;
+    // The line before is paragraph text (a kind 7 HTML block cannot
+    // interrupt it).
+    let mut prev_para = false;
     let mut copy = String::new();
     for (n, line) in buf.rope().lines().enumerate() {
         // A line's first few bytes decide; long lines are not copied.
@@ -111,6 +130,7 @@ fn region_starts(buf: &Buffer) -> Vec<(usize, usize)> {
         };
         let head = &head[..head.floor_char_boundary(16)];
         let trimmed = head.trim_start();
+        let after_para = std::mem::take(&mut prev_para);
         if n == 0 && head.trim_end() == "---" {
             front = true;
             prev_blank = false;
@@ -122,6 +142,24 @@ fn region_starts(buf: &Buffer) -> Vec<(usize, usize)> {
             }
             prev_blank = false;
             continue;
+        }
+        let blank = trimmed.trim().is_empty() && line.len_bytes() <= head.len();
+        match html {
+            Some(Html::Until(end)) => {
+                if line.to_string().to_ascii_lowercase().contains(end) {
+                    html = None;
+                }
+                prev_blank = false;
+                continue;
+            }
+            Some(Html::UntilBlank) => {
+                if blank {
+                    html = None;
+                }
+                prev_blank = blank;
+                continue;
+            }
+            None => {}
         }
         let ticks = |c: u8| trimmed.bytes().take_while(|b| *b == c).count();
         let (bt, tl) = (ticks(b'`'), ticks(b'~'));
@@ -138,15 +176,164 @@ fn region_starts(buf: &Buffer) -> Vec<(usize, usize)> {
             None if tl >= 3 => fence = Some((b'~', tl)),
             None => {}
         }
-        let blank = trimmed.trim().is_empty() && line.len_bytes() <= head.len();
         let col0 = head.chars().next().is_some_and(|c| !c.is_whitespace());
-        if prev_blank && col0 && fence.is_none_or(|_| bt >= 3 || tl >= 3) && n > 0 {
+        // A region starting with `---` would parse as frontmatter.
+        let metadata = matches!(head.trim_end(), "---" | "+++");
+        if prev_blank && col0 && !metadata && fence.is_none_or(|_| bt >= 3 || tl >= 3) && n > 0 {
             out.push((n, buf.line_start(n)));
         }
+        if fence.is_none() && head.len() - trimmed.len() <= 3 && trimmed.starts_with('<') {
+            html = html_start(&line.to_string(), !after_para);
+        }
+        prev_para = !blank
+            && fence.is_none()
+            && html.is_none()
+            && bt < 3
+            && tl < 3
+            && !metadata
+            && !is_atx_heading(trimmed)
+            && !is_thematic_break(trimmed);
         prev_blank = blank;
     }
     out
 }
+
+/// `# Title`: one to six `#`, then a space or the line's end.
+fn is_atx_heading(line: &str) -> bool {
+    let hashes = line.bytes().take_while(|b| *b == b'#').count();
+    (1..=6).contains(&hashes)
+        && line[hashes..]
+            .chars()
+            .next()
+            .is_none_or(char::is_whitespace)
+}
+
+/// `***`, `---`, `___` (spaces allowed between).
+fn is_thematic_break(line: &str) -> bool {
+    let mut marks = line.bytes().filter(|b| !b.is_ascii_whitespace());
+    let Some(first @ (b'*' | b'-' | b'_')) = marks.next() else {
+        return false;
+    };
+    let mut count = 1;
+    for b in marks {
+        if b != first {
+            return false;
+        }
+        count += 1;
+    }
+    count >= 3
+}
+
+/// The HTML block `line` opens, if it opens one that goes on past it.
+/// A kind 7 block cannot interrupt a paragraph: it needs `after_blank`
+/// (no paragraph text just before).
+fn html_start(line: &str, after_blank: bool) -> Option<Html> {
+    let line = line.trim();
+    let lower = line.to_ascii_lowercase();
+    let closed = |open: usize, end: &str| lower.get(open..).is_some_and(|r| r.contains(end));
+    let until = [
+        ("<!--", "-->"),
+        ("<![cdata[", "]]>"),
+        ("<?", "?>"),
+        ("<script", "</script>"),
+        ("<pre", "</pre>"),
+        ("<style", "</style>"),
+        ("<textarea", "</textarea>"),
+    ];
+    for (open, end) in until {
+        let Some(rest) = lower.strip_prefix(open) else {
+            continue;
+        };
+        let tag = open.as_bytes()[1].is_ascii_alphabetic();
+        if tag && !(rest.is_empty() || rest.starts_with(['>', ' ', '\t'])) {
+            continue;
+        }
+        return (!closed(open.len(), end)).then_some(Html::Until(end));
+    }
+    if lower.starts_with("<!") && lower.as_bytes().get(2).is_some_and(u8::is_ascii_alphabetic) {
+        return (!closed(2, ">")).then_some(Html::Until(">"));
+    }
+    let rest = lower
+        .strip_prefix("</")
+        .or_else(|| lower.strip_prefix('<'))?;
+    let name_len = rest
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
+        .count();
+    let (name, after) = rest.split_at(name_len);
+    let block_name = BLOCK_TAGS.contains(&name)
+        && (after.is_empty() || after.starts_with(['>', ' ', '\t']) || after.starts_with("/>"));
+    let complete_tag = name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && line.ends_with('>')
+        && !line[1..].contains('<');
+    (block_name || (after_blank && complete_tag)).then_some(Html::UntilBlank)
+}
+
+/// Tag names that open a kind 6 HTML block (CommonMark 0.31).
+const BLOCK_TAGS: &[&str] = &[
+    "address",
+    "article",
+    "aside",
+    "base",
+    "basefont",
+    "blockquote",
+    "body",
+    "caption",
+    "center",
+    "col",
+    "colgroup",
+    "dd",
+    "details",
+    "dialog",
+    "dir",
+    "div",
+    "dl",
+    "dt",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "footer",
+    "form",
+    "frame",
+    "frameset",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "head",
+    "header",
+    "hr",
+    "html",
+    "iframe",
+    "legend",
+    "li",
+    "link",
+    "main",
+    "menu",
+    "menuitem",
+    "nav",
+    "noframes",
+    "ol",
+    "optgroup",
+    "option",
+    "p",
+    "param",
+    "search",
+    "section",
+    "summary",
+    "table",
+    "tbody",
+    "td",
+    "tfoot",
+    "th",
+    "thead",
+    "title",
+    "tr",
+    "track",
+    "ul",
+];
 
 impl Syntax {
     pub fn new(buf: &Buffer) -> Syntax {
@@ -170,8 +357,10 @@ impl Syntax {
         for (i, &(line, start)) in starts.iter().enumerate() {
             let end = starts.get(i + 1).map_or(buf.len(), |s| s.1);
             let mut h = DefaultHasher::new();
+            // Bytes, not `str`s: the hash must not depend on how the
+            // rope happens to split the text into chunks.
             for chunk in buf.rope().byte_slice(start..end).chunks() {
-                chunk.hash(&mut h);
+                h.write(chunk.as_bytes());
             }
             let hash = h.finish();
             let tree = trees
@@ -596,7 +785,10 @@ mod tests {
         let old = Buffer::new("# A\n\n- one\n- two\n\ntext *x*\n");
         let mut s = Syntax::new(&old);
         let mut new = old.clone();
-        new.apply(&[Change::new(6, 9, "first"), Change::new(20, 20, "*")]);
+        new.apply(&crate::engine::ChangeSet::new(vec![
+            Change::new(6, 9, "first"),
+            Change::new(20, 20, "*"),
+        ]));
         s.update(&new);
         assert_eq!(s.sexp(), Syntax::new(&new).sexp());
     }
@@ -621,6 +813,64 @@ mod tests {
             [0, 6],
             "not inside frontmatter"
         );
+    }
+
+    /// The note parsed as one region, as the regions must parse.
+    fn whole(buf: &Buffer) -> Syntax {
+        let mut parser = parser(&tree_sitter_md::LANGUAGE.into());
+        let tree = parse_at(&mut parser, buf, 0, buf.len());
+        Syntax {
+            parser,
+            regions: vec![Region {
+                line: 0,
+                start: 0,
+                end: buf.len(),
+                hash: 0,
+                tree,
+            }],
+        }
+    }
+
+    #[test]
+    fn html_blocks_over_blank_lines_are_one_region() {
+        let starts = |t: &str| {
+            region_starts(&Buffer::new(t))
+                .into_iter()
+                .map(|(l, _)| l)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(starts("<!--\n\nx\n\n-->\n\nz"), [0, 6]);
+        assert_eq!(starts("<pre>\n\ny\n</pre>\n\nz"), [0, 5]);
+        assert_eq!(starts("<!-- one line -->\n\nz"), [0, 2], "closed at once");
+        assert_eq!(starts("<div>\n\nz"), [0, 2], "kind 6 ends at a blank line");
+        let text = "<!--\n\n# not a heading\n\n-->\n\n# Heading\n";
+        let buf = Buffer::new(text);
+        assert_eq!(
+            Syntax::new(&buf).runs(&buf, 0, buf.len()),
+            whole(&buf).runs(&buf, 0, buf.len())
+        );
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(300))]
+
+        /// Cutting the note into regions colours it as one parse would.
+        #[test]
+        fn regions_colour_like_one_parse(
+            lines in proptest::collection::vec(proptest::sample::select(vec![
+                "", "", "text *em* `code`", "# Heading", "- item", "  indented",
+                "1. one", "> quote", "```", "~~~", "<!--", "-->", "<pre>",
+                "</pre>", "---", "| a | b |", "[[link]] #tag", "<div>",
+            ]), 0..24),
+        ) {
+            let text = lines.join("\n");
+            let buf = Buffer::new(&text);
+            proptest::prop_assert_eq!(
+                Syntax::new(&buf).runs(&buf, 0, buf.len()),
+                whole(&buf).runs(&buf, 0, buf.len()),
+                "{:?}", text
+            );
+        }
     }
 
     #[test]

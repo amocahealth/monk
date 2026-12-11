@@ -2,6 +2,8 @@
 //! the view moves by screen row in wrapped text itself and reports where
 //! the caret landed.
 
+use unicode_segmentation::UnicodeSegmentation;
+
 use super::buffer::Buffer;
 use super::selection::Selection;
 
@@ -83,17 +85,21 @@ fn target(buf: &Buffer, at: usize, m: Motion) -> usize {
     }
 }
 
-/// Column of `at` on its line, in `char`s.
-pub fn column(buf: &Buffer, at: usize) -> usize {
+/// Column of `at` on its line, in graphemes (what the eye counts).
+pub(crate) fn column(buf: &Buffer, at: usize) -> usize {
     let line = buf.line_of(at);
-    buf.slice(buf.line_start(line), at).chars().count()
+    buf.slice(buf.line_start(line), at).graphemes(true).count()
 }
 
-/// The position at column `col` (in `char`s) of `line`, or its end.
-pub fn at_column(buf: &Buffer, line: usize, col: usize) -> usize {
+/// The position at column `col` (in graphemes) of `line`, or its end.
+pub(crate) fn at_column(buf: &Buffer, line: usize, col: usize) -> usize {
     let start = buf.line_start(line);
     let text = buf.line_text(line);
-    start + text.char_indices().nth(col).map_or(text.len(), |(i, _)| i)
+    start
+        + text
+            .grapheme_indices(true)
+            .nth(col)
+            .map_or(text.len(), |(i, _)| i)
 }
 
 fn vertical(buf: &Buffer, sel: Selection, lines: isize) -> (usize, Option<usize>) {

@@ -279,7 +279,8 @@ fn explicit_groups_are_one_step() {
 #[test]
 fn outside_changes_move_cursors_and_undo() {
     let mut e = ed("ab|c");
-    e.apply_external(Change::new(0, 0, "---\n---\n"), 0);
+    e.apply_external(Change::new(0, 0, "---\n---\n"), 0)
+        .unwrap();
     assert_eq!(show(&e), "---\n---\nab|c");
     e.reload("ab\n", 0);
     assert_eq!(e.text(), "ab\n");
@@ -365,12 +366,186 @@ fn block_carets_and_preedit() {
 
 // ------------------------------------------------------------ properties
 
+#[test]
+fn undo_closes_the_step_below_and_typing_never_merges_forever() {
+    // Type, delete, undo the delete, type again at once: the new typing
+    // is its own step, not part of the first.
+    let mut e = ed("|");
+    let _ = e.run(ins("a"), 0);
+    let _ = e.run(Command::Backspace, 10);
+    let _ = e.undo();
+    let _ = e.run(ins("b"), 20);
+    assert_eq!(show(&e), "ab|");
+    let _ = e.undo();
+    assert_eq!(show(&e), "a|");
+    // Typing without a pause is cut into steps of at most MAX_GROUP_MS.
+    let mut e = ed("|");
+    for i in 0..20u64 {
+        let _ = e.run(ins("x"), i * 500);
+    }
+    let _ = e.undo();
+    assert!(
+        !e.text().is_empty(),
+        "ten seconds of typing is not one step"
+    );
+    // An emoji with a skin tone is typing, like a letter.
+    let mut e = ed("|");
+    let _ = e.run(ins("a"), 0);
+    let _ = e.run(ins("👍🏽"), 10);
+    let _ = e.undo();
+    assert_eq!(e.text(), "");
+}
+
+#[test]
+fn history_keeps_the_last_thousand_steps() {
+    let mut e = ed("|");
+    for i in 0..1_005u64 {
+        let _ = e.run(Command::Newline, i);
+    }
+    let mut steps = 0;
+    while e.can_undo() {
+        let _ = e.undo();
+        steps += 1;
+    }
+    assert_eq!(steps, 1_000);
+    assert_eq!(e.text(), "\n".repeat(5), "the oldest steps are gone");
+}
+
+#[test]
+fn whole_lines_move_with_their_selection_and_the_last_break_stays() {
+    let down = Command::MoveLines { up: false };
+    let up = Command::MoveLines { up: true };
+    assert_eq!(run("[a\n]b\n", std::slice::from_ref(&down)), "b\n[a\n]");
+    assert_eq!(run("a\n[b\n]", std::slice::from_ref(&up)), "[b\n]a\n");
+    assert_eq!(
+        run("a\n|b\n", std::slice::from_ref(&down)),
+        "a\n|b\n",
+        "the empty line after the last break stays last"
+    );
+}
+
+#[test]
+fn crlf_notes_stay_crlf() {
+    assert_eq!(run("a|\r\nb", &[Command::Newline]), "a\r\n|\r\nb");
+    assert_eq!(run("- a|\r\n", &[Command::Newline]), "- a\r\n- |\r\n");
+    assert_eq!(run("x|\r\n", &[ins("1\n2\r\n3")]), "x1\r\n2\r\n3|\r\n");
+    assert_eq!(run("x|\n", &[ins("1\r\n2")]), "x1\n2|\n", "and LF notes LF");
+    assert_eq!(run("a|\r\n", &[Command::DuplicateLines]), "a\r\na|\r\n");
+}
+
+#[test]
+fn carets_never_split_a_grapheme() {
+    // `e` + a combining accent, then `x`.
+    let mut e = ed("|e\u{301}x\nabc");
+    let _ = e.run(
+        Command::Click {
+            at: 1,
+            how: Click::Set,
+            count: 1,
+        },
+        0,
+    );
+    assert_eq!(
+        e.selections().primary().head,
+        0,
+        "a click inside goes before it"
+    );
+    // Up and Down count columns in graphemes.
+    let mut e = ed("e\u{301}|x\nabc");
+    let _ = e.run(
+        Command::Move {
+            motion: Motion::Down,
+            extend: false,
+        },
+        0,
+    );
+    assert_eq!(show(&e), "e\u{301}x\na|bc");
+}
+
+#[test]
+fn bad_edits_are_refused_and_change_nothing() {
+    let mut e = ed("hé|");
+    let to_end = |_: &ChangeSet, _: &Buffer| Selections::single(Selection::caret(0));
+    assert_eq!(
+        e.edit(vec![Change::new(0, 9, "")], EditKind::Other, 0, to_end),
+        Err(EditError::OutOfRange {
+            from: 0,
+            to: 9,
+            len: 3
+        })
+    );
+    assert_eq!(
+        e.edit(vec![Change::new(2, 1, "x")], EditKind::Other, 0, to_end),
+        Err(EditError::Reversed { from: 2, to: 1 })
+    );
+    assert_eq!(
+        e.apply_external(Change::new(2, 2, "x"), 0),
+        Err(EditError::NotCharBoundary { at: 2 })
+    );
+    assert_eq!(show(&e), "hé|");
+    assert!(!e.can_undo());
+}
+
+#[test]
+fn replace_before_rewrites_recent_typing() {
+    let cmd = Command::ReplaceBefore {
+        delete: 3,
+        insert: "the".into(),
+    };
+    assert_eq!(run("say teh|", std::slice::from_ref(&cmd)), "say the|");
+    assert_eq!(run("teh| teh|", std::slice::from_ref(&cmd)), "the| the|");
+    assert_eq!(
+        run("é|", std::slice::from_ref(&cmd)),
+        "the|",
+        "never past the start"
+    );
+}
+
+#[test]
+fn layout_offsets_stay_on_their_line() {
+    let e = ed("ab\ncd\n");
+    let (chunks, layout) = display::chunks(&e, &Options::default(), &mut Cache::default());
+    let id = chunks[0].id;
+    // A stale position far past the line's end stays on the line.
+    assert_eq!(layout.offset(e.buffer(), id, 0, 99, 0), Some(2));
+    assert_eq!(layout.offset(e.buffer(), id, 0, 1, 99), Some(2));
+}
+
+#[test]
+fn chunk_ids_do_not_depend_on_how_the_text_was_built() {
+    let text = "# A\n\npara one\n\n- x\n- y\n".repeat(40);
+    let fresh = Editor::new(&text);
+    let mut typed = Editor::new("");
+    for (i, piece) in text.as_bytes().chunks(7).enumerate() {
+        let piece = std::str::from_utf8(piece).unwrap();
+        let _ = typed.run(ins(piece), i as u64 * 10_000);
+    }
+    assert_eq!(typed.text(), text);
+    let ids = |e: &Editor| {
+        display::chunks(e, &Options::default(), &mut Cache::default())
+            .0
+            .iter()
+            .map(|c| c.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&fresh), ids(&typed));
+}
+
 #[derive(Debug, Clone)]
 enum Op {
     Cmd(Command),
     Undo,
     Redo,
+    /// A change from outside at a valid spot near `at`.
+    External(usize, usize, String),
+    Reload(String),
+    Begin,
+    End,
 }
+
+/// Text with what makes editors trip: CRLF, tabs, accents, CJK, emoji
+/// with a skin tone, Markdown marks.
+const ALPHABET: &str = "(a|b|c| |\\t|\\n|\\r\\n|é|e\u{301}|中|👍🏽|#|\\*|-|`|>|\\[){1,3}";
 
 fn op() -> impl Strategy<Value = Op> {
     let motion = prop_oneof![
@@ -382,30 +557,76 @@ fn op() -> impl Strategy<Value = Op> {
         Just(Motion::WordRight),
         Just(Motion::LineStart),
         Just(Motion::LineEnd),
+        Just(Motion::DocStart),
+        Just(Motion::DocEnd),
+        Just(Motion::ParagraphUp),
+        Just(Motion::ParagraphDown),
     ];
+    let cmd = prop_oneof![
+        Just(Command::Newline),
+        Just(Command::Backspace),
+        Just(Command::Delete),
+        Just(Command::DeleteWordBack),
+        Just(Command::DeleteWordForward),
+        Just(Command::Tab),
+        Just(Command::Outdent),
+        Just(Command::MoveLines { up: true }),
+        Just(Command::MoveLines { up: false }),
+        Just(Command::DuplicateLines),
+        Just(Command::DeleteLine),
+        Just(Command::SelectNext),
+        Just(Command::SelectAllMatches),
+        Just(Command::SplitIntoLines),
+        Just(Command::SelectAll),
+        Just(Command::SelectLine),
+        Just(Command::Collapse),
+        any::<bool>().prop_map(|above| Command::AddCursor { above }),
+        (0usize..40).prop_map(|at| Command::Drag { at }),
+        (0usize..4, ALPHABET)
+            .prop_map(|(delete, insert)| Command::ReplaceBefore { delete, insert }),
+    ];
+    let click = (0usize..40, 0u8..3, 1u8..4).prop_map(|(at, how, count)| Command::Click {
+        at,
+        how: [Click::Set, Click::Extend, Click::Add][how as usize],
+        count,
+    });
     prop_oneof![
-        4 => "[a-c é\n#*\\-`]{1,3}".prop_map(|t| Op::Cmd(Command::Insert(t))),
-        1 => Just(Op::Cmd(Command::Newline)),
-        2 => Just(Op::Cmd(Command::Backspace)),
-        1 => Just(Op::Cmd(Command::Delete)),
-        1 => Just(Op::Cmd(Command::DeleteWordBack)),
-        1 => Just(Op::Cmd(Command::Tab)),
-        1 => Just(Op::Cmd(Command::Outdent)),
-        1 => Just(Op::Cmd(Command::MoveLines { up: true })),
-        1 => Just(Op::Cmd(Command::MoveLines { up: false })),
-        1 => Just(Op::Cmd(Command::DuplicateLines)),
-        1 => Just(Op::Cmd(Command::DeleteLine)),
-        1 => any::<bool>().prop_map(|above| Op::Cmd(Command::AddCursor { above })),
-        1 => Just(Op::Cmd(Command::SelectNext)),
+        5 => ALPHABET.prop_map(|t| Op::Cmd(Command::Insert(t))),
+        6 => cmd.prop_map(Op::Cmd),
         3 => (motion, any::<bool>()).prop_map(|(motion, extend)| Op::Cmd(Command::Move { motion, extend })),
-        1 => (0usize..40, any::<bool>()).prop_map(|(at, add)| Op::Cmd(Command::Click {
-            at,
-            how: if add { Click::Add } else { Click::Set },
-            count: 1,
-        })),
+        1 => click.prop_map(Op::Cmd),
+        1 => (0usize..40, 0usize..4, "(x|中|\\n){0,2}").prop_map(|(at, len, t)| Op::External(at, len, t)),
+        1 => "(a|b|\\n|\\r\\n){0,12}".prop_map(Op::Reload),
+        1 => Just(Op::Begin),
+        1 => Just(Op::End),
         2 => Just(Op::Undo),
         1 => Just(Op::Redo),
     ]
+}
+
+/// Run `op` on `e` at `now`, returning what it changed.
+fn apply(e: &mut Editor, op: Op, now: u64) -> Edits {
+    match op {
+        Op::Cmd(c) => e.run(c, now),
+        Op::Undo => e.undo(),
+        Op::Redo => e.redo(),
+        Op::External(at, len, text) => {
+            let t = e.text();
+            let from = t.floor_char_boundary(at.min(t.len()));
+            let to = t.floor_char_boundary((from + len).min(t.len()));
+            e.apply_external(Change::new(from, to, text), now)
+                .expect("a valid change")
+        }
+        Op::Reload(text) => e.reload(&text, now),
+        Op::Begin => {
+            e.begin_group();
+            Vec::new()
+        }
+        Op::End => {
+            e.end_group();
+            Vec::new()
+        }
+    }
 }
 
 fn check_selections(e: &Editor) -> Result<(), TestCaseError> {
@@ -431,18 +652,14 @@ proptest! {
     /// incremental parses equals a fresh parse; display rebuilds the text.
     #[test]
     fn edits_cursors_syntax_and_display_stay_consistent(
-        start in "[a-c \n-]{0,20}",
+        start in "(a|b|c| |\\n|\\r\\n|-|中|👍🏽|e\u{301}){0,20}",
         ops in proptest::collection::vec(op(), 1..40),
     ) {
         let mut e = Editor::new(&start);
         let mut copy = start.clone();
         let mut cache = Cache::default();
         for (i, op) in ops.into_iter().enumerate() {
-            let edits = match op {
-                Op::Cmd(c) => e.run(c, i as u64 * 10),
-                Op::Undo => e.undo(),
-                Op::Redo => e.redo(),
-            };
+            let edits = apply(&mut e, op, i as u64 * 10);
             copy = apply_edits(&copy, &edits);
             prop_assert_eq!(&copy, &e.text());
             check_selections(&e)?;
@@ -458,17 +675,18 @@ proptest! {
     /// all gets the end text back.
     #[test]
     fn undo_all_then_redo_all(
-        start in "[a-c \n]{0,12}",
+        start in "(a|b|c| |\\n|\\r\\n|中|👍🏽){0,12}",
         cmds in proptest::collection::vec(op(), 1..25),
     ) {
         let mut e = Editor::new(&start);
         let mut end_sels = None;
         for (i, op) in cmds.into_iter().enumerate() {
-            if let Op::Cmd(c) = op {
-                // A long pause: one undo step each.
-                if !e.run(c, i as u64 * 10_000).is_empty() {
-                    end_sels = Some(e.selections().clone());
-                }
+            if matches!(op, Op::Undo | Op::Redo | Op::Begin | Op::End) {
+                continue;
+            }
+            // A long pause: one undo step each.
+            if !apply(&mut e, op, i as u64 * 10_000).is_empty() {
+                end_sels = Some(e.selections().clone());
             }
         }
         let end = e.text();
