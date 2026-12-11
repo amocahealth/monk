@@ -14,6 +14,8 @@
 //! - [`slash`]: the `/` menu, `[[` and `#` completion triggers.
 //! - [`fuzzy`]: scoring for the quick switcher.
 //! - [`link`], [`path`]: small helpers.
+//! - [`engine`]: the source editor: a rope, any number of cursors, undo,
+//!   Markdown syntax with tree-sitter, and the lines the view draws.
 //!
 //! All offsets are byte offsets into the note's text, always on `char`
 //! boundaries.
@@ -21,6 +23,7 @@
 //! [`monk-desktop`]: ../monk_desktop/index.html
 
 pub mod blocks;
+pub mod engine;
 pub mod fuzzy;
 pub mod highlight;
 pub mod link;

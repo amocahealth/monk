@@ -42,6 +42,14 @@ syntect = { version = "5.3", default-features = false, features = ["default-synt
 math-core = "0.9"
 roxmltree = "0.21"
 mermaid-rs-renderer = { version = "0.3", default-features = false }
+# The editor engine (docs/adr/0023-rust-editor-engine.md): a rope for the
+# text, tree-sitter for Markdown syntax, grapheme boundaries for the caret.
+# Ropey without `unicode_lines`: only `\n` breaks a line, as everywhere else.
+ropey = { version = "1.6", default-features = false, features = ["simd"] }
+tree-sitter = "0.27"
+tree-sitter-md = "0.5.4"
+unicode-segmentation = "1.12"
+proptest = "1.7"
 dioxus = { version = "0.7", features = ["desktop"] }
 dioxus-ssr = "0.7"
 # The version dioxus-desktop uses, for its `HotKey` type.

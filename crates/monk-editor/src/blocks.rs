@@ -213,7 +213,7 @@ fn last_line_is_list_item(text: &str) -> bool {
 
 /// Length of a list marker plus the whitespace after it (`- `, `12. `), if
 /// `line` starts with one.
-fn list_marker_len(line: &str) -> Option<usize> {
+pub(crate) fn list_marker_len(line: &str) -> Option<usize> {
     let mut chars = line.char_indices().peekable();
     let marker_end = match chars.next()? {
         (_, '-' | '*' | '+') => 1,

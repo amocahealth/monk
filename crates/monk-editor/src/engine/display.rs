@@ -1,0 +1,333 @@
+//! What the view draws: the note in chunks of lines (one per top-level
+//! block, see [`Syntax::chunk_starts`]), each line a list of segments
+//! with a class, selection and carets. Plain text only: the view inserts
+//! segments as text nodes.
+//!
+//! A chunk's id comes from its text, not its place, so typing in one
+//! block leaves every other chunk equal to what was drawn before and the
+//! view skips it. Positions inside a chunk are relative to it for the
+//! same reason; [`Layout`] maps them back to the note.
+
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
+
+use super::Editor;
+use super::buffer::Buffer;
+use super::syntax::Run;
+use crate::highlight::Class;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mark {
+    Text,
+    /// A caret, before the segment's (empty) text.
+    Caret {
+        primary: bool,
+    },
+    /// Text being composed by an input method: shown, not yet in the note.
+    Preedit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seg {
+    /// Byte offset of the text in its line.
+    pub at: usize,
+    pub text: String,
+    pub class: Option<Class>,
+    pub selected: bool,
+    /// Under a block caret (Vim's Normal mode).
+    pub block: bool,
+    pub mark: Mark,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Line {
+    pub segs: Vec<Seg>,
+    /// The line break after the line is selected.
+    pub eol_selected: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Chunk {
+    /// Stable while the chunk's text is unchanged: a key for the view.
+    pub id: u64,
+    pub lines: Arc<Vec<Line>>,
+}
+
+impl PartialEq for Chunk {
+    fn eq(&self, other: &Chunk) -> bool {
+        self.id == other.id && (Arc::ptr_eq(&self.lines, &other.lines) || self.lines == other.lines)
+    }
+}
+
+/// How carets look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CaretStyle {
+    #[default]
+    Bar,
+    /// The character under the caret highlighted (Vim Normal mode).
+    Block,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Options<'a> {
+    pub caret: CaretStyle,
+    /// Text an input method is composing, at the primary caret.
+    pub preedit: Option<&'a str>,
+}
+
+/// Where each chunk starts, by id, to turn a position the view reports
+/// back into a byte offset.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Layout {
+    first_line: HashMap<u64, usize>,
+}
+
+impl Layout {
+    /// The byte offset of UTF-16 unit `units` after byte `at` of line
+    /// `line` of chunk `chunk`.
+    pub fn offset(
+        &self,
+        buf: &Buffer,
+        chunk: u64,
+        line: usize,
+        at: usize,
+        units: usize,
+    ) -> Option<usize> {
+        let line = self.first_line.get(&chunk)? + line;
+        if line >= buf.line_count() {
+            return Some(buf.len());
+        }
+        let start = buf.line_start(line);
+        let rest = buf.slice(
+            start + at.min(buf.line_end(line) - start),
+            buf.line_end(line),
+        );
+        Some(buf.clamp(start + at + crate::utf16_to_byte(&rest, units)))
+    }
+
+    /// The first line of chunk `chunk`.
+    pub fn first_line(&self, chunk: u64) -> Option<usize> {
+        self.first_line.get(&chunk).copied()
+    }
+}
+
+/// Chunks drawn last time, without cursors, by id: unchanged chunks cost
+/// nothing to draw again.
+#[derive(Debug, Default)]
+pub struct Cache {
+    plain: HashMap<u64, Arc<Vec<Line>>>,
+}
+
+pub fn chunks(editor: &Editor, opts: &Options, cache: &mut Cache) -> (Vec<Chunk>, Layout) {
+    let buf = editor.buffer();
+    let starts = editor.syntax().chunk_starts(buf);
+    let mut seen: HashMap<u64, u64> = HashMap::new();
+    let mut out = Vec::with_capacity(starts.len());
+    let mut layout = Layout::default();
+    let mut plain = HashMap::with_capacity(starts.len());
+    for (i, &first) in starts.iter().enumerate() {
+        let end_line = starts.get(i + 1).copied().unwrap_or(buf.line_count());
+        let (from, to) = (buf.line_start(first), buf.line_start(end_line));
+        let mut h = DefaultHasher::new();
+        for piece in buf.rope().byte_slice(from..to).chunks() {
+            piece.hash(&mut h);
+        }
+        let base = h.finish();
+        let n = seen.entry(base).or_insert(0);
+        let id = base.wrapping_add(n.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        *n += 1;
+        let lines = match cache.plain.get(&id) {
+            Some(l) => l.clone(),
+            None => Arc::new(plain_lines(editor, first, end_line)),
+        };
+        plain.insert(id, lines.clone());
+        layout.first_line.insert(id, first);
+        let lines = decorate(editor, first, end_line, &lines, opts).map_or(lines, Arc::new);
+        out.push(Chunk { id, lines });
+    }
+    cache.plain = plain;
+    (out, layout)
+}
+
+/// The lines cached for chunk `id`, if it was drawn last time.
+pub fn cached(cache: &Cache, id: u64) -> Option<Arc<Vec<Line>>> {
+    cache.plain.get(&id).cloned()
+}
+
+/// Lines `first..end` split at class changes.
+fn plain_lines(editor: &Editor, first: usize, end: usize) -> Vec<Line> {
+    let buf = editor.buffer();
+    let runs = editor
+        .syntax()
+        .runs(buf, buf.line_start(first), buf.line_start(end));
+    let mut runs = runs.into_iter().peekable();
+    let mut lines = Vec::with_capacity(end - first);
+    for line in first..end {
+        let (start, stop) = (buf.line_start(line), buf.line_end(line));
+        let text = buf.line_text(line);
+        let mut segs = Vec::new();
+        let mut at = start;
+        while at < stop {
+            while runs.next_if(|r: &Run| r.to <= at).is_some() {}
+            let (class, next) = match runs.peek() {
+                Some(r) if r.from <= at => (Some(r.class), r.to.min(stop)),
+                Some(r) => (None, r.from.min(stop)),
+                None => (None, stop),
+            };
+            segs.push(Seg {
+                at: at - start,
+                text: text[at - start..next - start].to_owned(),
+                class,
+                selected: false,
+                block: false,
+                mark: Mark::Text,
+            });
+            at = next;
+        }
+        lines.push(Line {
+            segs,
+            eol_selected: false,
+        });
+    }
+    lines
+}
+
+/// The plain lines with selections, carets and preedit text, if any of
+/// them falls in `first..end`; `None` when the chunk has none.
+fn decorate(
+    editor: &Editor,
+    first: usize,
+    end: usize,
+    plain: &[Line],
+    opts: &Options,
+) -> Option<Vec<Line>> {
+    let buf = editor.buffer();
+    let (from, to) = (buf.line_start(first), buf.line_start(end));
+    let sels = editor.selections();
+    let touches = |s: &super::Selection| {
+        (s.to() >= from && s.from() < to) || (end == buf.line_count() && s.head == buf.len())
+    };
+    if !sels.all().iter().any(touches) {
+        return None;
+    }
+    let primary = sels.primary();
+    let mut lines = plain.to_vec();
+    for (k, line) in lines.iter_mut().enumerate() {
+        let n = first + k;
+        let (start, stop) = (buf.line_start(n), buf.line_end(n));
+        let next_start = buf.line_start(n + 1);
+        let mut cuts: Vec<usize> = Vec::new();
+        let mut selected: Vec<(usize, usize)> = Vec::new();
+        let mut carets: Vec<(usize, bool)> = Vec::new();
+        for s in sels.all() {
+            if !s.is_empty() {
+                let (a, b) = (s.from().max(start), s.to().min(stop));
+                if a < b {
+                    selected.push((a - start, b - start));
+                    cuts.extend([a - start, b - start]);
+                }
+                if s.from() <= stop && s.to() > stop && next_start > stop {
+                    line.eol_selected = true;
+                }
+            }
+            if s.head >= start && s.head <= stop {
+                let is_primary = *s == primary;
+                carets.push((s.head - start, is_primary));
+                cuts.push(s.head - start);
+                if opts.caret == CaretStyle::Block {
+                    let next = buf.next_grapheme(s.head).min(stop).max(s.head) - start;
+                    cuts.push(next);
+                }
+            }
+        }
+        if cuts.is_empty() && !line.eol_selected {
+            continue;
+        }
+        let mut segs = split_at(&line.segs, &cuts);
+        for seg in &mut segs {
+            let (a, b) = (seg.at, seg.at + seg.text.len());
+            seg.selected = selected.iter().any(|&(f, t)| f <= a && b <= t && a < b);
+            if opts.caret == CaretStyle::Block {
+                seg.block = carets.iter().any(|&(c, _)| c == a) && a < b;
+            }
+        }
+        // Carets go in as empty segments, before the text at their place.
+        carets.sort();
+        carets.dedup();
+        for (c, is_primary) in carets.into_iter().rev() {
+            let i = segs.iter().position(|s| s.at >= c).unwrap_or(segs.len());
+            if opts.caret == CaretStyle::Bar || i == segs.len() {
+                segs.insert(i, caret_seg(c, is_primary));
+            } else if is_primary {
+                segs.insert(i, caret_seg(c, true));
+            }
+            if is_primary && let Some(p) = opts.preedit.filter(|p| !p.is_empty()) {
+                segs.insert(
+                    i + 1,
+                    Seg {
+                        at: c,
+                        text: p.to_owned(),
+                        class: None,
+                        selected: false,
+                        block: false,
+                        mark: Mark::Preedit,
+                    },
+                );
+            }
+        }
+        line.segs = segs;
+    }
+    Some(lines)
+}
+
+fn caret_seg(at: usize, primary: bool) -> Seg {
+    Seg {
+        at,
+        text: String::new(),
+        class: None,
+        selected: false,
+        block: false,
+        mark: Mark::Caret { primary },
+    }
+}
+
+/// `segs` cut at line offsets `cuts`.
+fn split_at(segs: &[Seg], cuts: &[usize]) -> Vec<Seg> {
+    let mut out = Vec::with_capacity(segs.len() + cuts.len());
+    for seg in segs {
+        let end = seg.at + seg.text.len();
+        let mut points: Vec<usize> = cuts
+            .iter()
+            .copied()
+            .filter(|&c| c > seg.at && c < end && seg.text.is_char_boundary(c - seg.at))
+            .collect();
+        points.sort_unstable();
+        points.dedup();
+        let mut from = seg.at;
+        for p in points.into_iter().chain([end]) {
+            out.push(Seg {
+                at: from,
+                text: seg.text[from - seg.at..p - seg.at].to_owned(),
+                ..seg.clone()
+            });
+            from = p;
+        }
+    }
+    out
+}
+
+/// Each line's text, rebuilt from its segments (for tests).
+pub fn line_texts(chunks: &[Chunk]) -> Vec<String> {
+    chunks
+        .iter()
+        .flat_map(|c| c.lines.iter())
+        .map(|l| {
+            l.segs
+                .iter()
+                .filter(|s| s.mark == Mark::Text)
+                .map(|s| s.text.as_str())
+                .collect()
+        })
+        .collect()
+}

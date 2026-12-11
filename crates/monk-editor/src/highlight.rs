@@ -22,6 +22,24 @@ pub enum Class {
     Operator,
     Punctuation,
     Plain,
+    // Markdown, for the source editor (`crate::engine::syntax`).
+    Heading,
+    Strong,
+    Emphasis,
+    Strike,
+    Link,
+    Url,
+    /// A fenced or indented code block's text.
+    Code,
+    CodeSpan,
+    /// Syntax marks: `#`, `-`, `>`, `**`, fences, brackets.
+    Marker,
+    Quote,
+    Frontmatter,
+    Tag,
+    /// `==highlighted==`.
+    Mark,
+    Math,
 }
 
 impl Class {
@@ -38,6 +56,20 @@ impl Class {
             Class::Operator => "hl-operator",
             Class::Punctuation => "hl-punct",
             Class::Plain => "hl-plain",
+            Class::Heading => "md-heading",
+            Class::Strong => "md-strong",
+            Class::Emphasis => "md-em",
+            Class::Strike => "md-strike",
+            Class::Link => "md-link",
+            Class::Url => "md-url",
+            Class::Code => "md-code",
+            Class::CodeSpan => "md-code-span",
+            Class::Marker => "md-marker",
+            Class::Quote => "md-quote",
+            Class::Frontmatter => "md-frontmatter",
+            Class::Tag => "md-tag",
+            Class::Mark => "md-mark",
+            Class::Math => "md-math",
         }
     }
 }

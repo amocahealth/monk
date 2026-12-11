@@ -1,14 +1,19 @@
 //! Vim keys for the source editor, as a state machine over the text and
 //! the caret (a byte offset). The UI sends each key; in Normal and Visual
 //! mode the machine answers with a caret move or a [`Change`], in Insert
-//! mode it lets the key through to the text field until Esc.
+//! mode it lets the key through to the editor until Esc. [`drive`] runs
+//! it on the editor engine, whose undo history it uses.
 //!
 //! Covered: counts; motions `h j k l w b e 0 ^ $ gg G`; operators `d c y`
 //! with a motion or doubled (`dd cc yy`, linewise); `x X r p P J`;
-//! `i a I A o O`; `v` and `V` with `d x y c`; `u` undo; `.` repeat, also of
-//! a change that typed text (`cw` + text + Esc, then `.`).
+//! `i a I A o O`; `v` and `V` with `d x y c`; `u` undo (Ctrl+R redo is the
+//! host's); `.` repeat, also of a change that typed text (`cw` + text +
+//! Esc, then `.`).
+
+use unicode_segmentation::GraphemeCursor;
 
 use crate::Change;
+use crate::engine::{EditKind, Editor, Edits, Selection, Selections};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -40,6 +45,65 @@ pub enum Step {
         change: Option<Change>,
         caret: usize,
     },
+    /// `u`: undo the last change (the host's undo history).
+    Undo,
+}
+
+/// What [`drive`] did with a key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use = "the edits keep the host's copy of the text in step"]
+pub enum Driven {
+    /// Insert mode: the key is the editor's; the host runs it as typing.
+    Pass,
+    /// Vim handled the key. The text changed by these edits (often none).
+    Done(Edits),
+}
+
+/// Run `key` through `vim` on the editor engine: Vim's changes become
+/// undoable edits, `u` is the editor's undo, and one Insert-mode session
+/// (with the change that began it, as in `cw`) is one undo step. In Visual
+/// mode the editor's selection shows Vim's.
+pub fn drive(vim: &mut Vim, ed: &mut Editor, key: Key, now_ms: u64) -> Driven {
+    let text = ed.text();
+    let caret = ed.selections().primary().head;
+    let was_insert = vim.mode == Mode::Insert;
+    let step = vim.key(&text, caret, key);
+    let is_insert = vim.mode == Mode::Insert;
+    let edits = match step {
+        Step::Pass => return Driven::Pass,
+        Step::Undo => ed.undo(),
+        Step::Do { change, caret } => {
+            if is_insert && !was_insert {
+                ed.begin_group();
+            }
+            if was_insert && !is_insert {
+                ed.end_group();
+            }
+            match change {
+                Some(change) => ed.edit(vec![change], EditKind::Other, now_ms, |_, _| {
+                    Selections::single(Selection::caret(caret))
+                }),
+                None => {
+                    ed.set_selections(vec![Selection::caret(caret)], 0);
+                    Vec::new()
+                }
+            }
+        }
+    };
+    if let Mode::Visual { anchor, line } = vim.mode {
+        show_visual(ed, anchor, line);
+    }
+    Driven::Done(edits)
+}
+
+/// Select what Visual mode covers, the head staying on Vim's caret (the
+/// view draws the character under it as the block caret).
+fn show_visual(ed: &mut Editor, anchor: usize, line: bool) {
+    let text = ed.text();
+    let caret = ed.selections().primary().head;
+    let (from, to) = selection(&text, anchor, caret, line);
+    let far = if caret >= anchor { from } else { to };
+    ed.set_selections(vec![Selection::new(far, caret)], 0);
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -63,8 +127,6 @@ pub struct Vim {
     /// Keys of the command being typed.
     pending: Vec<Key>,
     register: Register,
-    /// Texts before each change, with the caret, for `u`.
-    undo: Vec<(String, usize)>,
     /// The last change: its keys, and the text it typed in Insert mode.
     last: Option<(Vec<Key>, String)>,
     insert: Option<Insert>,
@@ -216,13 +278,7 @@ impl Vim {
                 let to = self.motion(text, caret, m, n);
                 still(clamp_normal(text, to))
             }
-            Cmd::Undo => match self.undo.pop() {
-                Some((old, at)) => Step::Do {
-                    change: Some(Change::new(0, text.len(), old)),
-                    caret: at,
-                },
-                None => still(caret),
-            },
+            Cmd::Undo => Step::Undo,
             Cmd::Repeat(n) => self.repeat(text, caret, n),
             Cmd::Visual(line) => {
                 self.mode = Mode::Visual {
@@ -233,7 +289,7 @@ impl Vim {
             }
             Cmd::Enter(entry) => {
                 let (change, at) = entry_change(text, caret, entry);
-                self.begin_insert(text, caret, change.as_ref(), keys);
+                self.begin_insert(text, change.as_ref(), keys);
                 Step::Do { change, caret: at }
             }
             Cmd::Op(op, target, n) => {
@@ -311,7 +367,7 @@ impl Vim {
                 }
                 let insert: String = std::iter::repeat_n(c, n).collect();
                 let at = caret + insert.len() - c.len_utf8();
-                self.change(text, caret, Change::new(caret, to, insert), at, keys)
+                self.change(Change::new(caret, to, insert), at, keys)
             }
             Cmd::Put(before, n) => {
                 if self.register.text.is_empty() {
@@ -335,7 +391,7 @@ impl Vim {
                     } else {
                         at
                     };
-                    self.change(text, caret, Change::new(at, at, insert), caret_at, keys)
+                    self.change(Change::new(at, at, insert), caret_at, keys)
                 } else {
                     let at = if before || text.is_empty() || text[caret..].starts_with('\n') {
                         caret
@@ -344,7 +400,7 @@ impl Vim {
                     };
                     let end = at + body.len();
                     let caret_at = prev_char(&format!("{}{body}", &text[..at]), end);
-                    self.change(text, caret, Change::new(at, at, body), caret_at, keys)
+                    self.change(Change::new(at, at, body), caret_at, keys)
                 }
             }
             Cmd::Join(n) => {
@@ -365,7 +421,7 @@ impl Vim {
                     return still(caret);
                 }
                 let (from, to, ins) = diff(text, &cur);
-                self.change(text, caret, Change::new(from, to, ins), at, keys)
+                self.change(Change::new(from, to, ins), at, keys)
             }
         }
     }
@@ -455,7 +511,7 @@ impl Vim {
                 } else {
                     clamp_normal(&after, f)
                 };
-                self.change(text, caret, Change::new(f, t, ""), at, keys)
+                self.change(Change::new(f, t, ""), at, keys)
             }
             Op::Change => {
                 // `cc` keeps the line itself.
@@ -470,7 +526,6 @@ impl Vim {
                     (from, to)
                 };
                 let change = Change::new(f, t, "");
-                self.undo.push((text.to_owned(), caret));
                 let after = change.apply(text);
                 self.mode = Mode::Insert;
                 self.insert = Some(Insert { text: after, keys });
@@ -482,15 +537,7 @@ impl Vim {
         }
     }
 
-    fn change(
-        &mut self,
-        text: &str,
-        caret: usize,
-        change: Change,
-        at: usize,
-        keys: Vec<Key>,
-    ) -> Step {
-        self.undo.push((text.to_owned(), caret));
+    fn change(&mut self, change: Change, at: usize, keys: Vec<Key>) -> Step {
         if !keys.is_empty() {
             self.last = Some((keys, String::new()));
         }
@@ -500,8 +547,7 @@ impl Vim {
         }
     }
 
-    fn begin_insert(&mut self, text: &str, caret: usize, change: Option<&Change>, keys: Vec<Key>) {
-        self.undo.push((text.to_owned(), caret));
+    fn begin_insert(&mut self, text: &str, change: Option<&Change>, keys: Vec<Key>) {
         let after = change.map_or_else(|| text.to_owned(), |c| c.apply(text));
         self.mode = Mode::Insert;
         self.insert = Some(Insert { text: after, keys });
@@ -512,7 +558,6 @@ impl Vim {
         let Some((keys, typed)) = self.last.clone() else {
             return still(caret);
         };
-        let saved_undo = self.undo.len();
         let mut cur = text.to_owned();
         let mut at = caret;
         for _ in 0..n.max(1) {
@@ -532,14 +577,12 @@ impl Vim {
                 }
             }
         }
-        self.undo.truncate(saved_undo);
         self.last = Some((keys, typed));
         if cur == text {
             return still(at);
         }
-        self.undo.push((text.to_owned(), caret));
         Step::Do {
-            change: Some(Change::new(0, text.len(), cur)),
+            change: Some(crate::minimal_change(text, &cur)),
             caret: at,
         }
     }
@@ -868,15 +911,23 @@ fn lines_range(text: &str, caret: usize, n: usize) -> (usize, usize) {
     (from, to)
 }
 
+/// The boundary after the grapheme at `at` (an accent or a skin tone
+/// moves with its letter, as in the editor).
 fn next_char(text: &str, at: usize) -> usize {
-    text[at..].chars().next().map_or(at, |c| at + c.len_utf8())
+    GraphemeCursor::new(at, text.len(), true)
+        .next_boundary(text, 0)
+        .ok()
+        .flatten()
+        .unwrap_or(at)
 }
 
+/// The boundary before the grapheme that ends at `at`.
 fn prev_char(text: &str, at: usize) -> usize {
-    text[..at]
-        .chars()
-        .next_back()
-        .map_or(at, |c| at - c.len_utf8())
+    GraphemeCursor::new(at, text.len(), true)
+        .prev_boundary(text, 0)
+        .ok()
+        .flatten()
+        .unwrap_or(at)
 }
 
 /// In Normal mode the caret sits on a character, not after the last one.
@@ -1010,6 +1061,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::engine::Command;
 
     /// Run `keys` (Vim notation: `<Esc>`, `<CR>`) over `text` with the caret
     /// at `caret`; returns the text, the caret and the machine.
@@ -1020,9 +1072,10 @@ mod tests {
     }
 
     fn run_with(vim: &mut Vim, text: &str, caret: usize, keys: &str) -> (String, usize) {
-        let mut text = text.to_owned();
-        let mut caret = caret;
+        let mut ed = Editor::new(text);
+        ed.set_selections(vec![Selection::caret(caret)], 0);
         let mut rest = keys;
+        let mut now = 0;
         while !rest.is_empty() {
             let (key, len) = if let Some(r) = rest.strip_prefix("<Esc>") {
                 (Key::Esc, rest.len() - r.len())
@@ -1033,22 +1086,19 @@ mod tests {
                 (Key::Char(c), c.len_utf8())
             };
             rest = &rest[len..];
-            match vim.key(&text, caret, key) {
-                Step::Pass => {
-                    // The field types the character.
-                    let Key::Char(c) = key else { continue };
-                    text.insert(caret, c);
-                    caret += c.len_utf8();
-                }
-                Step::Do { change, caret: at } => {
-                    if let Some(ch) = change {
-                        text = ch.apply(&text);
-                    }
-                    caret = at;
-                }
+            now += 10;
+            if drive(vim, &mut ed, key, now) == Driven::Pass {
+                // The editor types the key.
+                let cmd = match key {
+                    Key::Char(c) => Command::Insert(c.to_string()),
+                    Key::Enter => Command::Insert("\n".into()),
+                    Key::Backspace => Command::Backspace,
+                    Key::Esc => continue,
+                };
+                let _ = ed.run(cmd, now);
             }
         }
-        (text, caret)
+        (ed.text(), ed.selections().primary().head)
     }
 
     const T: &str = "one two three\nfour five\n\nsix\n";
@@ -1169,5 +1219,37 @@ mod tests {
         let (t, c, v) = run(T, 4, "zqd<Esc>");
         assert_eq!((t.as_str(), c, v.mode), (T, 4, Mode::Normal));
         assert_eq!(run("", 0, "ddxpwbeJ$G").0, "");
+    }
+
+    #[test]
+    fn graphemes_move_as_one() {
+        let text = "e\u{301}x 👍🏽!";
+        assert_eq!(run(text, 0, "l").1, 3, "a letter with its accent");
+        assert_eq!(run(text, 5, "l").1, 13, "an emoji with its skin tone");
+        assert_eq!(run(text, 0, "x").0, "x 👍🏽!");
+    }
+
+    #[test]
+    fn drive_shows_visual_selections_and_undoes_in_the_editor() {
+        let mut vim = Vim::new();
+        let mut ed = Editor::new(T);
+        for c in "vee".chars() {
+            assert!(matches!(
+                drive(&mut vim, &mut ed, Key::Char(c), 0),
+                Driven::Done(_)
+            ));
+        }
+        let s = ed.selections().primary();
+        assert_eq!((s.anchor, s.head), (0, 6), "the head on Vim's caret");
+        let Driven::Done(edits) = drive(&mut vim, &mut ed, Key::Char('d'), 1) else {
+            panic!("d is Vim's");
+        };
+        assert_eq!(crate::engine::apply_edits(T, &edits), ed.text());
+        assert_eq!(ed.text(), " three\nfour five\n\nsix\n");
+        let Driven::Done(edits) = drive(&mut vim, &mut ed, Key::Char('u'), 2) else {
+            panic!("u is Vim's");
+        };
+        assert!(!edits.is_empty());
+        assert_eq!(ed.text(), T);
     }
 }
