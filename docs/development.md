@@ -20,7 +20,19 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-All three must pass before a commit. CI will run the same commands.
+All three must pass before a commit. CI will run the same commands, with
+`--locked`, plus two more:
+
+```bash
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
+cargo deny check        # licences, advisories, bans, sources (deny.toml)
+```
+
+The workspace lints (`Cargo.toml`, `[workspace.lints]`) ask for a doc comment
+on every public item, `pub(crate)` for what no other crate uses, `<'_>` on
+elided lifetimes, and no `unwrap()` outside tests: say why a value is there
+with `expect("...")`, or handle its absence. A new dependency's licence must
+be on `deny.toml`'s allow list.
 
 Tests in `crates/monk-graph/tests/` drive a real `relate` binary in a temp
 directory. Without `relate` on `PATH` they print `skipping:` and pass. CI must
