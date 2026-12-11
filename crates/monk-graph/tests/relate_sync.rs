@@ -1,6 +1,9 @@
 //! End-to-end tests against a real `relate` binary. Skipped (with a note)
 //! when `relate` is not on PATH, so `cargo test` works on a fresh machine.
 
+// Test helpers unwrap like the tests do (clippy.toml covers only #[test] fns).
+#![allow(clippy::unwrap_used)]
+
 use std::fs;
 use std::process::Command;
 

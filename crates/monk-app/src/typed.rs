@@ -14,7 +14,7 @@ use serde_json::Value;
 use monk_vault::template::{self, Fill};
 
 /// Obsidian's unique note creator settings: `folder`, `format`, `template`.
-pub const ZK_PREFIXER_JSON: &str = ".obsidian/zk-prefixer.json";
+pub(crate) const ZK_PREFIXER_JSON: &str = ".obsidian/zk-prefixer.json";
 
 use crate::{App, AppError, Doc, slash_path};
 

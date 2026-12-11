@@ -11,10 +11,11 @@ use crate::parse::{INLINE_CODE, MD_LINK, WIKILINK, frontmatter_block};
 use crate::{Patch, Resolver, Target};
 
 static URL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[A-Za-z][A-Za-z0-9+.-]*://\S+").unwrap());
+    LazyLock::new(|| Regex::new(r"[A-Za-z][A-Za-z0-9+.-]*://\S+").expect("valid regex"));
 static ANY_MD_LINK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"!?\[[^\]\n]*\]\([^)\n]*\)").unwrap());
-static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"#[\p{L}\p{N}_/-]+").unwrap());
+    LazyLock::new(|| Regex::new(r"!?\[[^\]\n]*\]\([^)\n]*\)").expect("valid regex"));
+static TAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"#[\p{L}\p{N}_/-]+").expect("valid regex"));
 
 /// A note's name written in another note without a link.
 #[derive(Debug, Clone, PartialEq, Serialize)]

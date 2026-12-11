@@ -361,7 +361,7 @@ struct Doc<'a> {
     file: &'a str,
 }
 
-fn eval(e: &Expr, doc: &Doc, unit: &str, case: bool) -> bool {
+fn eval(e: &Expr, doc: &Doc<'_>, unit: &str, case: bool) -> bool {
     match e {
         Expr::Term(p) => p.matches(unit, case),
         Expr::And(parts) => parts.iter().all(|p| eval(p, doc, unit, case)),

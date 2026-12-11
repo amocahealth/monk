@@ -65,7 +65,8 @@ pub struct Score {
     pub error: Option<String>,
 }
 
-static WIKILINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\[([^\]|#^]+)").unwrap());
+static WIKILINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[\[([^\]|#^]+)").expect("valid regex"));
 
 /// The vault paths an answer cites: its wikilinks, resolved as the vault
 /// resolves them, and any note path it spells out.

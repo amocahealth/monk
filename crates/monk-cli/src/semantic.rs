@@ -363,7 +363,7 @@ fn settle(root: &Path, relate: &Relate, a: &SuggestArgs) -> Result<()> {
 /// How to link to note `id`: `[[name]]` with the shortest name that
 /// resolves to it, or a Markdown link when its name holds a character a
 /// wikilink cannot (`#`, `|`, `^`, `[`, `]`).
-fn link_text(resolver: &Resolver, id: &str, title: &str, path: &str) -> String {
+fn link_text(resolver: &Resolver<'_>, id: &str, title: &str, path: &str) -> String {
     if id.contains(['#', '|', '^', '[', ']']) {
         let text: String = title.chars().filter(|c| !matches!(c, '[' | ']')).collect();
         return format!("[{text}]({})", monk_vault::percent_encode_path(path));

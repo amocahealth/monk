@@ -236,7 +236,7 @@ impl Buffer {
 
 /// Whether byte `at` of `slice` is a grapheme boundary. The cursor reads
 /// the rope's own chunks: nothing is copied, however long the line.
-fn is_grapheme_boundary(slice: RopeSlice, at: usize) -> bool {
+fn is_grapheme_boundary(slice: RopeSlice<'_>, at: usize) -> bool {
     let (mut chunk, mut chunk_start, _, _) = slice.chunk_at_byte(at);
     let mut gc = GraphemeCursor::new(at, slice.len_bytes(), true);
     loop {
@@ -255,7 +255,7 @@ fn is_grapheme_boundary(slice: RopeSlice, at: usize) -> bool {
 }
 
 /// The grapheme boundary after byte `at` of `slice` (its end at the end).
-fn next_grapheme_boundary(slice: RopeSlice, at: usize) -> usize {
+fn next_grapheme_boundary(slice: RopeSlice<'_>, at: usize) -> usize {
     let len = slice.len_bytes();
     let (mut chunk, mut chunk_start, _, _) = slice.chunk_at_byte(at);
     let mut gc = GraphemeCursor::new(at, len, true);
@@ -276,7 +276,7 @@ fn next_grapheme_boundary(slice: RopeSlice, at: usize) -> usize {
 }
 
 /// The grapheme boundary before byte `at` of `slice` (0 at the start).
-fn prev_grapheme_boundary(slice: RopeSlice, at: usize) -> usize {
+fn prev_grapheme_boundary(slice: RopeSlice<'_>, at: usize) -> usize {
     let (mut chunk, mut chunk_start, _, _) = slice.chunk_at_byte(at);
     let mut gc = GraphemeCursor::new(at, slice.len_bytes(), true);
     loop {

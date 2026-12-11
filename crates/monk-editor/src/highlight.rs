@@ -34,22 +34,33 @@ pub enum Class {
     /// Anything else.
     Plain,
     // Markdown, for the source editor (`crate::engine::syntax`).
+    /// A heading's text.
     Heading,
+    /// `**strong**` text.
     Strong,
+    /// `*emphasised*` text.
     Emphasis,
+    /// `~~struck~~` text.
     Strike,
+    /// A link's text, or a `[[wikilink]]`.
     Link,
+    /// A link's destination, or a bare URL.
     Url,
     /// A fenced or indented code block's text.
     Code,
+    /// An inline `code span`.
     CodeSpan,
     /// Syntax marks: `#`, `-`, `>`, `**`, fences, brackets.
     Marker,
+    /// A block quote's text.
     Quote,
+    /// The YAML or TOML frontmatter block.
     Frontmatter,
+    /// A `#tag`.
     Tag,
     /// `==highlighted==`.
     Mark,
+    /// `$inline$` or `$$display$$` math.
     Math,
 }
 

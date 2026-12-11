@@ -464,7 +464,7 @@ impl Syntax {
     }
 }
 
-fn leaf_blocks(node: Node, line: usize, out: &mut Vec<usize>) {
+fn leaf_blocks(node: Node<'_>, line: usize, out: &mut Vec<usize>) {
     let mut cursor = node.walk();
     for child in node.named_children(&mut cursor) {
         if matches!(child.kind(), "section" | "document") {
@@ -500,23 +500,23 @@ impl Paint {
         )
     }
 
-    fn overlaps(&self, node: &Node) -> bool {
+    fn overlaps(&self, node: &Node<'_>) -> bool {
         node.end_byte() + self.off > self.from && node.start_byte() + self.off < self.to()
     }
 
-    fn range(&self, node: &Node) -> std::ops::Range<usize> {
+    fn range(&self, node: &Node<'_>) -> std::ops::Range<usize> {
         let (from, to) = (node.start_byte() + self.off, node.end_byte() + self.off);
         let a = from.clamp(self.from, self.to()) - self.from;
         let b = to.clamp(self.from, self.to()) - self.from;
         a..b
     }
 
-    fn set(&mut self, node: &Node, class: Class) {
+    fn set(&mut self, node: &Node<'_>, class: Class) {
         let r = self.range(node);
         self.classes[r].fill(Some(class));
     }
 
-    fn mark_code(&mut self, node: &Node) {
+    fn mark_code(&mut self, node: &Node<'_>) {
         let r = self.range(node);
         self.code[r].fill(true);
     }
@@ -606,7 +606,7 @@ fn each_child_in<'t>(node: Node<'t>, (from, to): (usize, usize), mut f: impl FnM
 /// An `inline` node parsed with the inline grammar: over its text, less
 /// its named children (the `>` of a quote on later lines, say), as
 /// tree-sitter-md's own parser does.
-fn parse_inline(parser: &mut Parser, node: Node, buf: &Buffer, paint: &Paint) -> Option<Tree> {
+fn parse_inline(parser: &mut Parser, node: Node<'_>, buf: &Buffer, paint: &Paint) -> Option<Tree> {
     let mut range = node.range();
     let mut ranges = Vec::new();
     let mut cursor = node.walk();
@@ -626,7 +626,7 @@ fn parse_inline(parser: &mut Parser, node: Node, buf: &Buffer, paint: &Paint) ->
     parse_at(parser, buf, paint.off, paint.end)
 }
 
-fn paint_block(inline: &mut Parser, node: Node, buf: &Buffer, paint: &mut Paint) {
+fn paint_block(inline: &mut Parser, node: Node<'_>, buf: &Buffer, paint: &mut Paint) {
     if !paint.overlaps(&node) {
         return;
     }
@@ -649,7 +649,7 @@ fn paint_block(inline: &mut Parser, node: Node, buf: &Buffer, paint: &mut Paint)
     });
 }
 
-fn paint_inline(node: Node, paint: &mut Paint) {
+fn paint_inline(node: Node<'_>, paint: &mut Paint) {
     if !paint.overlaps(&node) {
         return;
     }
@@ -663,7 +663,7 @@ fn paint_inline(node: Node, paint: &mut Paint) {
 }
 
 /// A fenced code block's text, coloured for its language.
-fn paint_code(node: Node, buf: &Buffer, paint: &mut Paint) {
+fn paint_code(node: Node<'_>, buf: &Buffer, paint: &mut Paint) {
     paint.mark_code(&node);
     let (from, to) = (node.start_byte() + paint.off, node.end_byte() + paint.off);
     let lang = node

@@ -434,7 +434,7 @@ impl Base {
             .ok_or_else(|| BaseError::NoView(view.to_string()))?;
         let mut warnings = Vec::new();
 
-        let mut rows: Vec<(&Note, Ctx)> = Vec::new();
+        let mut rows: Vec<(&Note, Ctx<'_>)> = Vec::new();
         for note in notes {
             let ctx = Ctx {
                 note,
@@ -821,8 +821,8 @@ pub fn builtin_summary(name: &str, values: &[Value]) -> Option<Value> {
     })
 }
 
-fn matches(f: &Option<Filter>, ctx: &Ctx) -> Result<bool, BaseError> {
-    fn go(f: &Filter, ctx: &Ctx) -> Result<bool, BaseError> {
+fn matches(f: &Option<Filter>, ctx: &Ctx<'_>) -> Result<bool, BaseError> {
+    fn go(f: &Filter, ctx: &Ctx<'_>) -> Result<bool, BaseError> {
         Ok(match f {
             Filter::And(fs) => {
                 for f in fs {

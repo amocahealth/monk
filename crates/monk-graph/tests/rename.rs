@@ -1,6 +1,9 @@
 //! Rename detection against a real `relate` binary (skipped when it is not
 //! installed).
 
+// Test helpers unwrap like the tests do (clippy.toml covers only #[test] fns).
+#![allow(clippy::unwrap_used)]
+
 use std::fs;
 use std::path::Path;
 use std::process::Command;

@@ -25,7 +25,8 @@ use super::{
 
 /// An object id after the name: a content id (`bafy…`), a hex id or a UUID.
 static ID_SUFFIX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(.+?)[ _-](?:[a-z2-7]{40,}|[0-9a-f]{24,32}|[0-9a-f]{8}-[0-9a-f-]{27})$").unwrap()
+    Regex::new(r"^(.+?)[ _-](?:[a-z2-7]{40,}|[0-9a-f]{24,32}|[0-9a-f]{8}-[0-9a-f-]{27})$")
+        .expect("valid regex")
 });
 
 const TYPE_KEYS: [&str; 3] = ["type", "object type", "object_type"];

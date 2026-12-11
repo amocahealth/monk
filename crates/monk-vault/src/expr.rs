@@ -191,7 +191,7 @@ impl Parser {
     fn unary(&mut self) -> Result<Expr, ExprError> {
         if let Some(op) = self.peek_op(&["!", "-"]) {
             self.pos += 1;
-            let c = op.chars().next().unwrap();
+            let c = if op == "!" { '!' } else { '-' };
             return Ok(Expr::Unary(c, Box::new(self.unary()?)));
         }
         self.postfix()
@@ -361,7 +361,9 @@ impl Ctx<'_> {
     pub fn property(&self, key: &str) -> Result<Value, ExprError> {
         let e = match key.split_once('.') {
             Some(("file" | "note" | "formula", rest)) => Expr::Member(
-                Box::new(Expr::Ident(key.split('.').next().unwrap().into())),
+                Box::new(Expr::Ident(
+                    key.split_once('.').map_or(key, |(head, _)| head).into(),
+                )),
                 rest.into(),
             ),
             _ => Expr::Member(Box::new(Expr::Ident("note".into())), key.into()),
@@ -606,8 +608,7 @@ impl Ctx<'_> {
                 None => false,
             })),
             "+" | "-" => match (&x, &y) {
-                (V::Date(ms), d) if parse_duration(d).is_some() => {
-                    let d = parse_duration(d).unwrap();
+                (V::Date(ms), d) if let Some(d) = parse_duration(d) => {
                     V::Date(if op == "+" { ms + d } else { ms - d })
                 }
                 (V::Date(p), V::Date(q)) if op == "-" => V::J(num((p - q) as f64)),

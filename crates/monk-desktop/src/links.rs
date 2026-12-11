@@ -11,7 +11,7 @@ use dioxus::desktop::tao::event::Event;
 static OPENED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// The links an event carries, as the system gave them.
-pub fn opened<T>(event: &Event<'_, T>) -> Vec<String> {
+pub(crate) fn opened<T>(event: &Event<'_, T>) -> Vec<String> {
     match event {
         Event::Opened { urls } => urls.iter().map(|u| u.as_str().to_owned()).collect(),
         _ => Vec::new(),
@@ -20,7 +20,7 @@ pub fn opened<T>(event: &Event<'_, T>) -> Vec<String> {
 
 /// The event loop's handler: keep the links an event carries for the
 /// window.
-pub fn on_event<T>(event: &Event<'_, T>) {
+pub(crate) fn on_event<T>(event: &Event<'_, T>) {
     let links = opened(event);
     if !links.is_empty() {
         queue().extend(links);
@@ -28,7 +28,7 @@ pub fn on_event<T>(event: &Event<'_, T>) {
 }
 
 /// The links queued since the last call, oldest first.
-pub fn take() -> Vec<String> {
+pub(crate) fn take() -> Vec<String> {
     std::mem::take(&mut *queue())
 }
 

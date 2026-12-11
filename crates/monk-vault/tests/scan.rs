@@ -1,3 +1,5 @@
+//! Scanning a vault and resolving its links.
+
 use std::fs;
 
 use monk_vault::{Resolver, Target, Vault};

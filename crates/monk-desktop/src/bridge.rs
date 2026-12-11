@@ -10,7 +10,7 @@ use dioxus::prelude::*;
 /// Replace UTF-16 units `from..to` of the editing textarea with `insert`,
 /// put the caret at `caret`, and fire `input` so Rust reads the result.
 /// Done in the page, in one go, so letters typed meanwhile are kept.
-pub fn replace_in_editor(from: usize, to: usize, insert: &str, caret: usize) {
+pub(crate) fn replace_in_editor(from: usize, to: usize, insert: &str, caret: usize) {
     // A JSON string is a valid JavaScript string literal.
     let insert = serde_json::Value::from(insert).to_string();
     document::eval(&format!(
@@ -24,7 +24,7 @@ pub fn replace_in_editor(from: usize, to: usize, insert: &str, caret: usize) {
 /// Give focus back to the window's root, so the keyboard shortcuts work,
 /// if it was lost to the page body (the focused element went away). Focus
 /// in a field is left alone.
-pub fn refocus() {
+pub(crate) fn refocus() {
     document::eval(
         "setTimeout(() => { const a = document.activeElement; \
            if (!a || a === document.body) document.querySelector('.app')?.focus(); }, 0);",
@@ -33,7 +33,7 @@ pub fn refocus() {
 
 /// Select UTF-16 units `from..to` of the editing textarea (`from == to`
 /// puts the caret there), for Vim's caret and Visual selection.
-pub fn select_in_editor(from: usize, to: usize) {
+pub(crate) fn select_in_editor(from: usize, to: usize) {
     document::eval(&format!(
         "const t = document.querySelector('textarea.edit'); \
          if (t) {{ t.focus(); t.setSelectionRange({from}, {to}); }}"
@@ -44,7 +44,7 @@ pub fn select_in_editor(from: usize, to: usize) {
 /// textarea: its UTF-16 offset, after `m:` (mouse) or `k:` (key), goes into
 /// the hidden `input.caret-report`, whose `input` event Rust reads. Added
 /// once per textarea.
-pub fn watch_caret() {
+pub(crate) fn watch_caret() {
     document::eval(
         "const t = document.querySelector('textarea.edit.source'); \
          const h = document.querySelector('input.caret-report'); \

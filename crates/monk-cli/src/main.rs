@@ -1,5 +1,9 @@
 //! `monk`: the command-line front door to a Monk vault.
 
+// Doc comments on the subcommands are clap's `--help` text, written for
+// people at a terminal: `[memory]` there is a config section, not a link.
+#![allow(rustdoc::broken_intra_doc_links)]
+
 mod agent;
 mod cli;
 mod compose;

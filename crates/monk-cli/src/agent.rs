@@ -239,7 +239,7 @@ fn tools(root: &Path, relate: &Relate, cfg: &Config) -> Result<Tools> {
 
 /// `monk mcp`: serve the tools on stdin/stdout until the client closes.
 /// Nothing but protocol messages goes to stdout; problems go to stderr.
-pub fn mcp(root: &Path, relate: &Relate) -> Result<()> {
+pub(crate) fn mcp(root: &Path, relate: &Relate) -> Result<()> {
     let cfg = Config::load(root)?;
     let tools = tools(root, relate, &cfg)?;
     let (root, relate, mut cfg) = (root.to_path_buf(), relate.clone(), cfg);
@@ -273,7 +273,7 @@ pub fn mcp(root: &Path, relate: &Relate) -> Result<()> {
 
 /// `monk proposals`: what MCP clients asked to write. With `review`, each is
 /// shown and decided like a chat approval.
-pub fn proposals(root: &Path, relate: &Relate, review: bool) -> Result<()> {
+pub(crate) fn proposals(root: &Path, relate: &Relate, review: bool) -> Result<()> {
     let queue = monk_agent::pending::list(root)?;
     if queue.is_empty() {
         println!("no proposals waiting");
@@ -337,7 +337,7 @@ fn finish(turn: &monk_agent::Turn) {
     }
 }
 
-pub fn ask(root: &Path, relate: &Relate, question: &str, thinking: bool) -> Result<()> {
+pub(crate) fn ask(root: &Path, relate: &Relate, question: &str, thinking: bool) -> Result<()> {
     let mut agent = build(root, relate)?;
     let mut session = agent.start(question)?;
     let mut term = Terminal {
@@ -349,7 +349,7 @@ pub fn ask(root: &Path, relate: &Relate, question: &str, thinking: bool) -> Resu
     Ok(())
 }
 
-pub fn chat(root: &Path, relate: &Relate, thinking: bool) -> Result<()> {
+pub(crate) fn chat(root: &Path, relate: &Relate, thinking: bool) -> Result<()> {
     let mut agent = build(root, relate)?;
     let mut session = None;
     let mut term = Terminal {
@@ -384,7 +384,7 @@ pub fn chat(root: &Path, relate: &Relate, thinking: bool) -> Result<()> {
 
 /// `monk doctor`'s agent line: the server `[agent]` names, and where its
 /// credentials come from.
-pub fn doctor_line(cfg: &Config) -> (bool, String) {
+pub(crate) fn doctor_line(cfg: &Config) -> (bool, String) {
     match monk_agent::connect(&cfg.agent) {
         Ok((client, source)) => (
             true,
@@ -406,7 +406,12 @@ pub fn doctor_line(cfg: &Config) -> (bool, String) {
 
 /// `monk eval`: ask the eval set's questions and score the answers. Every
 /// proposed write is rejected. Results go to `.monk/agent/evals/`.
-pub fn eval(root: &Path, relate: &Relate, set: Option<&Path>, only: Option<&str>) -> Result<()> {
+pub(crate) fn eval(
+    root: &Path,
+    relate: &Relate,
+    set: Option<&Path>,
+    only: Option<&str>,
+) -> Result<()> {
     use monk_agent::eval::{self, EvalSet};
     let text = match set {
         Some(p) => {

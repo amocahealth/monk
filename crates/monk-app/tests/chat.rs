@@ -3,6 +3,9 @@
 //! panel approves it. Needs `relate` (the agent's tools read the graph);
 //! skipped without it.
 
+// Test helpers unwrap like the tests do (clippy.toml covers only #[test] fns).
+#![allow(clippy::unwrap_used)]
+
 use std::collections::VecDeque;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};

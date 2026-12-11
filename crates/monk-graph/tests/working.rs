@@ -2,6 +2,9 @@
 //! it survives `monk index`, a rename, and a deleted store (replayed from
 //! the log).
 
+// Test helpers unwrap like the tests do (clippy.toml covers only #[test] fns).
+#![allow(clippy::unwrap_used)]
+
 use std::fs;
 use std::process::Command;
 

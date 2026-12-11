@@ -133,7 +133,7 @@ pub struct Cache {
 /// whose text and cursors are unchanged come from `cache` and compare
 /// equal to last time's, so a view can skip them.
 #[must_use]
-pub fn chunks(editor: &Editor, opts: &Options, cache: &mut Cache) -> (Vec<Chunk>, Layout) {
+pub fn chunks(editor: &Editor, opts: &Options<'_>, cache: &mut Cache) -> (Vec<Chunk>, Layout) {
     let buf = editor.buffer();
     let starts = editor.syntax().chunk_starts(buf);
     let mut seen: HashMap<u64, u64> = HashMap::new();
@@ -216,7 +216,7 @@ fn decorate(
     first: usize,
     end: usize,
     plain: &[Line],
-    opts: &Options,
+    opts: &Options<'_>,
 ) -> Option<Vec<Line>> {
     let buf = editor.buffer();
     let (from, to) = (buf.line_start(first), buf.line_start(end));
@@ -246,7 +246,7 @@ struct LineMarks {
     eol_selected: bool,
 }
 
-fn line_marks(editor: &Editor, n: usize, opts: &Options) -> LineMarks {
+fn line_marks(editor: &Editor, n: usize, opts: &Options<'_>) -> LineMarks {
     let buf = editor.buffer();
     let sels = editor.selections();
     let primary = sels.primary();
@@ -277,7 +277,7 @@ fn line_marks(editor: &Editor, n: usize, opts: &Options) -> LineMarks {
 }
 
 /// Line `n` (drawn as `line`) with its selections and carets.
-fn decorate_line(editor: &Editor, n: usize, line: &mut Line, opts: &Options) {
+fn decorate_line(editor: &Editor, n: usize, line: &mut Line, opts: &Options<'_>) {
     let LineMarks {
         cuts,
         selected,

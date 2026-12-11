@@ -1,21 +1,21 @@
 //! The window: layout, shortcuts, and the pieces that float above it
 //! (status bar, quick switcher, new-note prompt, block menu, toasts).
 
-pub mod agent;
-pub mod ai;
-pub mod canvas;
-pub mod editor;
-pub mod graph;
-pub mod layout;
-pub mod markdown;
-pub mod palette;
-pub mod panels;
-pub mod panes;
-pub mod pdf;
-pub mod settings;
-pub mod system;
-pub mod vaults;
-pub mod views;
+pub(crate) mod agent;
+pub(crate) mod ai;
+pub(crate) mod canvas;
+pub(crate) mod editor;
+pub(crate) mod graph;
+pub(crate) mod layout;
+pub(crate) mod markdown;
+pub(crate) mod palette;
+pub(crate) mod panels;
+pub(crate) mod panes;
+pub(crate) mod pdf;
+pub(crate) mod settings;
+pub(crate) mod system;
+pub(crate) mod vaults;
+pub(crate) mod views;
 
 use std::time::{Duration, Instant};
 
@@ -36,12 +36,12 @@ use crate::state::{Modal, Status, Ui, View};
 
 /// The note to open first (a deep link named it).
 #[derive(Clone, Debug, PartialEq)]
-pub struct StartNote(pub Option<String>);
+pub(crate) struct StartNote(pub Option<String>);
 
 /// How often expired toasts are cleared.
 const TOAST_TICK: Duration = Duration::from_millis(500);
 /// How often the window looks for `monk://` links handed to it.
-pub const LINK_TICK: Duration = Duration::from_millis(400);
+pub(crate) const LINK_TICK: Duration = Duration::from_millis(400);
 
 #[component]
 pub fn App() -> Element {
@@ -424,7 +424,7 @@ fn NewNote() -> Element {
 
 /// What a block's menu does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum MenuAction {
+pub(crate) enum MenuAction {
     Turn(BlockKind),
     Duplicate,
     Up,
@@ -435,7 +435,7 @@ pub enum MenuAction {
 /// The change a menu action makes to `text`, or `None` when it does
 /// nothing (moving the first block up). `block` must be one of
 /// `blocks_of(text)`.
-pub fn menu_change(text: &str, block: &Block, action: MenuAction) -> Option<Change> {
+pub(crate) fn menu_change(text: &str, block: &Block, action: MenuAction) -> Option<Change> {
     match action {
         MenuAction::Turn(kind) => {
             let turned = turn_into(block.text(text), kind);

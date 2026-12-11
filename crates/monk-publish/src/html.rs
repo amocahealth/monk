@@ -20,7 +20,7 @@ pub(crate) struct Writer<'l, L: Links> {
 }
 
 impl<'l, L: Links> Writer<'l, L> {
-    pub fn new(links: &'l mut L) -> Self {
+    pub(crate) fn new(links: &'l mut L) -> Self {
         Writer {
             links,
             out: String::new(),
@@ -28,7 +28,7 @@ impl<'l, L: Links> Writer<'l, L> {
         }
     }
 
-    pub fn nodes(&mut self, nodes: &[Node]) {
+    pub(crate) fn nodes(&mut self, nodes: &[Node]) {
         for n in nodes {
             self.node(n);
         }
@@ -165,7 +165,7 @@ impl<'l, L: Links> Writer<'l, L> {
             .push_str(if folded { "</details>\n" } else { "</div>\n" });
     }
 
-    pub fn inlines(&mut self, inlines: &[Inline]) {
+    pub(crate) fn inlines(&mut self, inlines: &[Inline]) {
         for i in inlines {
             self.inline(i);
         }

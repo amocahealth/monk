@@ -11,15 +11,17 @@ use regex::Regex;
 use crate::Patch;
 
 static TASK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[(.)\](?:\s+(.*?))?\s*$").unwrap()
+    Regex::new(r"^(?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[(.)\](?:\s+(.*?))?\s*$").expect("valid regex")
 });
-static EMOJI_DATE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(📅|⏳|🛫|✅)\x{FE0F}?\s*(\d{4}-\d{2}-\d{2})").unwrap());
+static EMOJI_DATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(📅|⏳|🛫|✅)\x{FE0F}?\s*(\d{4}-\d{2}-\d{2})").expect("valid regex")
+});
 static FIELD_DATE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[\[(]?\b(due|scheduled|start|completion)::\s*(\d{4}-\d{2}-\d{2})[\])]?").unwrap()
+    Regex::new(r"[\[(]?\b(due|scheduled|start|completion)::\s*(\d{4}-\d{2}-\d{2})[\])]?")
+        .expect("valid regex")
 });
 static BLOCK_ID: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?:^|\s)\^([A-Za-z0-9-]+)$").unwrap());
+    LazyLock::new(|| Regex::new(r"(?:^|\s)\^([A-Za-z0-9-]+)$").expect("valid regex"));
 
 /// The tasks in a note's full text (frontmatter included, so line numbers
 /// are the file's), skipping fenced code.

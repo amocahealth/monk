@@ -1,3 +1,8 @@
+//! Building a site from a vault and exporting single notes.
+
+// Test helpers unwrap like the tests do (clippy.toml covers only #[test] fns).
+#![allow(clippy::unwrap_used)]
+
 use std::fs;
 use std::path::Path;
 

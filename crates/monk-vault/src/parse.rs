@@ -10,7 +10,7 @@ use serde_json::Value;
 
 /// `[[target#heading|alias]]`, optionally prefixed with `!` for embeds.
 pub(crate) static WIKILINK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(!?)\[\[([^\[\]|#^]+)(?:#([^\[\]|]*))?(?:\|([^\[\]]*))?\]\]").unwrap()
+    Regex::new(r"(!?)\[\[([^\[\]|#^]+)(?:#([^\[\]|]*))?(?:\|([^\[\]]*))?\]\]").expect("valid regex")
 });
 
 /// `[text](relative/path.md#heading)`, with spaces written `%20`, or
@@ -20,13 +20,14 @@ pub(crate) static MD_LINK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"\[[^\]]*\]\((?:<([^<>\n]+?\.md)(?:#([^<>\n]*))?>|([^)\s#<]+\.md)(?:#([^)\s]*))?)\)",
     )
-    .unwrap()
+    .expect("valid regex")
 });
 
 /// `[text](path.ext)` or `![alt](<path with spaces.png>)`: a Markdown
 /// link or embed of any path; those that are not attachments are skipped.
 static ASSET_LINK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(!?)\[[^\]\n]*\]\((?:<([^<>\n]+)>|([^)\s<>]+))(?:\s+\x22[^\x22]*\x22)?\)").unwrap()
+    Regex::new(r"(!?)\[[^\]\n]*\]\((?:<([^<>\n]+)>|([^)\s<>]+))(?:\s+\x22[^\x22]*\x22)?\)")
+        .expect("valid regex")
 });
 
 /// Inside a Markdown table a wikilink's `|` is written `\|`
@@ -142,10 +143,10 @@ pub fn percent_encode_path(s: &str) -> String {
 
 /// `#tag` or `#nested/tag` preceded by start of line or whitespace.
 static INLINE_TAG: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?:^|\s)#([\p{L}\p{N}_/-]+)").unwrap());
+    LazyLock::new(|| Regex::new(r"(?:^|\s)#([\p{L}\p{N}_/-]+)").expect("valid regex"));
 
 pub(crate) static INLINE_CODE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"`[^`\n]*`").unwrap());
+    LazyLock::new(|| Regex::new(r"`[^`\n]*`").expect("valid regex"));
 
 /// Parse a note. `rel_path` is relative to the vault root.
 ///

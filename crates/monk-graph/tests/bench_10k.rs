@@ -6,6 +6,9 @@
 //! Set `MONK_BENCH_NOTES` to change the vault size, and `MONK_BENCH_SERVE=1`
 //! to run every write through a long-lived `relate serve`, as the app does.
 
+// Test helpers unwrap like the tests do (clippy.toml covers only #[test] fns).
+#![allow(clippy::unwrap_used)]
+
 use std::fs;
 use std::path::Path;
 use std::process::Command;

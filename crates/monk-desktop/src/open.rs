@@ -7,7 +7,7 @@ use std::process::Command;
 
 /// Open the vault at `root` in a new window: another `monk-app`, as one
 /// window holds one vault (and its graph) at a time.
-pub fn vault_window(root: &Path) -> io::Result<()> {
+pub(crate) fn vault_window(root: &Path) -> io::Result<()> {
     if !root.join(monk_core::MONK_DIR).is_dir() {
         return Err(io::Error::other(format!(
             "{} is not a Monk vault",
@@ -22,7 +22,7 @@ pub fn vault_window(root: &Path) -> io::Result<()> {
 
 /// Follow a `monk://` link in a new `monk-app`: it opens the link's vault in
 /// a window of its own, or hands the link to the window that has it open.
-pub fn link_window(url: &str) -> io::Result<()> {
+pub(crate) fn link_window(url: &str) -> io::Result<()> {
     if !monk_app::deeplink::is_link(url) {
         return Err(io::Error::other(format!("not a monk:// link: {url}")));
     }
@@ -34,7 +34,7 @@ pub fn link_window(url: &str) -> io::Result<()> {
 
 /// Open `url` with the platform's opener. Only `http`, `https` and
 /// `mailto` links are allowed out.
-pub fn external(url: &str) -> io::Result<()> {
+pub(crate) fn external(url: &str) -> io::Result<()> {
     is_external(url).ok_or_else(|| {
         io::Error::other(format!(
             "not opening {url}: only web and mail links open outside Monk"
@@ -51,7 +51,7 @@ pub fn external(url: &str) -> io::Result<()> {
 }
 
 /// Whether a link target is a web or mail link rather than a note.
-pub fn is_external(target: &str) -> bool {
+pub(crate) fn is_external(target: &str) -> bool {
     ["https://", "http://", "mailto:"]
         .iter()
         .any(|p| target.len() > p.len() && target[..p.len()].eq_ignore_ascii_case(p))

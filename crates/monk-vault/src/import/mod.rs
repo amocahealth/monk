@@ -248,7 +248,7 @@ pub(crate) fn unique(path: String, taken: &mut HashSet<String>) -> String {
 }
 
 static MD_LINK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(!?)\[([^\]\n]*)\]\(([^)\n]+)\)").unwrap());
+    LazyLock::new(|| Regex::new(r"(!?)\[([^\]\n]*)\]\(([^)\n]+)\)").expect("valid regex"));
 
 /// Markdown links between the export's files, re-pointed: `from` is the
 /// source path of the file holding them, `moved` maps source paths to
@@ -258,7 +258,7 @@ pub(crate) fn rewrite_links(text: &str, from: &str, moved: &HashMap<String, Stri
     let lower: HashMap<String, &String> =
         moved.iter().map(|(k, v)| (k.to_lowercase(), v)).collect();
     MD_LINK
-        .replace_all(text, |c: &regex::Captures| {
+        .replace_all(text, |c: &regex::Captures<'_>| {
             let (bang, label, raw) = (&c[1], &c[2], c[3].trim());
             let raw = raw.split_once(" \"").map_or(raw, |(t, _)| t);
             let raw = raw.trim_start_matches('<').trim_end_matches('>');

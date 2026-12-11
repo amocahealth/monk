@@ -221,7 +221,7 @@ impl Git {
         Ok(created)
     }
 
-    /// Add [`EXCLUDES`] to `.git/info/exclude`.
+    /// Add `EXCLUDES` to `.git/info/exclude`.
     pub fn ensure_excludes(&self) -> Result<(), GitError> {
         let rel = self.text(&["rev-parse", "--git-path", "info/exclude"])?;
         let path = self.root.join(rel.trim());

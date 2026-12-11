@@ -3,6 +3,9 @@
 //! Timings leave slack for slow CI runners: writes in a burst are 30 ms
 //! apart while the quiet window is 400 ms.
 
+// Test helpers unwrap like the tests do (clippy.toml covers only #[test] fns).
+#![allow(clippy::unwrap_used)]
+
 use std::fs;
 use std::path::PathBuf;
 use std::thread;

@@ -10,12 +10,13 @@ use monk_core::Block;
 use regex::Regex;
 
 static BLOCK_ID: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?:^|\s)\^([A-Za-z0-9-]+)$").unwrap());
+    LazyLock::new(|| Regex::new(r"(?:^|\s)\^([A-Za-z0-9-]+)$").expect("valid regex"));
 static CALLOUT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\s*(?:>\s*)+\[!([^\]\s]+)\]").unwrap());
-static FOOTNOTE_DEF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[\^([^\]\s]+)\]:").unwrap());
+    LazyLock::new(|| Regex::new(r"^\s*(?:>\s*)+\[!([^\]\s]+)\]").expect("valid regex"));
+static FOOTNOTE_DEF: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\[\^([^\]\s]+)\]:").expect("valid regex"));
 static HIGHLIGHT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"==([^=\n](?:[^\n]*?[^=\n])?)==").unwrap());
+    LazyLock::new(|| Regex::new(r"==([^=\n](?:[^\n]*?[^=\n])?)==").expect("valid regex"));
 
 /// A heading in a note's outline.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]

@@ -71,9 +71,17 @@ url = "2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+# Library code says why a value is there (`expect`) or handles its absence;
+# tests may unwrap (clippy.toml).
+unwrap_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
 
 # Cargo's own lints (1.100): dependencies no target uses.
 [workspace.lints.cargo]

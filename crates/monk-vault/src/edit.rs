@@ -328,7 +328,7 @@ impl Vault {
     }
 
     /// Whether Monk may write `rel` for a sync: any path in the vault
-    /// ([`Vault::vault_path`]), plus the settings that travel with it,
+    /// (`Vault::vault_path`), plus the settings that travel with it,
     /// `.obsidian/` and Monk's shared config (`.monk/config.toml`,
     /// `.monk/.gitignore`, `.monk/types/`, `.monk/snippets/`). Never `.git/`,
     /// `.trash/` or Monk's local state (graph, history, views).

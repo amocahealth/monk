@@ -23,27 +23,31 @@ use super::{
 use crate::Vault;
 use crate::periodic::{Period, Periodic};
 
-static PROP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([A-Za-z0-9_-]+):: ?(.*)$").unwrap());
+static PROP: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^([A-Za-z0-9_-]+):: ?(.*)$").expect("valid regex"));
 static BLOCK_ID: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\s*id:: ([0-9a-fA-F-]{36})\s*$").unwrap());
+    LazyLock::new(|| Regex::new(r"^\s*id:: ([0-9a-fA-F-]{36})\s*$").expect("valid regex"));
 static DATED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\s*(SCHEDULED|DEADLINE): <(\d{4}-\d{2}-\d{2})[^>]*>\s*$").unwrap()
+    Regex::new(r"^\s*(SCHEDULED|DEADLINE): <(\d{4}-\d{2}-\d{2})[^>]*>\s*$").expect("valid regex")
 });
 static MARKER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(\s*)- (TODO|DOING|NOW|LATER|WAITING|DONE|CANCELED|CANCELLED) ").unwrap()
+    Regex::new(r"^(\s*)- (TODO|DOING|NOW|LATER|WAITING|DONE|CANCELED|CANCELLED) ")
+        .expect("valid regex")
 });
 static EMBED_BLOCK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\{\{embed \(\(([0-9a-fA-F-]{36})\)\)\}\}").unwrap());
+    LazyLock::new(|| Regex::new(r"\{\{embed \(\(([0-9a-fA-F-]{36})\)\)\}\}").expect("valid regex"));
 static EMBED_PAGE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\{\{embed \[\[([^\]]+)\]\]\}\}").unwrap());
+    LazyLock::new(|| Regex::new(r"\{\{embed \[\[([^\]]+)\]\]\}\}").expect("valid regex"));
 static BLOCK_REF: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\(\(([0-9a-fA-F-]{36})\)\)").unwrap());
-static TAG_LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"#\[\[([^\]]+)\]\]").unwrap());
-static PAGE_LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\[([^\]|#]+)\]\]").unwrap());
+    LazyLock::new(|| Regex::new(r"\(\(([0-9a-fA-F-]{36})\)\)").expect("valid regex"));
+static TAG_LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"#\[\[([^\]]+)\]\]").expect("valid regex"));
+static PAGE_LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[\[([^\]|#]+)\]\]").expect("valid regex"));
 static TITLE_FORMAT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#":journal/page-title-format\s+"([^"]+)""#).unwrap());
+    LazyLock::new(|| Regex::new(r#":journal/page-title-format\s+"([^"]+)""#).expect("valid regex"));
 static JOURNAL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^journals/(\d{4})_(\d{2})_(\d{2})\.md$").unwrap());
+    LazyLock::new(|| Regex::new(r"^journals/(\d{4})_(\d{2})_(\d{2})\.md$").expect("valid regex"));
 
 /// Logseq's default journal title format.
 const DEFAULT_TITLE_FORMAT: &str = "MMM do, yyyy";
@@ -236,7 +240,7 @@ fn convert_lines(
             }
             continue;
         }
-        let line = MARKER.replace(line, |c: &Captures| {
+        let line = MARKER.replace(line, |c: &Captures<'_>| {
             let mark = match &c[2] {
                 "DONE" => "x",
                 "DOING" | "NOW" => "/",
@@ -250,19 +254,19 @@ fn convert_lines(
                 .get(&id.to_lowercase())
                 .map(|page| format!("{page}#^{}", id.to_lowercase()))
         };
-        let line = EMBED_BLOCK.replace_all(&line, |c: &Captures| match block(&c[1]) {
+        let line = EMBED_BLOCK.replace_all(&line, |c: &Captures<'_>| match block(&c[1]) {
             Some(t) => format!("![[{t}]]"),
             None => c[0].to_owned(),
         });
-        let line = EMBED_PAGE.replace_all(&line, |c: &Captures| format!("![[{}]]", &c[1]));
-        let line = BLOCK_REF.replace_all(&line, |c: &Captures| match block(&c[1]) {
+        let line = EMBED_PAGE.replace_all(&line, |c: &Captures<'_>| format!("![[{}]]", &c[1]));
+        let line = BLOCK_REF.replace_all(&line, |c: &Captures<'_>| match block(&c[1]) {
             Some(t) => format!("[[{t}]]"),
             None => c[0].to_owned(),
         });
-        let line = TAG_LINK.replace_all(&line, |c: &Captures| {
+        let line = TAG_LINK.replace_all(&line, |c: &Captures<'_>| {
             format!("#{}", c[1].trim().replace(' ', "-"))
         });
-        let line = PAGE_LINK.replace_all(&line, |c: &Captures| {
+        let line = PAGE_LINK.replace_all(&line, |c: &Captures<'_>| {
             match journals.get(&c[1].trim().to_lowercase()) {
                 Some(id) => format!("[[{id}|{}]]", &c[1]),
                 None => c[0].to_owned(),

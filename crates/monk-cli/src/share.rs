@@ -128,7 +128,7 @@ pub(crate) struct AutoCommit {
 
 impl AutoCommit {
     /// `None` unless built-in git is on, with a schedule, in a repository.
-    pub fn new(root: &Path) -> Option<AutoCommit> {
+    pub(crate) fn new(root: &Path) -> Option<AutoCommit> {
         let cfg = Config::load(root).ok()?.git;
         if !cfg.enabled || cfg.auto_commit_minutes == 0 {
             return None;
@@ -153,7 +153,7 @@ impl AutoCommit {
     }
 
     /// Commit (and push) now; failures only warn.
-    pub fn run(&self) {
+    pub(crate) fn run(&self) {
         match self.git.commit_all(None) {
             Ok(Some(c)) => {
                 println!("git: committed {}  {}", &c.id[..12], c.subject);

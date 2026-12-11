@@ -3,7 +3,7 @@
 //!
 //! - `{{title}}`: the new note's name
 //! - `{{date}}` and `{{time}}`, or `{{date:FORMAT}}` and `{{time:FORMAT}}`
-//!   with moment.js tokens (see [`format`])
+//!   with moment.js tokens (see [`format()`])
 //! - `{{type}}`: the note's type, for a note made from a type
 //! - `{{prompt:Question}}`: a value asked for when the note is made
 //!   ([`prompts`] lists them)
@@ -52,7 +52,7 @@ const WEEKDAYS: [(&str, Weekday); 7] = [
 ];
 
 /// Fill `template`; see the module docs for the placeholders.
-pub fn render_with(template: &str, fill: &Fill, now: &DateTime<Local>) -> String {
+pub fn render_with(template: &str, fill: &Fill<'_>, now: &DateTime<Local>) -> String {
     let mut out = String::with_capacity(template.len());
     let mut rest = template;
     while let Some(start) = rest.find("{{") {
@@ -217,7 +217,7 @@ pub fn locale_week(day: NaiveDate) -> (i32, u32) {
 }
 
 /// Read `text` as a date written in moment format `fmt` (the reverse of
-/// [`format`], for the day-level tokens: `YYYY`, `YY`, `MM`, `M`, `DD`,
+/// [`format()`], for the day-level tokens: `YYYY`, `YY`, `MM`, `M`, `DD`,
 /// `D`, `Do`, `MMMM`, `MMM`, `dddd`, `ddd`, `DDDD`). `None` when it does
 /// not match or the format names no full day.
 pub fn parse(text: &str, fmt: &str) -> Option<NaiveDate> {
