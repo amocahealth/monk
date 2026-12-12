@@ -91,6 +91,21 @@ More: [agent.md](agent.md).
 | `monk eval [--only ID] [--set FILE]` | Score the agent on a fixed question set (citations, required terms, and the tools a case needs) |
 | `monk model fetch` / `status` | Download the local embedding model once (30 MB, checked against pinned digests) |
 
+## Missions and packs
+
+More: [missions.md](missions.md), [packs.md](packs.md).
+
+| Command | What it does |
+|---|---|
+| `monk mission new <TEMPLATE> <GOAL…> [--title T] [--brief B] [--seed X.rl]... [--budget-tokens N]` | Start a long multi-agent job (`book`, `screenplay`, `curriculum`, or the vault's own template), its memory seeded from packs |
+| `monk mission plan <ID> [--approve] [--replan]` | The planner proposes the tasks; you read the tree and approve it |
+| `monk mission run <ID> [--parallel N] [--max-tasks N] [--until TASK]` | Role sub-agents work the approved plan in parallel, with reviews and revisions; stops on the budget; run again to resume |
+| `monk mission status [ID]` / `list` / `templates` / `show <ID> <TASK\|artifact:KEY>` | State and plan; every mission; the templates; a task or piece in full |
+| `monk mission deliver <ID> [--task T] [--again] [--force]` | Finished pieces as `create_note` proposals for `monk proposals review` |
+| `monk mission pack <ID> -o OUT.rl` | The mission's memory as a composable pack |
+| `monk pack build <DIR> [-o OUT.rl]` / `check <PATH>` / `inspect <PATH>...` | Build a Relate pack from Cypher sources; check its key contract; show it and the keys packs share |
+| `monk pack compose <IN.rl>... -o OUT.rl [--prefer first\|last] [--apply]` | Merge packs on their shared keys, in requirement order; a dry run until `--apply` |
+
 ## Long-term memory
 
 More: [memory.md](memory.md).

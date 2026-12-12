@@ -1,0 +1,4 @@
+name = "university-program"
+version = "1.0"
+description = "A BSc Physics programme that orders courses from math-foundations and quantum-physics into semesters"
+requires = ["math-foundations@>=1", "quantum-physics@>=1"]

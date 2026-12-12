@@ -11,7 +11,9 @@ mod days;
 mod exchange;
 mod files;
 mod memory;
+mod mission;
 mod os;
+mod pack;
 mod print;
 mod report;
 mod research;
@@ -99,6 +101,12 @@ fn main() -> Result<()> {
                     Ok(())
                 }
             }
+        }
+        Cmd::Pack { action } => {
+            // A vault's `[graph] relate_bin` when there is one; packs
+            // themselves need no vault.
+            let cfg = open_vault(cli.vault).map(|v| v.1).unwrap_or_default();
+            pack::run(&cfg.graph.relate_bin, action)
         }
         cmd => {
             let (root, cfg) = open_vault(cli.vault)?;
@@ -517,7 +525,10 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
         Cmd::Mcp => agent::mcp(root, relate)?,
         Cmd::Eval { set, only } => agent::eval(root, relate, set.as_deref(), only.as_deref())?,
         Cmd::Proposals { action } => agent::proposals(root, relate, action.is_some())?,
-        Cmd::Init { .. } | Cmd::Doctor | Cmd::Model { .. } => unreachable!("handled in main"),
+        Cmd::Mission { action } => mission::run(root, relate, action)?,
+        Cmd::Init { .. } | Cmd::Doctor | Cmd::Model { .. } | Cmd::Pack { .. } => {
+            unreachable!("handled in main")
+        }
     }
     Ok(())
 }

@@ -1067,6 +1067,78 @@ is written. A proposal that no longer applies (the note changed so its diff
 does not fit, or the file now exists) is dropped and said so. Needs a
 terminal.
 
+## `monk pack build <DIR> [-o OUT.rl] [--force]` / `check <PATH>` / `inspect <PATH>...`
+
+Relate packs ([packs.md](packs.md)). `build` runs a source folder's
+`schema.cypher` and `data.cypher` (`pack.toml` names them) in a fresh store,
+writes its `:Pack` node, checks the key contract and writes a `.rl` bundle
+(default `<name>.rl`; an existing file needs `--force`). `check` reports
+what breaks the contract (exit status 1) and warns about keys without a
+`kind:` prefix; given a source folder it builds it in a temporary place
+first. `inspect` prints each pack's manifest, counts by label and type and
+its schema, and for several inputs the keys they share. None needs a vault.
+
+```bash
+monk pack build examples/relate/math-foundations -o /tmp/m.rl
+monk pack check /tmp/m.rl
+monk pack inspect /tmp/m.rl /tmp/q.rl
+```
+
+## `monk pack compose <IN.rl>... -o OUT.rl [--prefer first|last] [--name N] [--version V] [--description D] [--force] [--apply]`
+
+Merges packs on their shared keys, in the order their requirements give
+(ties keep yours). Without `--apply` it prints the plan: the order, nodes
+and relationships by label and type, how many were found in more than one
+input, and every conflict (one key, one property, different values) with
+the value `--prefer` keeps (`last` by default). With `--apply` it writes the
+bundle, checked, with a `:Pack` node of its own (`--name` defaults to the
+output's file name). A missing or too old requirement is an error naming it.
+
+## `monk mission new <TEMPLATE> <GOAL…> [--title T] [--brief B] [--seed X.rl]... [--budget-tokens N]`
+
+Creates `.monk/missions/<id>/` ([missions.md](missions.md)): its store,
+seeded by composing the `--seed` packs, the mission schema, its roles, and a
+copy of the template. The id comes from the title (or the goal). `--brief`
+is shown to every sub-agent. `monk mission templates` lists the templates.
+
+## `monk mission plan <ID> [--approve] [--replan]`
+
+Runs the planner sub-agent when the mission has no plan yet, or with
+`--replan` (tasks that started stay; the rest are proposed again and the
+plan needs approving again), then prints the task tree. `--approve`
+approves the plan shown, which lets `run` start.
+
+## `monk mission run <ID> [--parallel N] [--max-tasks N] [--until TASK]`
+
+Works the approved plan: ready tasks, in reading order, each as a fresh
+role sub-agent, up to `--parallel` at once (default `[mission]
+max_parallel`). Reviews and revisions are added from the template's rules.
+It prints each start, finish, failure and added task, and stops when
+everything is done, the budget is spent, `--max-tasks` tasks have started,
+`--until`'s task and what it waits for are done, or nothing can start. Run
+it again to resume; a task a killed run left running starts again. Another
+process running the mission makes it fail at once.
+
+## `monk mission status [ID]` / `list` / `show <ID> <TASK|artifact:KEY>`
+
+`status` (default: the newest mission) prints the state, the reason it
+stopped, tokens used of the budget, tasks by status, the tree and the last
+events. `show` prints a task (its id or `task:<id>`) with its brief and
+latest piece, or a piece (`artifact:<key>`) with its issues.
+
+## `monk mission deliver <ID> [--task T] [--again] [--force]`
+
+Queues each finished piece whose kind is delivered as a `create_note`
+proposal (path from the template, frontmatter `type`, `mission`, `order`,
+`summary`, `mentions`). Skipped: pieces whose review or revision is not
+finished, pieces with open major issues (unless `--force`), and pieces
+already queued (unless `--again`). Approve them with `monk proposals review`.
+
+## `monk mission pack <ID> -o OUT.rl [--force]`
+
+Writes the mission's memory (seeds, tasks, pieces, entities, facts, issues,
+decisions) as a pack named `mission-<id>`, checked, to compose with others.
+
 ## `monk eval [--set FILE] [--only ID]`
 
 Asks the agent a fixed set of questions, each in a fresh session, and scores

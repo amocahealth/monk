@@ -16,8 +16,8 @@ Relate opens a store in one of three forms:
 
 | Form | What Monk uses it for | Where |
 |---|---|---|
-| Directory | Both live stores: the harness graph and long-term memory | `<vault>/.monk/graph` (`[graph] path`) and `<data dir>/memory/graph` (`[memory] store`) |
-| `.rl` bundle | Copies only: `monk memory snapshot` runs `relate clone` into one file | `<data dir>/memory/snapshots/<stamp>.rl` |
+| Directory | The live stores: the harness graph, long-term memory, and each mission's store | `<vault>/.monk/graph` (`[graph] path`), `<data dir>/memory/graph` (`[memory] store`) and `<vault>/.monk/missions/<id>/graph` |
+| `.rl` bundle | Copies and packs: `monk memory snapshot` runs `relate clone` into one file; `monk pack build` and `compose` write packs ([packs.md](packs.md)); `monk mission pack` exports a mission's memory | `<data dir>/memory/snapshots/<stamp>.rl`; wherever `-o` says |
 | `:memory:` | Not used | |
 
 A directory store holds `manifest.json`, `nodes/`, `relationships/` and

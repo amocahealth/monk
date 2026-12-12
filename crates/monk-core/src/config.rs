@@ -52,6 +52,8 @@ pub struct Config {
     pub memory: MemoryConfig,
     /// `[agent]`: the agent's model server and limits.
     pub agent: AgentConfig,
+    /// `[mission]`: long multi-agent missions (docs/missions.md).
+    pub mission: MissionConfig,
     /// How Monk launches SGLang when `[agent] provider = "sglang"`.
     pub sglang: SglangConfig,
     /// `[embed]`: embeddings for semantic search.
@@ -535,6 +537,46 @@ impl Default for SglangConfig {
             tp_size: 1,
             extra_args: Vec::new(),
             autostart: false,
+        }
+    }
+}
+
+/// Long multi-agent missions (docs/missions.md, docs/adr/0033).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MissionConfig {
+    /// Sub-agents working at once.
+    pub max_parallel: usize,
+    /// The most tasks a plan may hold.
+    pub max_tasks: usize,
+    /// A new mission's token budget: input, output and cache writes
+    /// (cache reads are not counted). `monk mission new --budget-tokens`
+    /// sets one mission's.
+    pub budget_tokens: u64,
+    /// Characters of memory put in front of each sub-agent's task.
+    pub context_chars: usize,
+    /// Review and revision rounds per artifact, where the template asks
+    /// for a review.
+    pub max_revisions: u32,
+    /// Model calls one task may take.
+    pub max_steps: u32,
+    /// The sub-agents' model; empty: `[agent] model`.
+    pub model: String,
+    /// Their effort when a role names none; empty: `[agent] effort`.
+    pub effort: String,
+}
+
+impl Default for MissionConfig {
+    fn default() -> Self {
+        MissionConfig {
+            max_parallel: 3,
+            max_tasks: 200,
+            budget_tokens: 2_000_000,
+            context_chars: 60_000,
+            max_revisions: 1,
+            max_steps: 40,
+            model: String::new(),
+            effort: String::new(),
         }
     }
 }

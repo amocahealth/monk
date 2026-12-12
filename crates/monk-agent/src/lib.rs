@@ -29,10 +29,10 @@ pub mod report;
 pub mod sse;
 pub mod tools;
 
-pub use agent::{Agent, BETAS, Display, Ending, SYSTEM, Session, Turn, echoable};
+pub use agent::{Agent, BETAS, Display, Ending, SYSTEM, Session, Turn, Usage, echoable};
 pub use approval::{Approver, Decision, Proposal, RejectAll};
 pub use client::{API_VERSION, Client, DEFAULT_BASE_URL, ModelInfo, connect};
 pub use credentials::{Credentials, Source};
 pub use error::AgentError;
 pub use sse::{Events, Message, Quiet};
-pub use tools::{Outcome, Tools};
+pub use tools::{Outcome, ToolExtension, Tools};

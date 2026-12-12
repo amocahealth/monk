@@ -115,6 +115,22 @@ impl Relate {
         self.run(None, Some(&script), params).map(drop)
     }
 
+    /// Run authored statements in one transaction through the `relate`
+    /// program, exactly as written: unlike [`Relate::transaction`] it keeps
+    /// line breaks and spaces, so string literals in a pack's Cypher files
+    /// stay intact. Each statement is one entry, without its `;`. Never
+    /// sent to a server: use it only on a store no server holds, such as a
+    /// pack being built (`pack.rs`).
+    pub fn script(&self, statements: &[String], params: &Params) -> Result<(), GraphError> {
+        let mut script = String::from(".begin\n");
+        for s in statements {
+            script.push_str(s.trim());
+            script.push_str(";\n");
+        }
+        script.push_str(".commit\n");
+        self.run(None, Some(&script), params).map(drop)
+    }
+
     /// The server holding this store, when one runs (docs/adr/0014). A
     /// read-only handle never uses it: Relate enforces read-only access
     /// only in its own process.
@@ -208,6 +224,33 @@ impl Relate {
             GraphError::Io(e)
         }
     }
+}
+
+/// Copy the store `src` (a directory or a `.rl` bundle) into `dest`, which
+/// must not exist yet: `relate clone`. The suffix `.rl` makes `dest` a
+/// single-file bundle. The source is only read.
+pub fn clone_store(bin: &Path, src: &Path, dest: &Path) -> Result<(), GraphError> {
+    let program = crate::program(bin);
+    let out = monk_core::process::no_console(&mut Command::new(&program))
+        .arg("clone")
+        .arg(src)
+        .arg(dest)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                GraphError::NotInstalled(program.clone())
+            } else {
+                GraphError::Io(e)
+            }
+        })?;
+    if !out.status.success() {
+        return Err(GraphError::Failed {
+            status: out.status.code(),
+            stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+        });
+    }
+    Ok(())
 }
 
 /// Build a [`Params`] map: `params! { "id" => id, "rows" => rows }`.

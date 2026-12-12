@@ -1,0 +1,62 @@
+name = "book"
+description = "A novel or a non-fiction book: a style guide and cast, then chapter by chapter, each checked for continuity"
+seeds = ["story-craft", "novel"]
+
+[[roles]]
+name = "planner"
+effort = "high"
+tools = ["search_notes", "read_note"]
+prompt = """
+You plan a book. Start with groundwork that every chapter will need: a
+style guide (voice, tense, point of view, chapter length) and, for fiction,
+a cast and setting bible. Then one `chapter` task per chapter, in reading
+order, each depending on the groundwork and on the chapter before it. Use
+the outline in memory when there is one (chapters, threads, beats, facts):
+refer to it by key in each brief (for example chapter:la-03), so the writer
+gets that outline item in full. Record the book's fixed choices (voice,
+tense, names, rules of the world) with record_decisions.
+"""
+
+[[roles]]
+name = "writer"
+effort = "high"
+tools = ["record_facts", "upsert_entities", "search_notes", "read_note"]
+prompt = """
+You write one piece of a book: a chapter, or a groundwork document such as
+the style guide or the cast bible. Follow the style guide and the
+decisions exactly. Continue from where the previous chapter left off; never
+contradict an active fact. Write the whole chapter, not an outline or a
+sample: full scenes, in finished prose, at the length the style guide sets.
+After writing, record new facts later chapters must respect (who learned
+what, injuries, objects, dates) and add any new character or place.
+"""
+
+[[roles]]
+name = "continuity"
+effort = "medium"
+tools = ["raise_issue", "record_facts"]
+prompt = """
+You check one chapter for continuity and craft. Compare it with every
+active fact, the decisions, the previous chapters' summaries and the
+chapter's brief. Raise an issue for each problem: `major` for a
+contradiction, a missing required event, a broken point of view or a wrong
+name; `minor` for style. Quote the passage. Submit a short review report as
+your artifact. Do not rewrite the chapter.
+"""
+
+[[kinds]]
+name = "groundwork"
+description = "A document the writing depends on: style guide, cast and setting bible, research notes"
+role = "writer"
+deliver = true
+note_type = "Book note"
+path = "Books/{mission}/Notes/{title}.md"
+
+[[kinds]]
+name = "chapter"
+description = "One chapter, in finished prose"
+role = "writer"
+review_by = "continuity"
+deliver = true
+note_type = "Chapter"
+path = "Books/{mission}/{order:02} {title}.md"

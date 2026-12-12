@@ -445,6 +445,32 @@ come from one query; `monk bridges` proposes at least one useful link
 between two fields in a test vault; the vault still opens cleanly in
 Obsidian and its citations still build with Pandoc.
 
+## Phase 8: Missions and composable packs *(in progress)*
+
+Goal: long jobs (a novel, a screenplay, a university course in mathematics
+and quantum physics) done by many sub-agents over hours, kept consistent by
+a shared memory in Relate, with domain knowledge as reusable packs.
+**Decided:** [ADR 0032](docs/adr/0032-composable-relate-packs.md) and
+[ADR 0033](docs/adr/0033-multi-agent-missions.md) (accepted 2026-12-12).
+
+Packs ([packs.md](docs/packs.md)):
+- [x] The key contract, the `:Pack` node, `monk pack build|check|inspect|compose` (`monk_graph::pack`); compose ordered by requirements, conflicts reported, `--prefer`, written only with `--apply`; labels, types and values all as parameters *(4 integration tests with real `relate` v1.6.0, also through `relate serve`, and 6 unit tests: order-independence, closure, idempotence, conflicts, missing and too-old requirements, unkeyed nodes, dot-commands, typed values; all 7 packs built and 6 composed by hand: 190 nodes, 393 relationships, no conflicts)*
+- [x] `examples/relate/`: mission-core, story-craft, novel, screenplay, math-foundations, quantum-physics, university-program, and `queries/composed.cypher` *(every query returns rows on the composed store)*
+- [ ] Lists of temporal values keep their types through a compose (copied as strings for now)
+
+Missions ([missions.md](docs/missions.md)):
+- [x] `monk-mission`: one Relate store per mission, templates `book`, `screenplay`, `curriculum` (and the vault's own), the planner and `propose_tasks`, plan checks (cycles, unknown kinds and dependencies, `max_tasks`), the tree, approval *(unit tests)*
+- [x] The scheduler: ready tasks in reading order on `--parallel` threads, one served writer per mission (a second runner is refused), reviews and revisions from the template's rules, retries, the token budget, `--max-tasks`, `--until`, resuming a killed run *(3 tests with real `relate` and a mock `/v1/messages` that answers by role and task: an 11-run mission in dependency order, one revision from a major issue, the budget pause and resume, the second runner)*
+- [x] Mission tools as a `ToolExtension` (memory search and query, artifacts, facts, entities, issues, decisions); roles get only their template's tools and never the vault's writes *(tested through the mock: requests carry no vault write tool)*
+- [x] Context assembly within `[mission] context_chars`: mission, task, dependencies, entities and their facts, the story so far, seed nodes the brief names, related by meaning *(unit tests for budget and order; the mock test checks a chapter sees its dependency's revision, the decision, a fact and seed nodes)*
+- [x] `monk mission deliver`: finished pieces as `create_note` proposals for `monk proposals review`; `monk mission pack` exports the memory as a pack *(tested: six proposals, the vault unchanged, the export passes `check`)*
+- [x] `monk mission new|plan|run|status|list|show|deliver|pack|templates` *(run by hand on a copy of `examples/vault` with packs built from `examples/relate`, up to the approval gate; the planner and workers not yet run against the live API: no credentials on this machine)*
+- [ ] A desktop Missions page: the plan tree with approve, live progress, pieces and issues, delivery
+- [ ] Claude Code as a sub-agent provider (`auto` and `claude-code` use the Claude API for missions today)
+- [ ] Mission tools over `monk mcp`, so another agent can drive a mission
+- [ ] Ctrl-C stops a run gracefully (the `stop` flag exists; today a killed run is resumed by the next one)
+- [ ] Compose Relate ontologies (`relate.yaml`) alongside packs, once Relate's ontology feature is stable
+
 ## Later / ideas
 
 Planned in [review and digests](plans/261209-0653-review-and-digests/plan.md):

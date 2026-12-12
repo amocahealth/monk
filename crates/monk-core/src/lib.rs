@@ -18,8 +18,8 @@ pub mod property;
 
 pub use config::{
     AgentConfig, AppConfig, CaptureMode, Config, ConfigError, EmbedConfig, GitConfig, MemoryConfig,
-    PeriodicConfig, PublishConfig, ScopeConfig, SglangConfig, TasksConfig, VaultConfig,
-    ZettelConfig, find_vault_root,
+    MissionConfig, PeriodicConfig, PublishConfig, ScopeConfig, SglangConfig, TasksConfig,
+    VaultConfig, ZettelConfig, find_vault_root,
 };
 pub use note::{Block, DayRef, Link, LinkKind, Note, NoteId, Task, TaskStatus};
 pub use property::{PropType, Property, TypeSource};

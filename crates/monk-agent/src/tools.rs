@@ -25,6 +25,17 @@ pub enum Outcome {
     Propose(Proposal),
 }
 
+/// More tools beside the vault's, such as a mission's (`monk-mission`):
+/// their definitions follow the built-in ones, and a call they answer
+/// never reaches the built-in tools.
+pub trait ToolExtension {
+    /// The extra tools' definitions, in a fixed order (they are part of the
+    /// cached prefix).
+    fn definitions(&self) -> Vec<Value>;
+    /// Run `name` if it is one of these tools; `None` hands it on.
+    fn call(&mut self, name: &str, input: &Value) -> Option<Result<Outcome, AgentError>>;
+}
+
 /// What the tools work on.
 pub struct Tools {
     /// The vault the tools read and propose edits to.
@@ -44,9 +55,13 @@ pub struct Tools {
     /// `generated_at` is this time, so a source edited while it waited
     /// shows as changed. Not a tool input: a model cannot set it.
     pub(crate) asked_at: Option<String>,
+    extension: Option<Box<dyn ToolExtension>>,
+    allow: Option<Vec<String>>,
 }
 
-fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
+/// A tool definition as Monk sends every tool: `strict`, streamed eagerly,
+/// no extra properties. For [`ToolExtension`]s.
+pub fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
     json!({
         "name": name,
         "description": description,
@@ -80,7 +95,55 @@ impl Tools {
             embedder: None,
             notes: None,
             asked_at: None,
+            extension: None,
+            allow: None,
         }
+    }
+
+    /// Offer `extension`'s tools after the built-in ones.
+    pub fn with_extension(mut self, extension: Box<dyn ToolExtension>) -> Tools {
+        self.extension = Some(extension);
+        self
+    }
+
+    /// Offer only the tools named (built-in or extension); a call to any
+    /// other fails. A mission role uses this to leave out every write.
+    pub fn only(mut self, names: &[&str]) -> Tools {
+        self.allow = Some(names.iter().map(|n| (*n).to_owned()).collect());
+        self
+    }
+
+    fn allowed(&self, name: &str) -> bool {
+        self.allow
+            .as_ref()
+            .is_none_or(|a| a.iter().any(|n| n == name))
+    }
+
+    /// The tool list, in a fixed order (it is part of the cached prefix):
+    /// the built-in tools, then the extension's, less those [`Tools::only`]
+    /// leaves out.
+    pub fn definitions(&self) -> Vec<Value> {
+        let mut out = self.own_definitions();
+        if let Some(e) = &self.extension {
+            out.extend(e.definitions());
+        }
+        out.retain(|t| t["name"].as_str().is_some_and(|n| self.allowed(n)));
+        out
+    }
+
+    /// Run tool `name` on `input`.
+    pub fn call(&mut self, name: &str, input: &Value) -> Result<Outcome, AgentError> {
+        if !self.allowed(name) {
+            return Ok(Outcome::Failed(format!(
+                "`{name}` is not one of your tools here"
+            )));
+        }
+        if let Some(e) = self.extension.as_mut()
+            && let Some(out) = e.call(name, input)
+        {
+            return out;
+        }
+        self.own_call(name, input)
     }
 
     /// Offer `semantic_search`, over chunks embedded with `embedder`.
@@ -89,8 +152,7 @@ impl Tools {
         self
     }
 
-    /// The tool list, in a fixed order (it is part of the cached prefix).
-    pub fn definitions(&self) -> Vec<Value> {
+    fn own_definitions(&self) -> Vec<Value> {
         let s = json!({"type": "string"});
         let strings = json!({"type": "array", "items": {"type": "string"}});
         let mut out = vec![tool(
@@ -222,8 +284,7 @@ impl Tools {
         })
     }
 
-    /// Run tool `name` on `input`.
-    pub fn call(&mut self, name: &str, input: &Value) -> Result<Outcome, AgentError> {
+    fn own_call(&mut self, name: &str, input: &Value) -> Result<Outcome, AgentError> {
         let Some(input) = input.as_object() else {
             return Ok(Outcome::Failed("input must be a JSON object".into()));
         };

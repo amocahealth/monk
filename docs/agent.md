@@ -197,6 +197,21 @@ MCP proposal that no longer applies when reviewed is logged as `dropped`.
 `agent.confirm_writes = false` turns off the approval prompt for `remember`
 only. File edits always ask.
 
+### Extensions and mission roles
+
+`Tools` takes a `ToolExtension`: more tools whose definitions follow the
+built-in ones and whose calls never reach them. `Tools::only` limits the
+tools offered to a list, and a call to any other fails. `Agent::with_system`
+replaces the system prompt, and `Agent::with_sessions_dir` keeps transcripts
+elsewhere. `Turn::usage` sums the tokens of a question's model calls.
+
+Missions use all four ([missions.md](missions.md)). Each role gets its
+template's tools: the mission's memory tools and, at most, the read tools
+above. No role gets `propose_edit`, `create_note`, `create_report` or
+`remember`. Its approver rejects every proposal, and its finished pieces
+reach the vault only through `monk mission deliver` and
+`monk proposals review`.
+
 ## Sessions
 
 `monk ask` is one question; `monk chat` keeps asking in one session. A

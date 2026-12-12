@@ -243,6 +243,57 @@ so entities shared between vaults merge into one node; a note key does.
 Because identifiers come first, the same paper or concept merges across
 vaults even when its notes are titled differently.
 
+## Packs
+
+A pack ([packs.md](packs.md), [ADR 0032](adr/0032-composable-relate-packs.md))
+is any Relate store that keeps the key contract: every node but `:Pack` has
+a unique string `key` (`<kind>:<slug>`) and a label with a uniqueness
+constraint on it; relationships are identified by `(a.key, type, b.key,
+r.key?)`. Each pack describes itself:
+
+```
+(:Pack {key: 'pack:<name>', name, version, description, requires: ['name@>=1'],
+        schema: ['CREATE … IF NOT EXISTS', …], built_with, built_at, composed_of: ['name@version', …]})
+```
+
+and every node lists the packs it came from in `packs`. Entities that
+agents look up (characters, places, concepts, archetypes) also carry the
+`Entity` label, keyed by its `entity_key` constraint.
+
+## Mission stores
+
+One per mission, `<vault>/.monk/missions/<id>/graph`
+([missions.md](missions.md), [ADR 0033](adr/0033-multi-agent-missions.md)).
+Its schema is `crates/monk-mission/src/schema.cypher`, which a test keeps
+equal to `examples/relate/mission-core/schema.cypher`. Every label is keyed,
+so the store is a pack. It holds the seed packs' nodes as composed, plus:
+
+| Label | Key | Properties |
+|---|---|---|
+| `Mission` | `mission` | `id`, `title`, `template`, `goal`, `brief`, `synopsis`, `status` (`new`, `planned`, `approved`, `running`, `paused`, `blocked`, `done`), `reason`, `plan_approved_at`, `budget_tokens`, `used_tokens`, `seeds`, `created_at` |
+| `Role` | `role:<name>` | `name`, `prompt`, `tools`, `effort` |
+| `Task` | `task:<id>`; follow-ups `task:<id>/review-<n>`, `task:<id>/rev-<n>` | `title`, `kind`, `role`, `brief`, `order`, `status` (`planned`, `running`, `done`, `failed`, `cancelled`), `stage` (`work`, `review`, `revision`), `round`, `root` (the work task's key), `subject` (the artifact a review checks or a revision rewrites), `attempts`, `tokens`, `session`, `error`, `started_at`, `finished_at` |
+| `Artifact` | `artifact:<task id>` | `kind` (`review` for reviews), `title`, `body`, `summary`, `words`, `version`, `root`, `order`, `stage`, `at`, `embedding`, `queued_path`, `queued_at`, `pending` |
+| `Entity` | `<kind>:<slug>` (or a seed's key) | `kind`, `name`, `aliases`, `description`, `created_by` |
+| `Fact` | `fact:<task id>/<hash>` | `text`, `status` (`active`, `retracted`), `at`, `task`, `embedding`, `retracted_because` |
+| `Issue` | `issue:<task id>/<hash>` | `text`, `quote`, `severity` (`minor`, `major`), `status` (`open`, `resolved`), `task`, `resolved_by` |
+| `Decision` | `decision:<hash>` | `text`, `at`, `task` |
+
+| Relationship | Meaning |
+|---|---|
+| `(:Task)-[:DEPENDS_ON]->(:Task)` | Must be done first (with its reviews and revisions) |
+| `(:Task)-[:PRODUCED]->(:Artifact)` | The piece a task submitted |
+| `(:Artifact)-[:REVISES]->(:Artifact)` | A revision of an earlier version |
+| `(:Artifact)-[:REVIEWS]->(:Artifact)` | A review report on a piece |
+| `(:Artifact)-[:MENTIONS]->(:Entity)` | Entities a piece involves |
+| `(:Task)-[:RECORDED]->(:Fact)`, `(:Fact)-[:ABOUT]->(:Entity)` | Who recorded a fact, and what it is about |
+| `(:Issue)-[:ON]->(:Artifact)`, `(:Task)-[:RESOLVES]->(:Issue)` | A review's issue, and the revision that answered it |
+
+Indexes: `task_status`; full-text `entity_text` (name, description),
+`fact_text` and `artifact_text` (title, summary); and, made by
+`monk mission new` for the vault's embedder, the vector indexes
+`fact_embedding` and `artifact_embedding` (cosine).
+
 ## Monk's own research state
 
 Not in either graph, and not vault notes:

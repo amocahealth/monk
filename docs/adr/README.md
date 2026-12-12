@@ -32,3 +32,5 @@ with a new one.
 | [0029](0029-relate-first-memory-neo4j-backup.md) | Long-term memory is a local Relate store shared by the user's vaults; Neo4j is an optional backup, remote over TLS | Accepted |
 | [0030](0030-research-knowledge-model.md) | A research knowledge model: a type pack, typed relations from link properties, citekeys, identifier keys, network only on request | Accepted |
 | [0031](0031-data-reports.md) | Data reports: a `chart` base view kind drawn by Monk, Dataview queries converted to bases, reports as `type: Report` notes whose citations are checked before they are proposed | Accepted |
+| [0032](0032-composable-relate-packs.md) | Relate stores that keep a key contract are packs: built from Cypher sources, checked, and composed on shared keys into `.rl` bundles | Accepted |
+| [0033](0033-multi-agent-missions.md) | Long missions run role sub-agents under a deterministic scheduler over their own Relate store; the user approves the plan and the delivery, nothing in between | Accepted |

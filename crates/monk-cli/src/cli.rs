@@ -564,6 +564,21 @@ pub(crate) enum Cmd {
         #[command(subcommand)]
         action: ModelCmd,
     },
+    /// Composable Relate packs: build `.rl` files from Cypher sources,
+    /// check and inspect them, and compose several into one
+    /// (docs/packs.md). Needs no vault.
+    Pack {
+        #[command(subcommand)]
+        action: PackCmd,
+    },
+    /// Long multi-agent missions: a book, a screenplay, a course. A
+    /// planner proposes tasks you approve; role sub-agents work them in
+    /// parallel over a shared Relate memory; finished pieces come back as
+    /// proposals to review (docs/missions.md).
+    Mission {
+        #[command(subcommand)]
+        action: MissionCmd,
+    },
     /// Notes alike in meaning but not linked, numbered best first.
     /// `--pick` adds the chosen links (dry run unless --apply);
     /// `--dismiss` stops suggesting a pair.
@@ -705,6 +720,147 @@ pub(crate) enum MemoryCmd {
     },
     /// Copy the memory store into a single `.rl` file under `snapshots/`.
     Snapshot,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum MissionCmd {
+    /// The mission templates: built in, and the vault's own
+    /// (`.monk/missions/templates/*.toml`).
+    Templates,
+    /// Start a mission from a template (book, screenplay, curriculum).
+    New {
+        /// The template.
+        template: String,
+        /// What the mission is for.
+        #[arg(required = true)]
+        goal: Vec<String>,
+        /// Its title (default: from the goal); its id is made from it.
+        #[arg(long)]
+        title: Option<String>,
+        /// Instructions every sub-agent sees: audience, length, style.
+        #[arg(long)]
+        brief: Option<String>,
+        /// A pack (`.rl`) to compose into its memory first; repeatable.
+        #[arg(long)]
+        seed: Vec<PathBuf>,
+        /// Its token budget (default `[mission] budget_tokens`).
+        #[arg(long)]
+        budget_tokens: Option<u64>,
+    },
+    /// Have the planner propose the tasks (if there is no plan yet, or
+    /// with --replan), show them, and with --approve let `run` start.
+    Plan {
+        id: String,
+        /// Approve the plan shown.
+        #[arg(long)]
+        approve: bool,
+        /// Plan again: started tasks stay, the rest are proposed anew.
+        #[arg(long)]
+        replan: bool,
+    },
+    /// Work the approved plan with role sub-agents until it is done, the
+    /// budget is spent or nothing can start. Run it again to resume.
+    Run {
+        id: String,
+        /// Sub-agents at once (default `[mission] max_parallel`).
+        #[arg(long)]
+        parallel: Option<usize>,
+        /// Start at most this many tasks.
+        #[arg(long)]
+        max_tasks: Option<usize>,
+        /// Stop once this task, and what it waits for, is done.
+        #[arg(long)]
+        until: Option<String>,
+    },
+    /// A mission's state and plan (default: the newest mission).
+    Status { id: Option<String> },
+    /// Every mission in the vault.
+    List,
+    /// A task (its id or `task:…`) or an artifact (`artifact:…`) in full.
+    Show { id: String, key: String },
+    /// Queue finished pieces as `create_note` proposals; approve them with
+    /// `monk proposals review`. Nothing is written until you do.
+    Deliver {
+        id: String,
+        /// Only this task's piece.
+        #[arg(long)]
+        task: Option<String>,
+        /// Queue pieces already queued once again.
+        #[arg(long)]
+        again: bool,
+        /// Queue pieces with open major issues too.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Write the mission's memory as a composable pack (`.rl`).
+    Pack {
+        id: String,
+        #[arg(short, long)]
+        out: PathBuf,
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum PackCmd {
+    /// Build a pack's sources (pack.toml, schema.cypher, data.cypher) into
+    /// a `.rl` file, checked against the pack contract.
+    Build {
+        /// The pack's source folder.
+        dir: PathBuf,
+        /// The `.rl` file to write; default `<name>.rl` here.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Replace the output if it exists.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Check a pack (a `.rl` file, a store folder, or a source folder,
+    /// which is built in a temporary place first) against the contract.
+    Check { path: PathBuf },
+    /// What packs hold: their manifests, nodes by label, relationships by
+    /// type, and the keys two or more of them share.
+    Inspect {
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+    },
+    /// Merge packs into one on their shared keys. Shows the plan
+    /// (order, counts, conflicts); writes `--out` only with --apply.
+    Compose {
+        /// The packs, `.rl` files or store folders. Order matters only for
+        /// conflicts: required packs go first whatever the order.
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+        /// The `.rl` file to write.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Which value stays when two packs disagree on a property.
+        #[arg(long, value_enum, default_value_t = PreferArg::Last)]
+        prefer: PreferArg,
+        /// The composed pack's name; default the output file's name.
+        #[arg(long)]
+        name: Option<String>,
+        /// The composed pack's version.
+        #[arg(long, default_value = "1.0")]
+        version: String,
+        /// One line about the composed pack.
+        #[arg(long, default_value = "")]
+        description: String,
+        /// Replace the output if it exists.
+        #[arg(long)]
+        force: bool,
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum PreferArg {
+    /// The pack applied first keeps its value.
+    First,
+    /// The pack applied last wins.
+    Last,
 }
 
 #[derive(Subcommand)]

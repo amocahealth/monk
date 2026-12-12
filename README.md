@@ -59,6 +59,15 @@ graph you can query:
 - **Long-term memory.** Curated notes are promoted into one store shared by
   all your vaults; the same paper or concept merges across vaults through its
   DOI or Wikidata id ([memory](docs/memory.md)).
+- **Missions.** Long jobs such as a novel, a screenplay or a university
+  course in mathematics and quantum physics. A planner proposes the tasks
+  and you approve them. Role sub-agents then work in parallel over a shared
+  memory in Relate. Finished pieces come back as notes for you to approve
+  ([missions](docs/missions.md)).
+- **Composable packs.** Domain knowledge as Relate `.rl` files that you
+  build from Cypher and compose on shared keys: a maths concept graph plus a
+  quantum course gives one prerequisite graph
+  ([packs](docs/packs.md), [examples](examples/relate/README.md)).
 
 The relationships that matter:
 
@@ -102,6 +111,9 @@ How Monk compares, feature by feature: [why Monk](docs/why-monk.md).
     Wikidata or MeSH id, so the same paper merges across vaults. Nothing is
     deleted there automatically. It can be backed up to Neo4j (optional, over
     TLS, through `relate push` and `relate pull`).
+  - a **mission store** for each mission: tasks, pieces, characters and
+    concepts, continuity facts, review issues and decisions, seeded from
+    composable **packs** (`.rl` bundles merged on shared keys).
 - **How Monk talks to it:** every query a user or the agent types runs on a
   read-only handle; values always go in as `$parameters`, never pasted into
   the statement; semantic search uses Relate's vector index with a local

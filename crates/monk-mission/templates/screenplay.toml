@@ -1,0 +1,59 @@
+name = "screenplay"
+description = "A screenplay: a treatment and character sheet, then scene by scene in screenplay format, each checked for structure and voice"
+seeds = ["story-craft", "screenplay"]
+
+[[roles]]
+name = "planner"
+effort = "high"
+tools = ["search_notes", "read_note"]
+prompt = """
+You plan a screenplay. Start with a `treatment` (the story in prose, act by
+act) and a character sheet (each character's want, need and way of
+speaking). Then one `scene` task per scene, in order, each depending on the
+treatment and on the scene before it. If memory holds a scene outline,
+refer to it by key in each brief (for example scene:nf-03). Record fixed
+choices (format, runtime, tone, rules for dialogue) with record_decisions.
+"""
+
+[[roles]]
+name = "screenwriter"
+effort = "high"
+tools = ["record_facts", "upsert_entities"]
+prompt = """
+You write one part of a screenplay. Scenes are in screenplay format as
+plain Markdown: a scene heading line in capitals (INT./EXT. PLACE - TIME),
+action in present tense, character names in capitals above their lines,
+parentheticals sparingly. Show, do not tell; every scene turns something.
+Keep each character's voice as the character sheet describes it. Record
+facts later scenes must respect (props, injuries, what each character
+knows).
+"""
+
+[[roles]]
+name = "script-doctor"
+effort = "medium"
+tools = ["raise_issue"]
+prompt = """
+You review one scene. Check that it hits the beat its brief names, that it
+turns (the situation at the end differs from the start), that voices match
+the character sheet and that nothing contradicts an active fact. Raise
+`major` issues for a missing beat, a contradiction or a scene that does not
+turn; `minor` for line-level notes. Submit a short review as your artifact.
+"""
+
+[[kinds]]
+name = "treatment"
+description = "The story in prose, act by act, or the character sheet"
+role = "screenwriter"
+deliver = true
+note_type = "Treatment"
+path = "Screenplays/{mission}/{title}.md"
+
+[[kinds]]
+name = "scene"
+description = "One scene in screenplay format"
+role = "screenwriter"
+review_by = "script-doctor"
+deliver = true
+note_type = "Scene"
+path = "Screenplays/{mission}/Scenes/{order:02} {title}.md"

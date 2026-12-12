@@ -15,7 +15,9 @@ Monk understands and what it never does to your files. Then read
 [commands.md](commands.md) and [cli.md](cli.md), or [app.md](app.md), and [configuration.md](configuration.md)
 when you want to change a default. [agent.md](agent.md) covers asking your
 notes questions, and [memory.md](memory.md) covers keeping knowledge across
-vaults in long-term memory, and backing it up to Neo4j.
+vaults in long-term memory, and backing it up to Neo4j. [missions.md](missions.md)
+covers long multi-agent jobs (a book, a screenplay, a course), and
+[packs.md](packs.md) composable Relate packs.
 
 **You work on Monk.** Read [architecture.md](architecture.md) first: the crates,
 how data moves, and the rules every change keeps. Then read
