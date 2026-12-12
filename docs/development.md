@@ -53,6 +53,16 @@ database you care about.
 in `~/.cache/monk/models/potion-base-8M`); otherwise it prints `skipping:`.
 Every other semantic test uses the built-in hashed embedder, offline.
 
+Other tests that skip, or are ignored, without something on this machine:
+
+| Test | Runs when |
+|---|---|
+| `crates/monk-app/tests/app.rs`, `chat.rs` | `relate` is on `PATH` |
+| `crates/monk-git/tests/pull.rs` | `git` is installed |
+| `crates/monk-lsp/tests/rust_analyzer.rs` | `rust-analyzer` is on `PATH` |
+| `crates/monk-agent/tests/live.rs` | `#[ignore]`d: it calls the Claude API; `cargo test -p monk-agent --test live -- --ignored` with credentials |
+| `crates/monk-graph/tests/bench_10k.rs` | `#[ignore]`d: the [benchmark](#benchmark) |
+
 The desktop app (`cargo build -p monk-desktop`, see [app.md](app.md)) needs
 the WebKitGTK and GTK development packages on Linux
 (`libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev` on Debian/Ubuntu). Its
@@ -126,8 +136,9 @@ not change pick up the new reading too.
 
 1. Put the logic in a library crate (`monk-graph::queries`, `monk-vault`, …)
    with a test.
-2. Add the subcommand in `crates/monk-cli/src/main.rs`; it should only parse
-   arguments and print.
+2. Declare the subcommand in `crates/monk-cli/src/cli.rs` (clap), and
+   handle it from `main.rs` or the module for its area (`research.rs`,
+   `types.rs`, `setup.rs`, …); it should only parse arguments and print.
 3. Document it in `docs/cli.md` and in the command table in `docs/commands.md`.
 
 ## Relate tips

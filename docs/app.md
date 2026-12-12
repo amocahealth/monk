@@ -148,7 +148,7 @@ it but your own edits, so `git status` shows only those:
   changed since is left alone. With a regex, `$1` in the replacement is the
   first group.
 - A project has no graph, no indexing and no agent: Today, New note, Graph,
-  capture, Backlinks, Links, Mentions, Tags and Agent are left out, and
+  capture, Backlinks, Links, Mentions, Tags, Research and Agent are left out, and
   Settings shows only Appearance, Code and About. Markdown files open in the note
   editor.
 
@@ -161,7 +161,7 @@ Code shows it ([code-editor.md](code-editor.md#language-servers)).
 
 **Settings** (Ctrl/Cmd+, or the sidebar button) edits the commonly changed
 keys of `.monk/config.toml`, a page per section: General (attachment and
-daily-note folders, capture), Editor (Vim keys, templates, tasks,
+daily-note folders, capture, and Research: add the research types), Editor (Vim keys, templates, tasks,
 history), Graph, AI, Embeddings, Git, Appearance (themes, mode, accent,
 zoom and CSS snippets; see [Appearance](#appearance)), Code (language
 servers per language, the trusted folders, and the running servers with
@@ -482,9 +482,11 @@ three tabs.
 - **Library**: every `Source` in a sortable table (title, authors, year,
   venue, kind, status, citekey, ids, cited by), with filters and a health
   line (unresolved citekeys, duplicate DOIs, sources without a citekey).
-  **Import...** reads a `.bib` or CSL-JSON file, pasted text, or a Zotero
-  collection (through Better BibTeX on this computer); **Add by ID...**
-  looks up a DOI, arXiv id, PubMed id or ISBN; **Export .bib** writes one
+  **Add sources...** reads a `.bib` or CSL-JSON file, pasted text, or a
+  Zotero collection (through Better BibTeX on this computer); **Add by DOI
+  or arXiv...** looks up a DOI, arXiv id, PubMed id or ISBN. An empty
+  Library offers the same as **Import BibTeX or CSL-JSON...**, **From
+  Zotero...** and **By DOI, arXiv or PubMed...**; **Export .bib** writes one
   for Pandoc. Each shows what it would write, and writes nothing until
   approved. **Graph** draws the citation graph: cites, co-citation or
   coupling, with a minimum weight.
@@ -510,7 +512,7 @@ completes citekeys. Settings › General › Research adds the research types
 to the open vault, and the welcome screen's **For research** box adds them
 when it makes a folder a vault.
 
-**The right panel** has ten panes for the open note:
+**The right panel** has eleven panes for the open note:
 - **Backlinks.**
 - **Links**: outgoing, including links in properties, and ones to notes not
   created yet.
@@ -522,6 +524,8 @@ when it makes a folder a vault.
   change, then **Restore this version**. That writes a hash-checked patch,
   and the current text is saved to the history first.
 - **Search.**
+- **Problems**: the language servers' diagnostics for open files
+  ([code-editor.md](code-editor.md#language-servers)); F8 goes to the next.
 - **Agent**: ask Claude about the vault (see below).
 - **Research**: by the note's type: a source's citation, ids and who cites
   it; a claim's or hypothesis's balance, evidence and provenance; what a
@@ -574,7 +578,9 @@ and recent notes above the file list. Bookmarks live in
   Every edit goes through the same hash-checked save as typing, history included.
   A ` ```base ` block in a note draws the same way.
 - **Images** in the vault open in the window and embed in notes
-  (`![[x.png]]`), as do audio, video and PDFs (see Editing).
+  (`![[x.png]]`). PDFs open too (below). Audio and video play when embedded
+  in a note (see Editing); opened on their own from the file list they are
+  not shown yet, nor are `.ipynb` or Parquet files.
 - **PDFs** open beside their highlights. The PDF itself is drawn by the
   webview, from the app's `monkfile:` protocol: no PDF library is bundled
   (pdfium needs native libraries, and a Rust renderer would only redraw
@@ -631,7 +637,8 @@ outside references) and shown as `data:` images.
 
 ## Not there yet
 
-These are tracked in [PLAN.md](../PLAN.md), phases 4.5 and 4.6:
+These are tracked in [PLAN.md](../PLAN.md) (phases 2.5, 4.5, 4.6, 5 and 7)
+and scheduled in the plans it links:
 
 - several vaults in one window (each vault opens a window of its own);
 - a global capture key on Wayland (bind `monk capture` to a desktop shortcut instead);
@@ -639,12 +646,21 @@ These are tracked in [PLAN.md](../PLAN.md), phases 4.5 and 4.6:
   are coloured in live preview). Code files have both, in the code editor;
   source mode moves onto the same view once Vim runs there;
 - extensions from Open VSX, and signature help, inlay hints and symbols from
-  language servers ([code-editor.md](code-editor.md)).
+  language servers ([code-editor.md](code-editor.md));
+- git in the app: status, a sync button and auto-commit while it runs (the
+  Git settings page is used by `monk watch` for now);
+- long-term memory in the app: a Memory page in Settings, and promote from
+  a note;
+- PDF highlights made into `Claim` or `Evidence` notes;
+- audio, video, `.ipynb` and data files opened on their own from the file
+  list.
 
 ## Code
 
 | Crate | Job |
 |---|---|
-| `monk-app` | Vault state behind the window: scan, saves, views (cell edits, board moves), capture, watching, graph sync, projects and workspace trust (`project.rs`), search and replace across files (`grep.rs`), the language servers (`lsp.rs`) and their settings (`code.rs`), the recent-vault list, deep links and their hand-off to an open window, settings, embeds, typed property fields, the media asset server, tabs and splits, the graph view's query and layout, canvas edits |
+| `monk-app` | Vault state behind the window: scan, saves, views (cell edits, board moves), capture, watching, graph sync, projects and workspace trust (`project.rs`), search and replace across files (`grep.rs`), the language servers (`lsp.rs`) and their settings (`code.rs`), the recent-vault list, deep links and their hand-off to an open window, settings, embeds, typed property fields, the media asset server, tabs and splits, the graph view's query and layout, canvas edits, the research views (`research.rs`, `discourse.rs`, `bridges.rs`) and the built-in research example (`examples.rs`) |
 | `monk-editor` | The editor model: blocks, moves, turn into, live-preview rendering, slash menu, triggers, fuzzy matching, tables, Vim keys, the editor engine (`engine/`: rope, cursors, undo, tree-sitter Markdown) and source mode on it (`source.rs`), and the bundled renderers (syntect highlighting, math-core MathML, mermaid-rs-renderer SVG). No GUI |
-| `monk-desktop` | The `monk-app` binary: Dioxus components (`ui/`), signals (`state.rs`), actions on them (`actions.rs`), and `bridge.rs`, which holds the app's only JavaScript (four fire-and-forget calls) |
+| `monk-research` | The research views' logic (citations, imports, lookups, the evidence balance, contradictions, bridges), shared with the CLI ([research.md](research.md)). No GUI |
+| `monk-lsp` | The language server client the app's `lsp.rs` drives ([code-editor.md](code-editor.md#language-servers)). No GUI |
+| `monk-desktop` | The `monk-app` binary: Dioxus components (`ui/`), signals (`state.rs`), actions on them (`actions/`, a module per area), and `bridge.rs`, which holds the app's only JavaScript (small fire-and-forget calls for focus, carets, selection and scrolling) |

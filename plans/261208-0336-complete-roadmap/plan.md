@@ -64,23 +64,37 @@ docs/app.md's "Not there yet" list and docs/parity.md:
 | [Desktop app gaps](../261209-0653-desktop-app-gaps/plan.md) | Capture key on Wayland, source-mode colours, several vaults in one window | 0020 |
 | [Review and digests](../261209-0653-review-and-digests/plan.md) | Spaced repetition, weekly digests, chat in shared vaults (after phase 17) | 0018, 0019 |
 
+## Follow-on plans (2026-12-12)
+
+PLAN.md gained phases this plan predates: 2.5 (Relate-first memory, ADR
+0029), 4.6 (the code editor, ADRs 0026 and 0027) and 7 (research, ADR
+0030). Their first slices landed outside this plan; the rest, and the app
+gaps a docs-against-code audit found, are here:
+
+| Plan | Covers | ADRs |
+|---|---|---|
+| [Research remainder](../261212-research-remainder/plan.md) | Phase 7: loose ends, lab data, agent research tools, PDF highlights and bibliographies, Zotero | written when a heavy dependency is chosen |
+| [Memory in the app](../261212-memory-in-the-app/plan.md) | Phase 2.5: keychain, Memory page, scheduled backups, restore from a snapshot, a real Neo4j check | none |
+| [Code editor remainder](../261212-code-editor-remainder/plan.md) | Phases 4.5 and 4.6: more language-server features, source mode on the code view, engine follow-ups, Open VSX | TextMate engine, if built |
+| [App wiring and fixes](../261212-app-wiring-and-fixes/plan.md) | Files opened directly, git in the app (with phase 16 here), ` ```query ` blocks, small fixes | none |
+
 ## ADRs written before their code
 
-| ADR | Decision | Phase |
-|---|---|---|
-| 0011 | Plugin runtime (WASM components on wasmtime) | 18 |
-| 0012 | Embedding provider | 11 |
-| 0013 | Working-memory storage | 10 |
-| 0014 | Relate transport (+ bundled renderers) | 12 |
-| 0015 | Peer-to-peer sync (Loro/Automerge over iroh) | 17 |
-| 0016 | Encryption at rest | 19 |
-| 0017–0020 | Reserved by the follow-on plans above | — |
+| ADR | Decision | Phase | Status (2026-12-12) |
+|---|---|---|---|
+| 0011 | Plugin runtime (WASM components on wasmtime) | 18 | Not written |
+| 0012 | Embedding provider | 11 | Accepted |
+| 0013 | Working-memory storage | 10 | Accepted |
+| 0014 | Relate transport (+ bundled renderers) | 12 | Accepted |
+| 0015 | Peer-to-peer sync (Loro/Automerge over iroh) | 17 | Not written |
+| 0016 | Encryption at rest | 19 | Not written |
+| 0017–0020 | Reserved by the follow-on plans above | — | 0017 accepted; 0018–0020 not written |
 
 ## Done means, per phase
 
 - `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` and `cargo test` are green, with graph tests not skipped.
 - An end-to-end run on a copy of `examples/vault` has been read.
-- `docs/`, the README table and the PLAN.md ticks change in the same commit.
+- `docs/`, the command table in `docs/commands.md` and the PLAN.md ticks change in the same commit.
 - One conventional commit per work package on the working branch. Never merged to main.
 
 ## External prerequisites (recorded, not faked)

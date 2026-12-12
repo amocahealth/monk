@@ -143,7 +143,7 @@ offline HTML map, Mermaid or JSON.
 | From | App | Command line |
 |---|---|---|
 | BibTeX, BibLaTeX or CSL-JSON (Zotero, Mendeley, JabRef, Paperpile exports) | **Add sources… › File** (a path, or pasted text) | `monk import bib refs.bib [--into Folder] [--apply]` |
-| A DOI, arXiv id, PubMed id or ISBN (or a link to one) | **Add by DOI…** | `monk cite 10.1038/nature04286 [--apply]` |
+| A DOI, arXiv id, PubMed id or ISBN (or a link to one) | **Add by DOI or arXiv…** | `monk cite 10.1038/nature04286 [--apply]` |
 | Zotero, with the Better BibTeX add-on | **Add sources… › Zotero** (a collection, or the whole library) | |
 
 Each entry becomes a `Source` note (and each new author an `Author` note).
@@ -158,9 +158,13 @@ diff, shown before anything is written. **Export .bib** writes the picked
 sources (or the library) as one BibTeX file, also reviewed, so Pandoc builds
 keep working.
 
-A source's pane can **Look up missing metadata** (fill empty properties
-from its DOI's record) and **Fetch references** (its references from
-OpenAlex, matched to sources you have, into `cites`).
+A source's pane can **Fill in metadata** (fill empty properties from its
+identifier's record) and **Link its references** (its references from
+OpenAlex, matched to sources you have, into `cites`). Both go online, and
+only when pressed.
+
+There is no `.bib` export on the command line yet; use the Library's
+**Export .bib**.
 
 ### The network
 

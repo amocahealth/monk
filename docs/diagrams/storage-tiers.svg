@@ -97,6 +97,6 @@
   <text class="b" x="752" y="402">entities shared between vaults</text>
   <text class="b" x="752" y="420">titles, tags, properties, links;</text>
   <text class="b" x="752" y="438">bodies only if you ask</text>
-  <text class="s" x="752" y="474">Never deletes a note. Backed up, if you/text>
+  <text class="s" x="752" y="474">Never deletes a note. Backed up, if you</text>
   <text class="s" x="752" y="490">like, to Neo4j over TLS (relate push).</text>
 </svg>

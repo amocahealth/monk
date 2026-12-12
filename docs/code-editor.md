@@ -9,8 +9,9 @@ The editor is built on the same Rust editor engine as source mode
 tree-sitter ([ADR 0027](adr/0027-code-intelligence.md)). Language servers
 (rust-analyzer, gopls, clangd, pyright, ...) add problems, completion,
 hover, go to definition, references, rename, formatting and code actions.
-Extensions from Open VSX are next ([PLAN.md](../PLAN.md), the code editor
-phase).
+Signature help, inlay hints, symbols and extensions from Open VSX are next
+([PLAN.md](../PLAN.md), the code editor phase;
+[the plan](../plans/261212-code-editor-remainder/plan.md)).
 
 ## Which files
 

@@ -49,7 +49,12 @@ cargo run -q -p monk-cli -- --vault /tmp/monk-demo memory status   # also: path,
 A change is done when fmt, clippy (no warnings) and test all pass. Report
 skipped tests as skipped, never as passing:
 
-- graph and memory tests skip without `relate` on PATH;
+- graph, memory and `monk-app` tests (`app.rs`, `chat.rs`) skip without
+  `relate` on PATH; `monk-git`'s pull tests skip without `git`;
+  `monk-lsp`'s `rust_analyzer.rs` skips without `rust-analyzer`;
+- the Model2Vec test skips unless `MONK_TEST_MODEL_DIR` names a model folder;
+- `monk-agent`'s `live.rs` is `#[ignore]`d: it calls the Claude API
+  (`cargo test -p monk-agent --test live -- --ignored`);
 - the Neo4j backup test skips unless `MONK_TEST_NEO4J_ENV` names an env file
   for a **scratch** Neo4j 2026.x (`docker compose up -d` gives a local one).
 
@@ -59,7 +64,7 @@ Details per crate are in [docs/architecture.md](docs/architecture.md).
 
 | Crate | Job |
 |---|---|
-| `monk-core` | Plain data: `Note`, `Link`, `Config` (`.monk/config.toml`), `paths` (the user's data folder), `brand` (AMOCA Inc., `com.amoca.monk`, `user_agent()`; ADR 0024) |
+| `monk-core` | Plain data: `Note`, `Link`, `Config` (`.monk/config.toml`), `paths` (the user's data folder), `ident` (normalised `doi`/`arxiv`/`pmid`/`isbn`/`orcid`/`wikidata`/`mesh` and memory keys), `brand` (AMOCA Inc., `com.amoca.monk`, `user_agent()`; ADR 0024) |
 | `monk-vault` | Scan and parse Markdown, resolve links, watch, `.base` views, history, projects, types and relations (`types.rs`), type packs (`packs.rs`, files in `crates/monk-vault/packs/`). **The only writer of vault files** (`edit.rs`) |
 | `monk-graph` | The `Relate` client (a `relate query` process, or HTTP to `relate serve`; ADR 0014), harness `schema.rs`, `sync_vault`, `index_vault`, `queries`, `map`, `semantic` |
 | `monk-research` | Research logic over the scan, no GUI: citations and citation graph, `.bib`/CSL-JSON import plans, lookups (`Fetch`, cached) and Zotero, discourse (balance, contradictions, provenance), bridges, Wikidata/MeSH ([docs/research.md](docs/research.md)) |
@@ -71,7 +76,7 @@ Details per crate are in [docs/architecture.md](docs/architecture.md).
 | `monk-publish` | Static site from `publish: true` notes; single-note HTML/PDF export |
 | `monk-editor` | Editor model, no GUI: blocks, live preview, Vim, the engine (rope, cursors, undo, tree-sitter; ADR 0023), code editor, languages (ADR 0027), find, completion, bundled renderers |
 | `monk-lsp` | Language Server Protocol client over stdio, threads, no async (ADR 0027) |
-| `monk-app` | The desktop app's core, no GUI: vault state, saves, views, capture, graph sync (owns a `relate serve`), settings, SGLang (ADR 0022), MCP for Claude Code (`monk-app --mcp`), assets, layout, projects and trust (ADR 0026), search and replace, language servers |
+| `monk-app` | The desktop app's core, no GUI: vault state, saves, views, capture, graph sync (owns a `relate serve`), settings, SGLang (ADR 0022), MCP for Claude Code (`monk-app --mcp`), assets, layout, projects and trust (ADR 0026), search and replace, language servers, the research views (`research.rs`, `discourse.rs`, `bridges.rs`) and the built-in research example (`examples.rs`) |
 | `monk-cli` | The `monk` binary: argument parsing and printing only |
 | `monk-desktop` | The `monk-app` binary: Dioxus components that draw state and forward events ([docs/app.md](docs/app.md)) |
 
@@ -120,18 +125,21 @@ Details per crate are in [docs/architecture.md](docs/architecture.md).
   credentials live in an env file (`<data dir>/memory/neo4j.env` or
   `<vault>/.monk/neo4j.env`), never in `config.toml`.
 
-### Research model (ADR 0030, proposed; phase 7)
+### Research model (ADR 0030; phase 7)
 
 - Research structure is ordinary notes: types in `.monk/types/*.toml`,
   relations as link-valued frontmatter properties. A vault must still open
   in Obsidian and its `[@citekey]` citations still build with Pandoc.
 - Typed relation edges (`SUPPORTS`, `OPPOSES`, `CITES`, …) are derived from
   those links by sync and rebuilt by `monk index`; never the only copy.
-- Identifiers (`doi`, `arxiv`, `pmid`, `isbn`, `orcid`, `wikidata`) are
+- Identifiers (`doi`, `arxiv`, `pmid`, `isbn`, `orcid`, `wikidata`, `mesh`;
+  `monk_core::ident`) are
   normalised and become entity keys in long-term memory, so the same paper
   or concept merges across vaults.
-- The network only on an explicit command (like `monk model fetch`): DOI,
-  arXiv and OpenAlex lookups, Zotero sync. Send `brand::user_agent()` and
+- The network only on an explicit command (like `monk model fetch`):
+  doi.org, arXiv (through its DataCite DOI), PubMed, Open Library, OpenAlex,
+  Wikidata and MeSH lookups, all behind `monk_research::Fetch`; Zotero
+  imports on request, loopback only. Send `brand::user_agent()` and
   nothing about the user; cache in `.monk/cache/`. Imports are reviewed
   file operations.
 - Cross-domain links are suggestions the user accepts, never silent writes.

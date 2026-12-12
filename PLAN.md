@@ -4,15 +4,18 @@ The roadmap, from the foundation to the "ultimate second brain". Each phase
 ends with something usable. Tick items as they land. When a decision gets made
 along the way, record it in `docs/adr/`.
 
-**Where we are (2026-12-09):** phases 1.5, 2 and 3 are built. Phase 1 has
-one open item (the tie-break between notes that share a file name). Every
-phase 4 item has landed, the tray icon and global capture key last
-(2026-12-09); its exit check, a week of daily use, needs a person. Phase 3's
-citation check and live eval scores wait on an API key. Phase 5's first half
-landed (ADR 0010, built-in git with reviewed pulls, conflict copies,
-`monk publish` and `monk export`). Next: git in the app, the rest of
-`monk publish` and large attachments. The feature-by-feature map
-is [docs/parity.md](docs/parity.md).
+**Where we are (2026-12-12):** phases 1.5, 2, 3 and 4 are built. Phase 1
+has one open item (the tie-break between notes that share a file name).
+Phase 4's exit check, a week of daily use, needs a person; phase 3's
+citation check and live eval scores wait on an API key. Phase 2.5's core is
+built (the memory store, promote, recall, backup and restore); what is left
+is the app side, the keychain and scheduled backups. Phase 4.6 has projects,
+language servers and the engine-drawn code view; extensions are next. Phase
+5's first half landed (built-in git with reviewed pulls, conflict copies,
+`monk publish`, `monk export`). Phase 7's first slice landed (ADR 0030): the
+research pack, citations, BibTeX and Zotero import, lookups, claims and
+evidence, bridges. The feature-by-feature map is
+[docs/parity.md](docs/parity.md).
 
 **Direction (2026-12-12):** Monk runs on local Relate as far as it can go:
 long-term memory moved from Neo4j into a Relate store shared by the
@@ -20,7 +23,7 @@ user's vaults, and Neo4j became an optional, remote backup over TLS (phase
 2.5, [ADR 0029](docs/adr/0029-relate-first-memory-neo4j-backup.md)). Monk is
 aimed at researchers next: a second brain that links sources, claims,
 evidence, data and concepts across projects and fields (phase 7,
-[ADR 0030](docs/adr/0030-research-knowledge-model.md), proposed).
+[ADR 0030](docs/adr/0030-research-knowledge-model.md), accepted).
 
 **Execution plan (2026-12-08):** every open item below is scheduled in
 [plans/261208-0336-complete-roadmap](plans/261208-0336-complete-roadmap/plan.md)
@@ -28,6 +31,15 @@ evidence, data and concepts across projects and fields (phase 7,
 built items say what exists in *(partial: …)*. Work found since then has
 four follow-on plans (2026-12-09), listed in that plan's "Follow-on plans"
 section; they reserve ADRs 0017–0020.
+
+**Next plans (2026-12-12):** the open items of phases 2.5, 4.5, 4.6 and 7,
+and the app gaps found by a docs-against-code audit, are scheduled in four
+more plans:
+[research remainder](plans/261212-research-remainder/plan.md) (phase 7),
+[memory in the app](plans/261212-memory-in-the-app/plan.md) (phase 2.5),
+[code editor remainder](plans/261212-code-editor-remainder/plan.md)
+(phases 4.5 and 4.6) and
+[app wiring and fixes](plans/261212-app-wiring-and-fixes/plan.md).
 
 ---
 
@@ -281,9 +293,9 @@ Goal: install Monk without a Rust toolchain, and close the app's
 - [x] Editor engine (ADR 0023): rope, several cursors, grouped undo, tree-sitter Markdown in regions, display chunks, hidden-textarea input sync; checked edits; property tests over every command and CRLF/Unicode text
 - [x] Source mode undo and redo on the engine (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y), surviving the textarea being drawn again; Vim on the engine (`vim::drive`: `u` is the engine's undo, `cw` and what it typed are one step)
 - [ ] Several cursors in source mode (the engine has them; waits for the engine-drawn view)
-- [ ] Editor engine follow-ups: incremental parsing inside a region (`Tree::edit`), Vim on the rope instead of a copy per key, display-width columns for CJK, formatting toggles, auto-pairs, find and replace
+- [ ] Editor engine follow-ups: incremental parsing inside a region (`Tree::edit`), Vim on the rope instead of a copy per key, display-width columns for CJK, formatting toggles, auto-pairs, find and replace *(partial: find and replace (`find.rs`), auto-pairs (`engine/coding.rs`) and `Tree::edit` for code files landed with phase 4.6; incremental parsing in Markdown regions, Vim on the rope, CJK widths and formatting toggles are open)*
 - [ ] Several vaults in one window (**decision first:** ADR 0020)
-- [x] Settings as pages (General, Editor, Graph, AI, Embeddings, Git, Appearance, About), still saved as one reviewed diff
+- [x] Settings as pages (General, Editor, Graph, AI, Embeddings, Git, Appearance, About), still saved as one reviewed diff *(the Git page edits `[git]`, but only `monk watch` acts on it: the app has no git yet, phase 5)*
 - [x] AI settings (LM Studio-style): model server cards, address presets, **Test connection** listing the server's models (`GET /v1/models`) to pick from, effort and limits; a saved change applies to the next question without reopening the vault; the agent panel shows the model and server
 - [x] Local model servers (ADR 0021): `[agent] provider = "local"` runs the agent on LM Studio or Ollama through their Anthropic-compatible `/v1/messages`, loopback only unless `allow_remote` *(tested against a mock server; not yet against a running LM Studio or Ollama)*
 - [x] API keys typed in the app go to the OS keychain (`keyring`), after the environment and before `ant`; `monk doctor` shows the server and where its credentials come from
@@ -316,7 +328,7 @@ servers, and VS Code extensions from Open VSX used natively
 - [x] Projects (ADR 0026): any folder opens (welcome screen, switcher, `monk-app FOLDER`), nothing written into it (layout, history, trash and lock in the data folder), `.gitignore`-aware file list and watcher, folders start closed, quick open over every file, search across files with reviewed replace (hash-checked, history first), the trust list (`trust.toml`), vault-only panes and commands left out *(checked in the app on a copy of this repository: `target/` hidden, a result opened at its match, a replace in two files reviewed and written, the folder left clean)*
 - [x] Workspace trust prompt: asked the first time a language server would start in a folder; restricted folders start none
 - [x] Language servers (`monk-lsp`): diagnostics (squiggles, gutter, Problems pane, F8), completion with snippets and resolve, hover, go to definition and Ctrl+click, references, rename and code actions as reviewed file changes, formatting, progress, crash restart with back-off, Settings › Code (`code.toml`, trusted folders, logs) *(tested against a fake server in `monk-lsp`, `monk-app` and the desktop UI, and against the real rust-analyzer: diagnostics, hover, stop)*
-- [ ] Language servers, more: signature help, inlay hints, document symbols in the Outline, workspace symbols (Ctrl+T), type definition and implementation, format on save
+- [ ] Language servers, more: signature help, inlay hints, document symbols in the Outline, workspace symbols (Ctrl+T), type definition and implementation, format on save *(the client already announces signature help, symbols, type definition, implementation, range formatting and prepareRename to servers, `monk-lsp/src/client.rs`, but never requests them)*
 - [ ] Extensions from Open VSX: search, install with sha256 check, pre-release switch, update, remove; language servers by recipe (rust-analyzer first), language settings, snippets, colour themes
 - [ ] TextMate grammars from extensions (needs a TextMate engine)
 
@@ -357,18 +369,18 @@ note through the loopback API; a Roam and an Evernote export import with links
 intact; and the mobile app captures, reads and edits a note in a synced vault
 (on a device or emulator).
 
-## Phase 7: The scientist's second brain
+## Phase 7: The scientist's second brain *(in progress)*
 
 Goal: a researcher's notes become a graph of sources, claims, evidence,
 questions, experiments, data and concepts that links across projects,
 fields and vaults, while the vault stays plain Obsidian Markdown.
-**Decision first:** [ADR 0030](docs/adr/0030-research-knowledge-model.md)
-(proposed): a research type pack, typed relations from link-valued
+**Decided:** [ADR 0030](docs/adr/0030-research-knowledge-model.md)
+(accepted 2026-12-12): a research type pack, typed relations from link-valued
 properties, citekeys, identifier keys, network only on request.
 
 Literature and citations:
 - [x] Research type pack (`Source`, `Author`, `Concept`, `Field`, `Question`, `Hypothesis`, `Claim`, `Evidence`, `Experiment`, `Protocol`, `Dataset`, `Result`, `Figure`): `monk types packs`, `monk types add research [--apply]` (creates only; the vault's own files and `types.json` keys win), `monk init --preset research`, templates in `<templates>/Research/`; link properties declare a `relation`, read and checked by the type loader ([research.md](docs/research.md)) *(a paper is a `Source` with `kind: paper`: types have no aliases)*
-- [ ] Notes in the templates folder stay out of typed results: the graph indexes them with their `type:` (a `{{title}}` question shows as open), so queries filter `Templates/` by hand for now
+- [ ] Notes in the templates folder stay out of typed results: the graph indexes them with their `type:` (a `{{title}}` question shows as open), so queries filter `Templates/` by hand for now *(partial: the research views leave them out, `monk-research/src/corpus.rs`; the graph and Cypher do not)*
 - [x] The research pack in the app: offered on the welcome screen when making a folder a vault (**For research**), and in Settings › General › Research *(UI test for Settings; the welcome checkbox not screenshotted)*
 - [x] A research example vault (`examples/research-vault`: 8 sources with real DOIs, `library.bib`, two fields, questions, claims, evidence for and against, hypotheses, an experiment, protocol, dataset and result, concepts with Wikidata and MeSH ids), built with `monk types add` and `monk import bib`; `monk check` finds no problems
 - [x] The research example in the app: **Or load an example › Research example** on the welcome screen and in the vault switcher copies the example (built into the binary by `monk-app/build.rs`) to `<data dir>/examples/research-vault`, makes it a vault and opens it; a copy there already opens unchanged *(unit tests: every file built in byte for byte, the copy scans, an existing copy kept, a plain folder refused; welcome screen in a `dioxus-ssr` test; a copy indexes 66 notes and `monk check` finds no problems; the button not yet clicked in a running app)*
@@ -377,7 +389,7 @@ Literature and citations:
 - [x] Zotero: import a library or collection through Better BibTeX's local endpoint (on request, loopback only) *(tested with a fake endpoint; not yet run against a real Zotero)*
 - [ ] Zotero annotations into the source's note, and a live sync rather than an import on request
 - [x] DOI, arXiv, PubMed and ISBN lookup on request (`monk cite <ID>`, **Add by ID...**): metadata into a new `Source` note or the existing one, cached in `.monk/cache/lookup/`; OpenAlex fills a source's `cites` *(tested with canned answers; the real endpoints not yet called)*
-- [x] Citation graph (what cites what, co-citation, bibliographic coupling) in the Library's Graph mode and `monk map --cites`; `.bib` export for Pandoc
+- [x] Citation graph (what cites what, co-citation, bibliographic coupling) in the Library's Graph mode and `monk map --cites`; `.bib` export for Pandoc *(`.bib` export is in the app only, `monk-app/src/research.rs`; no CLI command yet)*
 - [ ] The Library, Claims and evidence and Bridges tabs seen in the running app, light and dark (so far checked only through `dioxus-ssr` tests)
 - [ ] PDF highlights become `Claim` or `Evidence` notes linked to their source and page
 - [ ] Bibliographies in `monk export` and `monk publish` (CSL styles bundled, no network)
@@ -398,9 +410,10 @@ Cross-domain bridges:
 - [ ] The queries that span vaults ship as saved queries
 
 Lab notebook and data:
-- [ ] `Experiment`, `Protocol`, `Dataset`, `Result` templates and a daily lab-log template
+- [x] `Experiment`, `Protocol`, `Dataset`, `Result` templates (in the research pack, `crates/monk-vault/packs/research/templates/`)
+- [ ] A daily lab-log template
 - [ ] `.ipynb`, CSV and Parquet files as `File` nodes with metadata (columns, rows, notebook cells and outputs), shown in the app
-- [ ] Provenance chain data → result → figure → claim; a reproducibility check: claims whose evidence has no dataset or protocol
+- [ ] Provenance chain data → result → figure → claim; a reproducibility check: claims whose evidence has no dataset or protocol *(partial: `monk provenance` walks claim → evidence → result → dataset or source, and the `no data` flag marks evidence with nothing behind it, `monk-research/src/discourse.rs`; figures and a vault-wide check are open)*
 - [ ] Versioned datasets: a dataset note records its hash, so a changed file flags the results that used it
 
 Agent:
@@ -440,7 +453,8 @@ Planned in [review and digests](plans/261209-0653-review-and-digests/plan.md):
 | Working-memory storage | Decided: same store under separate labels, replayed from `.monk/agent/` logs ([ADR 0013](docs/adr/0013-working-memory-storage.md)) | Done |
 | What gets promoted by default | Nothing (current) vs agent-suggested evergreen candidates; proposed: nothing, plus `monk promote --suggest` ([plan](plans/261209-0653-close-open-roadmap-items/phase-02-promotion-candidates.md)) | End of phase 2.5 |
 | Long-term memory storage | Decided: a local Relate store shared by vaults; Neo4j an optional backup over TLS ([ADR 0029](docs/adr/0029-relate-first-memory-neo4j-backup.md)) | Done |
-| Research model and the default type pack | ADR 0030 proposes a research pack; does `monk init` use it by default, offer it, or leave it to `monk types add`? Can users add relation types? | Start of phase 7 |
+| Research model and the default type pack | Decided: the research pack is offered (`monk init --preset research`, **For research** in the app, `monk types add research`), never the default ([ADR 0030](docs/adr/0030-research-knowledge-model.md)) | Done |
+| User-defined relation types | Relations are a fixed list today (`SUPPORTS`, `OPPOSES`, `CITES`, …, `monk-vault/src/types.rs`); allow any `UPPER_SNAKE` name in a type file, or keep the list closed so queries and views can rely on it | Before phase 7's agent tools |
 | Sync (ADR 0010) | Git and file-sync tools first, then P2P CRDT (Loro or Automerge over iroh) vs CRDT from the start | Start of phase 5 |
 
 ## Risks

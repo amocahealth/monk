@@ -3,7 +3,8 @@
 //!
 //! ```text
 //! (:Note {id, path, title, tags, aliases, body, frontmatter, hash, props_hash,
-//!         word_count, type, indexed_at, p_<property>...})
+//!         word_count, type, base_blocks, callouts, footnotes, highlights,
+//!         former_ids, indexed_at, p_<property>...})
 //! (:Tag {name})
 //! (:Missing {name})            // a [[link]] target with no note yet
 //! (:Type {name})               // a note type in use (`type: Book`)
@@ -13,6 +14,9 @@
 //! (:Task {id, note_id, ordinal, line, text, status, mark, due, scheduled,
 //!         start, done, block})
 //! (:Note)-[:LINKS_TO {kind, heading, alias, via, order, block}]->(:Note|:Missing|:File)
+//!                                // kind: link | embed | cite (`[@key]`)
+//! (:Note)-[:SUPPORTS|OPPOSES|ANSWERS|CITES|USES|PRODUCED|DERIVED_FROM|SAME_AS|IN_FIELD
+//!          {via, locator}]->(:Note)  // typed edges (ADR 0030), from relation properties and citations
 //! (:Note)-[:HAS_BLOCK]->(:Block)
 //! (:Note)-[:TAGGED]->(:Tag)
 //! (:Note)-[:OF_TYPE]->(:Type)
@@ -28,7 +32,7 @@
 //! Semantic search (docs/adr/0012; `semantic.rs`), derived from the vault:
 //! (:Chunk {id, note_id, ordinal, heading, text, line, hash, embedding})
 //! (:Note)-[:HAS_CHUNK]->(:Chunk)
-//! (:Note)-[:SUGGESTED_LINK {score, status}]->(:Note)  // status: open | applied | dismissed
+//! (:Note)-[:SUGGESTED_LINK {score, status, rank}]->(:Note)  // status: open | applied | dismissed
 //! (:Meta {key: 'embed', model, dim})  // the model the chunks were embedded with
 //! The vector index `chunk_embedding` is created with the model's dimension.
 //!

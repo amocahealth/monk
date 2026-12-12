@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 700" width="1100" height="700" role="img" aria-labelledby="title desc">
   <title id="title">The harness graph's schema</title>
-  <desc id="desc">Note is the centre. Vault projection: Note LINKS_TO Note, Missing or File; Note TAGGED Tag; Note OF_TYPE Type; Note HAS_BLOCK Block; Note ON_DAY Date; Note HAS_TASK Task, and Task DUE_ON Date; Canvas CONTAINS Note, File or Missing. Semantic search: Note HAS_CHUNK Chunk, and Note SUGGESTED_LINK Note. Working memory: Note MENTIONS Entity; Observation ABOUT Entity; Observation FROM Note or Session.</desc>
+  <desc id="desc">Note is the centre. Vault projection: Note LINKS_TO Note, Missing or File; Note TAGGED Tag; Note OF_TYPE Type; Note HAS_BLOCK Block; Note ON_DAY Date; Note HAS_TASK Task, and Task DUE_ON Date; Canvas CONTAINS Note, File or Missing. Not drawn: typed relation edges between notes (SUPPORTS, OPPOSES, ANSWERS, CITES, USES, PRODUCED, DERIVED_FROM, SAME_AS, IN_FIELD), derived from relation properties and citations; CANVAS_EDGE; Meta nodes. Semantic search: Note HAS_CHUNK Chunk, and Note SUGGESTED_LINK Note. Working memory: Note MENTIONS Entity; Observation ABOUT Entity; Observation FROM Note or Session.</desc>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
     .h { font-size: 19px; font-weight: 700; }
@@ -105,11 +105,15 @@
   <text class="j" x="930" y="300">Not drawn:</text>
   <text class="j" x="930" y="318">CANVAS_EDGE between</text>
   <text class="j" x="930" y="334">what two cards show;</text>
-  <text class="j" x="930" y="350">Meta nodes (versions).</text>
-  <text class="j" x="930" y="380">Small text under a</text>
-  <text class="j" x="930" y="396">label is its unique key,</text>
-  <text class="j" x="930" y="412">the merge key for</text>
-  <text class="j" x="930" y="428">relate push.</text>
+  <text class="j" x="930" y="350">Meta nodes (versions);</text>
+  <text class="j" x="930" y="366">typed Note to Note</text>
+  <text class="j" x="930" y="382">edges (SUPPORTS,</text>
+  <text class="j" x="930" y="398">OPPOSES, CITES, ...)</text>
+  <text class="j" x="930" y="414">from relation properties.</text>
+  <text class="j" x="930" y="444">Small text under a</text>
+  <text class="j" x="930" y="460">label is its unique key,</text>
+  <text class="j" x="930" y="476">the merge key for</text>
+  <text class="j" x="930" y="492">relate push.</text>
 
   <!-- legend -->
   <rect class="p" x="40" y="660" width="16" height="16" rx="8"/><text class="j" x="62" y="673">vault projection (monk index)</text>

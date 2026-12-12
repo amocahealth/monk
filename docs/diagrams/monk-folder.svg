@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 520" width="1060" height="520" role="img" aria-labelledby="title desc">
   <title id="title">What is in a vault's .monk folder</title>
-  <desc id="desc">Travels with the vault, through git or a sync tool: config.toml, types, snippets, bookmarks.toml, .gitignore, and agent with approvals.jsonl, memory.jsonl, sessions and pending. Stays on this machine and is git-ignored: graph (the Relate store, rebuildable), graph.serve.json (a running server's port and password), history (snapshots, not rebuildable), views, site and exports (generated pages), neo4j.env (secrets), workspace.json, trash.jsonl, app.lock and sync.lock.</desc>
+  <desc id="desc">Travels with the vault, through git or a sync tool: config.toml, types, snippets, bookmarks.toml, .gitignore, research with dismissed.toml (the contradictions and bridges you dismissed), and agent with approvals.jsonl, memory.jsonl, sessions and pending. Stays on this machine and is git-ignored: graph (the Relate store, rebuildable), graph.serve.json (a running server's port and password), history (snapshots, not rebuildable), views, site and exports (generated pages), cache (lookup answers, disposable), neo4j.env (secrets), workspace.json, trash.jsonl, app.lock, sync.lock and *.tmp (partial writes).</desc>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
     .h { font-size: 19px; font-weight: 700; }
@@ -34,8 +34,9 @@
   <text class="d" x="68" y="218">note types, one TOML file each</text>
   <text class="f" x="68" y="244">snippets/</text>
   <text class="d" x="68" y="262">CSS snippets for the app</text>
-  <text class="f" x="68" y="288">bookmarks.toml</text>
-  <text class="f" x="68" y="320">.gitignore</text>
+  <text class="f" x="68" y="288">bookmarks.toml  .gitignore</text>
+  <text class="f" x="68" y="320">research/dismissed.toml</text>
+  <text class="d" x="270" y="320">dismissed contradictions, bridges</text>
   <text class="f" x="68" y="352">agent/</text>
   <path class="tr" d="M80,360 V438 M80,372 H92 M80,394 H92 M80,416 H92 M80,438 H92"/>
   <text class="f" x="98" y="376">approvals.jsonl</text>
@@ -71,8 +72,8 @@
   <rect class="warn" x="657" y="239" width="62" height="17" rx="8"/><text class="tag" x="688" y="252" text-anchor="middle" style="fill:#c62828">SECRET</text>
   <text class="d" x="729" y="252">Neo4j credentials</text>
 
-  <text class="f" x="574" y="284">views/ site/ exports/</text>
-  <text class="d" x="752" y="284">generated pages</text>
+  <text class="f" x="574" y="284">views/ site/ exports/ cache/</text>
+  <text class="d" x="806" y="284">generated pages, lookup answers</text>
 
   <text class="f" x="574" y="316">workspace.json</text>
   <text class="d" x="697" y="316">the app's tabs and recent notes</text>

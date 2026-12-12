@@ -8,7 +8,7 @@ in `.monk/graph` is one vault's, mostly derived from it; the memory store in
 the user's data folder holds what you promote from every vault, and can be
 backed up to Neo4j ([below](#long-term-memory-the-memory-store-mirrored-to-neo4j)).
 
-![The harness graph's schema: Note at the centre, linked to Tag, Type, Missing, File, Block, Date, Task and Canvas (the vault projection), Chunk and SUGGESTED_LINK (semantic search), and Entity, Observation and Session (the agent's working memory).](diagrams/harness-schema.svg)
+![The harness graph's schema: Note at the centre, linked to Tag, Type, Missing, File, Block, Date, Task and Canvas (the vault projection, with typed relation edges such as SUPPORTS and CITES between notes), Chunk and SUGGESTED_LINK (semantic search), and Entity, Observation and Session (the agent's working memory).](diagrams/harness-schema.svg)
 
 ## Identity
 
@@ -243,4 +243,4 @@ Not in either graph, and not vault notes:
 | File | Holds |
 |---|---|
 | `<vault>/.monk/research/dismissed.toml` | Keys of the contradictions and bridges dismissed in the app or with `monk bridges --dismiss`; a dismissed one is listed again only with `--all` or **Show dismissed** |
-| `<vault>/.monk/cache/lookup/<blake3>.json` | Answers of DOI, arXiv, PubMed, ISBN, Wikidata and MeSH lookups, by request URL; delete the folder to ask again. Git ignores `.monk/cache/` |
+| `<vault>/.monk/cache/lookup/<blake3>.json` | Answers of DOI, arXiv, PubMed, ISBN, Wikidata and MeSH lookups, named by a BLAKE3 hash of the request's `Accept` header and URL; delete the folder to ask again. Git ignores `.monk/cache/` |

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 760" width="1060" height="760" role="img" aria-labelledby="title desc">
   <title id="title">Monk's crates and what each depends on</title>
-  <desc id="desc">Two binaries sit on top: monk-desktop depends on monk-app and monk-editor; monk-cli depends on monk-app, monk-publish and monk-git. monk-app depends on monk-agent, monk-view and monk-research. monk-agent depends on monk-memory. monk-publish depends on monk-view and monk-editor. monk-memory and monk-view depend on monk-graph. monk-graph depends on monk-vault and monk-embed. monk-git depends on monk-vault. monk-research and monk-editor depend on monk-vault. monk-vault and monk-embed depend on monk-core.</desc>
+  <desc id="desc">Two binaries sit on top: monk-desktop depends on monk-app and monk-editor; monk-cli depends on monk-app, monk-publish and monk-git. monk-app depends on monk-agent, monk-view, monk-research and monk-lsp. monk-agent depends on monk-memory. monk-publish depends on monk-view and monk-editor. monk-memory and monk-view depend on monk-graph. monk-graph depends on monk-vault and monk-embed. monk-git depends on monk-vault. monk-research and monk-editor depend on monk-vault. monk-vault, monk-embed and monk-lsp depend on monk-core. Outside programs Monk drives: relate, the Claude Messages API, the Neo4j Query API, git, headless Chromium, language servers (trusted folders only) and lookup services (only on request).</desc>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
     .h { font-size: 19px; font-weight: 700; }
@@ -49,6 +49,8 @@
   <path class="e" d="M250,228 L520,228 L520,524 L645,524 L645,534"/>
   <path class="e" d="M540,564 L502,564"/>
   <path class="e" d="M752,404 L800,404 L800,612 L530,612 L530,582 L502,582"/>
+  <path class="e" d="M40,212 L24,212 L24,652 L36,652"/>
+  <path class="e" d="M250,652 L286,652"/>
 
   <!-- row 6: binaries -->
   <rect class="app" x="40" y="96" width="210" height="56" rx="8"/>
@@ -105,10 +107,13 @@
   <!-- row 0 -->
   <rect class="found" x="290" y="624" width="210" height="56" rx="8"/>
   <text class="n" x="304" y="648">monk-core</text>
-  <text class="j" x="304" y="668">Note, NoteId, Link, Config</text>
+  <text class="j" x="304" y="668">Note, Link, Config, identifiers</text>
+  <rect class="app" x="40" y="624" width="210" height="56" rx="8"/>
+  <text class="n" x="54" y="648">monk-lsp</text>
+  <text class="j" x="54" y="668">language server client</text>
 
   <!-- outside programs -->
-  <rect class="panel" x="815" y="96" width="220" height="352" rx="10"/>
+  <rect class="panel" x="815" y="96" width="220" height="480" rx="10"/>
   <text class="pt" x="833" y="124">Outside programs</text>
   <text class="pi" x="833" y="144">Monk drives these; none is linked in.</text>
   <text class="pm" x="833" y="176">relate</text>
@@ -124,6 +129,12 @@
   <text class="pi" x="833" y="386">monk-git, opt-in per vault</text>
   <text class="pm" x="833" y="412">headless Chromium</text>
   <text class="pi" x="833" y="430">monk-publish, PDF export only</text>
+  <text class="pm" x="833" y="460">language servers</text>
+  <text class="pi" x="833" y="478">rust-analyzer and others, stdio</text>
+  <text class="pi" x="833" y="494">monk-lsp, trusted folders only</text>
+  <text class="pm" x="833" y="524">lookup services</text>
+  <text class="pi" x="833" y="542">DOI, PubMed, OpenAlex, Wikidata</text>
+  <text class="pi" x="833" y="558">monk-research, only when you ask</text>
 
   <!-- legend -->
   <rect class="bin" x="40" y="712" width="14" height="14" rx="3"/><text class="j" x="60" y="724">binary</text>

@@ -9,7 +9,7 @@ rust-version = "1.101"
 # Monk is proprietary software of AMOCA Inc. (LICENSE, docs/adr/0024).
 authors = ["AMOCA Inc."]
 license = "LicenseRef-Proprietary"
-repository = "https://github.com/amocahealth/monk-note"
+repository = "https://github.com/amocahealth/monk"
 publish = false
 
 [workspace.dependencies]

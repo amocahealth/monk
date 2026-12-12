@@ -58,3 +58,10 @@ directory.
   the failure is not shown as an error.
 - The repository URL (`github.com/amocahealth/monk-note`) is unchanged; moving
   it is a separate decision.
+
+## Update (2026-12-12)
+
+The repository moved to `github.com/amocahealth/monk`; GitHub redirects the
+old `monk-note` address. `Cargo.toml`'s `repository`, the README and
+`docs/install.md` use the new one. The folder name of an existing checkout
+does not matter.

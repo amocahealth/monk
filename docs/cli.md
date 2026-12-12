@@ -481,9 +481,9 @@ gives lower similarities: try `--min 0.3`). `--link N` shows the
 `same_as: [[...]]` write for suggestion N and writes it with `--apply`;
 `--dismiss N` stops suggesting it.
 
-## `monk concepts` / `monk concepts lookup <NOTE> [--pick N [--apply]]`
+## `monk concepts [list]` / `monk concepts lookup <NOTE> [--pick N [--apply]]`
 
-`monk concepts` lists every concept and field with its fields (or the
+`monk concepts` (or `monk concepts list`) lists every concept and field with its fields (or the
 field its links put it in), Wikidata and MeSH ids and `same_as` links.
 
 `lookup` searches Wikidata (`wbsearchentities`, then each item's MeSH id,
@@ -547,7 +547,7 @@ code blocks and comments are left out.
 Prints the path of a random note; `--open` opens it with the system's
 default app.
 
-## `monk map [NOTE] [-d DEPTH] [--tags] [--tag T] [--folder F] [--query NAME] [-f html|mermaid|json] [-o PATH] [--open]`
+## `monk map [NOTE] [-d DEPTH] [--limit N] [--tags] [--tag T] [--folder F] [--query NAME] [-f html|mermaid|json] [-o PATH] [--open]`
 
 (With `--cites`, the citation graph: see below.)
 
@@ -850,7 +850,7 @@ before the text: everything after the first word is the query.
 Lists note pairs whose meaning is close (the mean of their chunk vectors
 scores at least `--min-score`, default `[embed] suggest_min_score` = 0.8) and
 that are not linked either way, numbered best first, at most `--per-note`
-for each note:
+(default 3) for each note and `-l` (default 20) in all:
 
 ```
   1. 0.85  Write the types guide → Welcome to Monk
@@ -907,7 +907,7 @@ many stale links would go and which notes would be archived; with it, it
 writes all of that in one transaction. Bodies go only with `--with-body` or
 `bodies = true`. Needs no Neo4j.
 
-## `monk recall <CYPHER> [-p NAME=VALUE]... [-l N] [--neo4j]`
+## `monk recall <CYPHER> [-p/--param NAME=VALUE]... [-l N] [--neo4j]`
 
 Runs a query against long-term memory, opened read-only (a write is
 refused), and prints rows as JSON lines, at most `-l` rows (default
@@ -919,8 +919,9 @@ refused), and prints rows as JSON lines, at most `-l` rows (default
 `status`: where the memory store is, this vault's name in memory, per vault
 how many notes are promoted, how many archived and when it last promoted,
 and when the store was last backed up. `path`: the store's folder.
-`snapshot`: a copy of the store in one file,
-`<data dir>/memory/snapshots/<time>.rl` (`relate clone`).
+`snapshot`: a copy of the store in one file, in a `snapshots/` folder next
+to the store (`<data dir>/memory/snapshots/<time>.rl` unless `[memory] store`
+moves it; `relate clone`).
 
 ## `monk memory backup [--apply]`
 
