@@ -1,6 +1,8 @@
 # 0030. A research knowledge model: sources, claims, evidence, data and concepts
 
-- Status: Proposed
+- Status: Accepted (2026-12-12, built). The update at the end supersedes
+  decision items 4 (a seventh identifier, `mesh`) and 5 (which services
+  the lookups call).
 - Date: 2026-12-12
 
 ## Context

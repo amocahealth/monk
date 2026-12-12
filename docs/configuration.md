@@ -6,7 +6,7 @@ loudly. Relative paths are relative to the vault root.
 
 ```toml
 [vault]
-attachments_folder = "/"     # where new attachments go, unless .obsidian/app.json says: / root, ./ note's folder, ./sub, or a folder
+attachments_folder = ""      # where new attachments go, unless .obsidian/app.json says: "" or / root, ./ note's folder, ./sub, or a folder
 
 [graph]
 relate_bin = "relate"        # name on PATH (else the copy a package bundles in ../lib/monk/), or a path

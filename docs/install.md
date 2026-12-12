@@ -1,13 +1,17 @@
 # Install
 
 Three ways to get Monk: a release package, a package you build yourself, or
-a build from source. Every package holds the desktop app (`monk-app`), the
-`monk` CLI and a bundled copy of [Relate](https://relatedb.ai).
+a build from source. Every package holds the desktop app (`monk-app`) and
+the `monk` CLI, and bundles [Relate](https://relatedb.ai): the release
+packages always, the Arch Linux package when a `relate` is found at build
+time.
 
 ## From a release
 
-Each tagged version on the
-[releases page](https://github.com/amocahealth/monk-note/releases) carries:
+No version has been released yet: the release workflow is written but has
+not run (PLAN.md, phase 4.5). Until then, build a package or build from
+source (below). Each tagged version will carry, on the
+[releases page](https://github.com/amocahealth/monk-note/releases):
 
 - an Ubuntu/Debian `.deb` (amd64);
 - a macOS `.dmg` (Apple silicon);

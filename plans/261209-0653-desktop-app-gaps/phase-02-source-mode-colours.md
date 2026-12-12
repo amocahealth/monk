@@ -14,6 +14,11 @@ dependencies: []
 > tree-sitter and draws its own lines, so the transparent-textarea overlay
 > below is not built. What is left is the engine-drawn view (PLAN.md,
 > phase 4.5).
+>
+> **Update (2026-12-12):** the engine-drawn view exists, as the code editor's
+> view (PLAN.md phase 4.6, `monk-desktop` code view on `CodeEditor`). Notes
+> move onto it once Vim runs on `CodeEditor`; that work is phase 2 of
+> [the code editor remainder plan](../261212-code-editor-remainder/plan.md).
 
 ## Goal
 

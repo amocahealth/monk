@@ -1,10 +1,12 @@
 # Commands
 
-Every `monk` command on one page, grouped by job. The full reference, with
-every flag and an example for each, is [cli.md](cli.md).
+Every `monk` command on one page, grouped by job, with its most used flags.
+The full reference, with every flag, its default and an example for each, is
+[cli.md](cli.md).
 
-Commands that change files show what they would do first. Add `--apply` to
-write it.
+Commands that change your notes show what they would do first. Add `--apply`
+to write it. `--dismiss` (on `suggest-links` and `bridges`) is the
+exception: it writes only Monk's own state, at once.
 
 ## Set up and index
 
@@ -12,7 +14,7 @@ write it.
 |---|---|
 | `monk init [PATH] [--preset research]` | Make a folder a Monk vault (creates `.monk/`), optionally with a type pack |
 | `monk index [--full]` | Scan the vault and update the harness graph incrementally (`--full` rewrites everything, e.g. after an upgrade) |
-| `monk watch` | Index, then re-index automatically as you edit notes |
+| `monk watch [--debounce MS]` | Index, then re-index automatically as you edit notes |
 | `monk stats` | Notes, tags, links, missing links |
 | `monk doctor` | Check `relate`, the vault, long-term memory and its Neo4j backup, the embedding model, and the agent's model server and credentials |
 | `monk app` | Open the desktop app on the vault ([app.md](app.md)) |
@@ -27,8 +29,8 @@ write it.
 | `monk attachments [--orphans]` | Files that are not notes, and which notes use them |
 | `monk outline <NOTE>` | A note's headings as a tree |
 | `monk random [--open]` | A random note |
-| `monk map [NOTE]` | Interactive mind map and graph views (offline HTML), or a Mermaid mind map / JSON; filter by `--tag`, `--folder` or a saved `--query`; `--cites` for the citation, co-citation or coupling graph |
-| `monk canvas <FILE> [-f html]` | What a `.canvas` shows, or the canvas as an offline page |
+| `monk map [NOTE] [-d DEPTH] [-f html\|mermaid\|json] [-o PATH] [--open]` | Interactive mind map and graph views (offline HTML), or a Mermaid mind map / JSON; filter by `--tag`, `--folder` or a saved `--query`; `--cites` for the citation, co-citation or coupling graph |
+| `monk canvas <FILE> [-f html\|json] [-o PATH] [--open]` | What a `.canvas` shows, or the canvas as an offline page |
 | `monk base <FILE> [--view V] [--block N] [-f table\|json\|csv]` | A `.base` database view, or a note's ` ```base ` block, with summaries and groups |
 
 ## Write and organise
@@ -43,7 +45,7 @@ write it.
 | `monk fix-links [--apply]` | Show (then, with `--apply`, write) fixes for links that use a renamed note's old name |
 | `monk mv <NOTE\|PATH> <TO> [--apply]` | Move or rename a note, attachment or folder and fix every link to it |
 | `monk rm <NOTE\|PATH> [--apply]` | Move a note or file to `.trash/` |
-| `monk trash list` / `restore <PATH> [--apply]` | What is in `.trash/`; put a file back |
+| `monk trash list` / `restore <PATH> [--to PATH] [--apply]` | What is in `.trash/`; put a file back |
 | `monk history <NOTE>` | Earlier versions of a note (`.monk/history/`) |
 | `monk restore <NOTE> <VERSION> [--apply]` | Put an earlier version back |
 | `monk merge <INTO> <FROM> [--apply]` | Merge one note into another and point its links there |
@@ -66,12 +68,12 @@ More: [research.md](research.md).
 
 | Command | What it does |
 |---|---|
-| `monk import bib <FILE> [--apply]` | Import a BibTeX, BibLaTeX or CSL-JSON library as `Source` and `Author` notes; a work the vault has only gets its empty fields filled |
+| `monk import bib <FILE> [--into FOLDER] [--apply]` | Import a BibTeX, BibLaTeX or CSL-JSON library as `Source` and `Author` notes; a work the vault has only gets its empty fields filled |
 | `monk cite <ID> [--apply]` | Add or fill a `Source` from a DOI, arXiv id, PubMed id or ISBN (network on this command only, cached) |
 | `monk contradictions [--all]` | Claims and hypotheses whose evidence disagrees, most severe first |
 | `monk provenance <NOTE>` | A claim's balance and the tree of evidence, results, datasets and sources behind it |
-| `monk bridges [--min X] [--link N [--apply]]` | Alike concepts and claims in distant fields, and notes sharing a Wikidata or MeSH id; accept one as `same_as` |
-| `monk concepts [lookup <NOTE> [--pick N --apply]]` | Concepts with their fields and ids; find a concept's Wikidata and MeSH ids |
+| `monk bridges [--min X] [--link N [--apply]] [--dismiss N]` | Alike concepts and claims in distant fields, and notes sharing a Wikidata or MeSH id; accept one as `same_as`, or dismiss it |
+| `monk concepts [list]` / `lookup <NOTE> [--pick N --apply]` | Concepts with their fields and ids; find a concept's Wikidata and MeSH ids |
 
 ## Agent
 
@@ -79,11 +81,11 @@ More: [agent.md](agent.md).
 
 | Command | What it does |
 |---|---|
-| `monk ask "<QUESTION>"` | Ask the agent about your notes; answers cite them, and any change waits for your approval |
-| `monk chat` | A conversation with the agent, saved as a session |
+| `monk ask "<QUESTION>" [--thinking]` | Ask the agent about your notes; answers cite them, and any change waits for your approval |
+| `monk chat [--thinking]` | A conversation with the agent, saved as a session |
 | `monk mcp` | Serve Monk's tools to other agents (Claude Code, ...) over MCP; their writes wait for `monk proposals review` |
 | `monk proposals [review]` | Writes that MCP clients proposed: list them, or approve, edit or reject each |
-| `monk eval [--only ID]` | Score the agent on a fixed question set (citations and required terms) |
+| `monk eval [--only ID] [--set FILE]` | Score the agent on a fixed question set (citations and required terms) |
 | `monk model fetch` / `status` | Download the local embedding model once (30 MB, checked against pinned digests) |
 
 ## Long-term memory
@@ -92,8 +94,8 @@ More: [memory.md](memory.md).
 
 | Command | What it does |
 |---|---|
-| `monk promote [SCOPE] [--tag/--folder/--id/--query] [--apply]` | Copy curated notes into long-term memory (a local store shared by your vaults), with provenance |
-| `monk recall <CYPHER> [-p K=V] [--neo4j]` | Read-only query across every vault's long-term memory (or its Neo4j backup) |
+| `monk promote [SCOPE] [--tag/--folder/--id/--query] [--with-body] [--apply]` | Copy curated notes into long-term memory (a local store shared by your vaults), with provenance |
+| `monk recall <CYPHER> [-p K=V] [-l N] [--neo4j]` | Read-only query across every vault's long-term memory (or its Neo4j backup) |
 | `monk memory status` / `path` / `snapshot` | What each vault has promoted and the last backup; where the store is; a one-file copy of it |
 | `monk memory backup [--apply]` / `restore --from-neo4j [--apply]` | Copy long-term memory to the Neo4j backup, or pull it back (the replaced store is kept) |
 
@@ -101,9 +103,9 @@ More: [memory.md](memory.md).
 
 | Command | What it does |
 |---|---|
-| `monk git init` / `status` / `commit` / `log` / `restore` / `pull` / `push` / `sync` | Built-in git, opt-in; pulls are reviewed and written like any Monk edit |
+| `monk git init` / `status` / `commit [-m MSG]` / `log [NOTE]` / `restore <NOTE> <REV>` / `pull` / `push` / `sync` | Built-in git, opt-in; pulls are reviewed and written like any Monk edit |
 | `monk conflicts` / `resolve <COPY> --keep original\|copy\|both [--apply]` | Find and settle sync-tool conflict copies |
-| `monk import notion\|logseq\|anytype <PATH> [--apply]` | Import another app's export: links, properties, types, journals and attachments follow |
-| `monk publish [-o DIR] [--all]` | Static site (pages, backlinks, graph, search) from `publish: true` notes |
-| `monk export <NOTE> [--pdf]` | One note as a self-contained HTML page, or a PDF |
+| `monk import notion\|logseq\|anytype <PATH> [--into FOLDER] [--apply]` | Import another app's export: links, properties, types, journals and attachments follow |
+| `monk publish [-o DIR] [--all] [--open]` | Static site (pages, backlinks, graph, search) from `publish: true` notes |
+| `monk export <NOTE> [--pdf] [-o FILE] [--open]` | One note as a self-contained HTML page, or a PDF |
 | `monk export --bundle DIR \| --json FILE` | All notes (or `--folder`/`--tag`) as a Markdown bundle with attachments, link-checked, or as JSON |

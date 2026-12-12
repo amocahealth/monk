@@ -2,20 +2,31 @@
 
 A Monk vault is a folder of Markdown files plus a `.monk/` folder. If you
 already use Obsidian, your vault works unchanged. Of `.obsidian/`, Monk reads
-only `types.json` (property types), and writes it only to add a type a note
-type needs, after showing the change.
+`types.json` (property types), `app.json` (the attachments folder),
+`daily-notes.json` and the Periodic Notes plugin's `data.json` (periodic
+notes), `zk-prefixer.json` (unique notes) and `themes/` (in the app). It
+writes only `types.json`, to add a property type a note type needs, after
+showing the change.
 
 ```
 my-vault/
 ├── .monk/
 │   ├── config.toml      # Monk settings (safe to commit)
 │   ├── types/           # note type definitions, Book.toml, ... (safe to commit)
-│   ├── .gitignore       # ignores graph/, views/, history/, the lock files, trash.jsonl, *.env and graph.serve.json
+│   ├── snippets/        # CSS snippets for the app (safe to commit)
+│   ├── bookmarks.toml   # the app's bookmarks (safe to commit)
+│   ├── agent/           # approvals, remembered facts, sessions, MCP proposals (safe to commit)
+│   ├── research/        # dismissed.toml: contradictions and bridges you dismissed (safe to commit)
+│   ├── .gitignore       # ignores graph/, views/, history/, site/, exports/, cache/, the lock files, trash.jsonl, *.env, graph.serve.json, *.tmp and workspace.json
 │   ├── graph/           # Relate harness graph (derived, git-ignored)
 │   ├── graph.serve.json # while the app or `monk watch` runs: the graph server's port and password (0600, git-ignored)
 │   ├── views/           # maps written by `monk map` (git-ignored)
+│   ├── site/, exports/  # pages from `monk publish` and `monk export` (git-ignored)
+│   ├── cache/lookup/    # answers of DOI, PubMed, Wikidata and other lookups (git-ignored, disposable)
 │   ├── history/         # earlier note versions (git-ignored, ADR 0008)
+│   ├── workspace.json   # the app's tabs and recent notes (git-ignored)
 │   ├── trash.jsonl      # where trashed files came from (git-ignored)
+│   ├── app.lock         # one app window per vault (git-ignored)
 │   ├── sync.lock        # taken while a sync writes the graph (git-ignored)
 │   └── neo4j.env        # Neo4j credentials (git-ignored, optional)
 ├── .trash/              # deleted files, as in Obsidian (`monk rm`)
@@ -34,6 +45,7 @@ my-vault/
 | `[[Note#^block-id]]` | Link with `block` (to the note; the block is a `Block` node) |
 | `[[Note\|shown text]]` | Link with `alias`; inside a Markdown table write `[[Note\\|shown text]]` (the `\` escapes the table's `\|`) |
 | `![[Note]]` | `LINKS_TO {kind: 'embed'}` |
+| `[@key]`, `[see @key, p. 4]` | A Pandoc citation: `LINKS_TO {kind: 'cite'}` and a `CITES` edge to the note whose `citekey` is `key` (see [Citations](#citations)) |
 | `![[image.png]]`, `[[report.pdf]]`, `![](img/a.png)` | `LINKS_TO` a `File` node: any file that is not a note. A path relative to the note (`./a.png`, `../img/a.png`) is tried first |
 | `[text](Folder/Note.md)` | Link (relative `.md` paths only; anything with a scheme, such as `https://` or `mailto:`, is skipped). Spaces as `%20` (`[t](My%20Note.md#Some%20Part)`) or inside angle brackets (`[t](<My Note.md#Some Part>)`) |
 | `#tag`, `#area/health` | `TAGGED`; nested tags are kept as written, lower-cased |
@@ -142,6 +154,21 @@ Pandoc citations in the body are links to sources: `[@walker2017]`,
 `.bib` exported from Monk (or Zotero) still builds the document with
 `pandoc --citeproc`. A link target that starts with `@` is never an
 attachment.
+
+### Identifiers
+
+Seven properties hold scholarly and ontology identifiers: `doi`, `arxiv`,
+`pmid`, `isbn`, `orcid`, `wikidata` and `mesh`. Write them in any usual
+spelling (`https://doi.org/10.1038/NATURE04286`, `arXiv:2101.00001v2`,
+`PMID: 123`, an ISBN-10 with dashes); Monk compares them in one normalised
+form (`10.1038/nature04286`, `2101.00001` without its version, an ISBN as
+ISBN-13), so the same paper written twice, by hand or by an import, is one.
+The note keeps what you wrote.
+
+In long-term memory a note's entity key is its `entity_key` property if it
+has one, else its first identifier in the order above (`doi:10.1038/nature04286`),
+else `<type>:<title>`; so the same paper or concept merges across vaults
+([data-model.md](data-model.md#long-term-memory-the-memory-store-mirrored-to-neo4j)).
 
 ## Database views (`.base`)
 

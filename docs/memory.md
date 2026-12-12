@@ -129,7 +129,7 @@ RETURN node.key, score ORDER BY score DESC LIMIT 20
 ## Snapshots
 
 ```bash
-monk memory snapshot        # → <data dir>/memory/snapshots/<time>.rl
+monk memory snapshot        # → snapshots/<time>.rl next to the store (<data dir>/memory/snapshots/ by default)
 ```
 
 A snapshot is a `relate clone` of the store in one file, which `relate`

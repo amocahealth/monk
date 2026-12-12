@@ -25,8 +25,8 @@ each row below names the phase it lands in.
    CSP rule `map.html` follows.
 5. **Monk changes your files only through reviewed patches**
    ([ADR 0005](adr/0005-vault-edits-are-reviewed-patches.md)). Typing in the
-   app's editor is you writing, not Monk; it still saves atomically and
-   detects edits made outside the app (needs an ADR 0005 amendment, phase 4).
+   app's editor is you writing, not Monk; it still saves atomically,
+   hash-checked, with history, and detects edits made outside the app.
 
 ## Not copied, on purpose
 
@@ -104,8 +104,8 @@ Status: **done**, or the phase it is planned for.
 | Database views: table, cards/gallery, list | Bases | Sets | `.base` files evaluated over the vault ([ADR 0007](adr/0007-base-files-for-database-views.md)); `monk base <file>` prints table/JSON/CSV; the app draws each view and edits cells | done |
 | Kanban board, calendar views | Bases (kanban, 1.14), plugins | ✓ | Base view types `kanban` and `calendar`: groups and days evaluated, `monk base` prints them; the app draws the board (drag to regroup) and a month calendar | done |
 | Formulas and summaries in views | Bases | none | Formulas, Obsidian's built-in summaries and summary formulas, evaluated in Rust (ADR 0007) | done |
-| Editing cells writes back | Bases | ✓ | Cell edit = frontmatter patch | 4 |
-| Inline database in a note | Bases (` ```base `) | inline set | ` ```base ` blocks indexed on the note and run with `this` = the note (`monk base NOTE.md --block N`); rendered in notes in phase 4 | done / 4 |
+| Editing cells writes back | Bases | ✓ | Cell edit = frontmatter patch; a board drag changes only the group property | done |
+| Inline database in a note | Bases (` ```base `) | inline set | ` ```base ` blocks indexed on the note and run with `this` = the note (`monk base NOTE.md --block N`), drawn in the note in the app | done |
 | Collections (hand-picked, ordered) | none | ✓ | `Collection` notes with `items:` (`LINKS_TO {via, order}`) | done |
 | Dataview-style queries | plugin | none | `.base` for most; raw Cypher via `monk query` for the rest | done / 1.5 |
 
@@ -118,7 +118,7 @@ Status: **done**, or the phase it is planned for.
 | Quick switcher, command palette, custom hotkeys | ✓ | ✓ | Quick switcher (Ctrl/Cmd+O), command palette (Ctrl/Cmd+P), keys in `[app.hotkeys]` with conflicts reported | done |
 | Tabs, split panes, stacked tabs, workspaces | ✓ | partly | App: tabs, split right or down, stacked tabs, named workspaces; the layout is saved in `.monk/workspace.json` | done |
 | Bookmarks / favourites, pinned items, widgets | ✓ | ✓ | `.monk/bookmarks.toml`; sidebar widgets for bookmarks, pinned bases and recent notes | done |
-| Multiple vaults / spaces | ✓ | ✓ | Vault switcher; long-term memory links across vaults (`monk promote`, `monk recall`) | done / 4 |
+| Multiple vaults / spaces | ✓ | ✓ | Vault switcher (a window per vault; several in one window is phase 4.5); long-term memory links across vaults (`monk promote`, `monk recall`) | done / 4.5 |
 | Trash with restore | ✓ (`.trash/`) | ✓ (bin) | `monk rm` moves to `.trash/`; `monk trash list/restore` | done |
 
 ### Capture and periodic notes
@@ -130,7 +130,7 @@ Status: **done**, or the phase it is planned for.
 | Date pages (everything on a day) | plugin | ✓ | `Date` nodes; `monk day <date>` | done |
 | Templates with variables | ✓ (+ Templater) | ✓ | `{{title}}`, `{{date:FMT}}`, `{{time}}`, `{{type}}`, prompts, weekday placeholders | done |
 | Unique-note / zettel creator | ✓ | none | `monk new --zettel` | done |
-| Quick capture, global hotkey | none | widget | Capture box in the app and `monk capture`; tray icon and global capture key (`[app] capture_hotkey`) | done / 4 |
+| Quick capture, global hotkey | none | widget | Capture box in the app and `monk capture`; tray icon and global capture key (`[app] capture_hotkey`; on Wayland, a desktop shortcut to `monk capture` for now) | done / 4.5 |
 | Web clipper | ✓ | ✓ | Browser extension → local API → `Bookmark` note | 6 |
 | Audio recorder | ✓ | none | App | 6 |
 | Tasks with due dates, queries | plugin (Tasks) | ✓ (Task type) | `- [ ]` → `Task` nodes, `📅`/`due::` dates; `monk tasks`; `monk done` patch | done |
@@ -151,9 +151,9 @@ Status: **done**, or the phase it is planned for.
 |---|---|---|---|---|
 | Full-text search | ✓ | ✓ | `monk search`, the app's search; Relate full-text index for Cypher (`note_text`) | done |
 | Operators: `tag:` `path:` `file:` `line:` `section:` `task:` `[prop:value]`, regex, `-`, `OR` | ✓ | filters | Obsidian's syntax, evaluated over the notes (`monk search`, app) | done |
-| Saved and embedded searches | ✓ | sets | Bases, ` ```query ` blocks | 1.5 / 4 |
+| Saved and embedded searches | ✓ | sets | Bases and saved Cypher queries (done); ` ```query ` blocks in notes (planned) | done / planned |
 | Semantic search | plugins | none | Local embeddings + Relate vector index (`monk search --semantic`, ADR 0012) | done |
-| Ask questions with citations | plugins | none | `monk ask` | 3 |
+| Ask questions with citations | plugins | none | `monk ask`, `monk chat` and the app's agent panel | done |
 
 ### History, safety and privacy
 
@@ -183,19 +183,21 @@ Status: **done**, or the phase it is planned for.
 |---|---|---|---|---|
 | Plugins | ✓ (JS) | none | WASM plugins, capability-scoped (read, propose patches, add views/commands), no network by default | 6 |
 | Local API | plugin | ✓ (local API + MCP) | `monk mcp` (done); loopback HTTP API with a token (6) | done / 6 |
-| URI scheme / deep links | ✓ | ✓ | `monk://open?vault=…&note=…` | 4 |
+| URI scheme / deep links | ✓ | ✓ | `monk://open?vault=…&note=…` (registered by the Linux packages; macOS and Windows bundles not yet built) | done / 4.5 |
 | Themes, CSS snippets | ✓ | light/dark | Marine and Classic built in; Obsidian's theme store in the app (variables only); system, light or dark; accent; zoom; `.monk/snippets/*.css`, refused if they load anything | done |
-| Desktop (Linux, macOS, Windows) | ✓ | ✓ | `monk-app`, Dioxus over the system webview ([app.md](app.md)) | done / 4 |
+| Desktop (Linux, macOS, Windows) | ✓ | ✓ | `monk-app`, Dioxus over the system webview ([app.md](app.md)); Linux packages built, macOS and Windows bundles not yet (phase 4.5) | done / 4.5 |
 | Mobile | ✓ | ✓ | Dioxus mobile: capture, read, edit | 6 |
 
 ### Beyond both
 
 | Feature | Monk |
 |---|---|
-| A Claude agent that reads freely and writes only through approved patches | 3 |
+| A Claude agent that reads freely and writes only through approved patches; Claude Code (a subscription), the Messages API, or a local model server | done |
 | Cypher over your vault (`monk query`) | done |
 | Long-term memory across vaults and years (local Relate store, Neo4j backup) | done |
-| Working memory attached to notes, surviving renames | done (identity) / 3 |
+| Working memory attached to notes, surviving renames | done |
+| Research: sources, citations, claims and evidence, contradictions, provenance, bridges between fields ([research.md](research.md)) | done / 7 |
+| A code editor with language servers; any folder opens as a project ([code-editor.md](code-editor.md)) | done / 4.6 |
 
 ## Native versions of popular Obsidian plugins
 
@@ -206,33 +208,12 @@ Status: **done**, or the phase it is planned for.
 | Tasks | `Task` nodes, `monk tasks`, task base views |
 | Calendar, Periodic Notes | Daily/weekly/monthly notes, calendar base view |
 | Kanban | `kanban` base view |
-| Excalidraw | Canvas with drawing cards |
+| Excalidraw | Canvas with drawing cards (phase 6) |
 | Obsidian Git | Built-in git (`monk git`, done) |
 | Omnisearch, Smart Connections | Full-text + semantic search, agent |
 
-## Decisions to make first
+## Decisions and order of work
 
-Each gets an ADR before its code. 0006–0010 are decided (see
-[adr/](adr/README.md)); 0007 evaluates `.base` views in Rust rather than
-compiling them to Cypher.
-
-| ADR | Question | Recommendation | Needed by |
-|---|---|---|---|
-| 0006 | Where type definitions and property types live | `.monk/types/<Type>.toml` for types; read `.obsidian/types.json` for property value types and write it back when a type is set, so Obsidian shows the same types | Start of 1.5 |
-| 0007 | Database view format | Obsidian `.base` (YAML), same semantics; Monk-only view types (`kanban`, `calendar`) as extra view kinds Obsidian skips. Check the current `.base` spec when implementing | 1.5 |
-| 0008 | History store | BLAKE3 content-addressed snapshots in `.monk/history/`, git-ignored, retention by age and size; git stays optional | 1.5 |
-| 0009 | App shell and editor | **Decided:** Dioxus over the system webview, a Rust block editor, no TypeScript ([ADR 0009](adr/0009-dioxus-desktop-app.md)) | done |
-| 0010 | Sync and collaboration | **Decided:** git and file-sync tools first, pulls written as reviewed edits; P2P with a CRDT gets its own ADR ([ADR 0010](adr/0010-sync-with-git-and-file-sync-tools.md)) | done |
-| 0011 | Plugin runtime | WASM components on wasmtime, capability-based | Start of 6 |
-
-## Order of work
-
-1. Finish phase 1 (block refs and attachments move to 1.5).
-2. **Phase 1.5, knowledge model:** properties → types → bases → templates,
-   daily notes, tasks, dates → search operators → history, trash, `monk mv` →
-   canvas, import/export. All headless, all testable from the CLI.
-3. Phase 2 (Neo4j) and phase 3 (agent) as planned. The agent gets the new
-   commands as tools, so it can fill bases, file tasks and use types.
-4. **Phase 4, the app:** the editor and panes on top of the same core.
-5. **Phase 5:** sync, collaboration, publish.
-6. **Phase 6:** plugins, mobile, clipper, the remaining long tail.
+Each hard-to-reverse decision has an ADR before its code; the index is
+[adr/README.md](adr/README.md). The order of the work, and what is done, is
+[PLAN.md](../PLAN.md).

@@ -1,7 +1,7 @@
 # 0026. Any folder opens as a project; language servers run only in trusted folders
 
-- Status: Accepted. Projects are built; the trust prompt comes with the
-  language servers it guards (PLAN.md, the code editor phase).
+- Status: Accepted (built: projects, and the trust prompt the language
+  servers ask before they start).
 - Date: 2026-12-12
 
 ## Context

@@ -26,8 +26,8 @@ with a new one.
 | [0023](0023-rust-editor-engine.md) | Source mode runs on a Rust editor engine: a rope, cursors, undo and tree-sitter Markdown | Accepted |
 | [0024](0024-product-identity-and-license.md) | "Monk" by AMOCA Inc.: proprietary licence, bundle and keychain id `com.amoca.monk` (migrated) | Accepted |
 | [0025](0025-obsidian-themes-and-appearance.md) | Obsidian themes apply through their variables; theme, mode, zoom and layout are app-wide | Accepted |
-| [0026](0026-projects.md) | Any folder opens as a project, its state kept outside it; language servers run only in trusted folders | Accepted (to be built) |
+| [0026](0026-projects.md) | Any folder opens as a project, its state kept outside it; language servers run only in trusted folders | Accepted |
 | [0027](0027-code-intelligence.md) | Code is coloured by tree-sitter in Rust; language servers over LSP; extensions from Open VSX, used declaratively | Accepted |
 | [0028](0028-claude-code-provider.md) | The agent can run as Claude Code under its own sign-in (a subscription), with only Monk's MCP tools; `auto`, the default, picks it when signed in | Accepted |
 | [0029](0029-relate-first-memory-neo4j-backup.md) | Long-term memory is a local Relate store shared by the user's vaults; Neo4j is an optional backup, remote over TLS | Accepted |
-| [0030](0030-research-knowledge-model.md) | A research knowledge model: a type pack, typed relations from link properties, citekeys, identifier keys, network only on request | Proposed |
+| [0030](0030-research-knowledge-model.md) | A research knowledge model: a type pack, typed relations from link properties, citekeys, identifier keys, network only on request | Accepted |

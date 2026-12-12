@@ -123,7 +123,7 @@ what lands there belongs to the vault and travels with it; the rest is this
 machine's state and is git-ignored (`monk git init` also lists it in
 `.git/info/exclude`).
 
-![Inside .monk/: config.toml, types/, snippets/, bookmarks.toml and agent/ travel with the vault; graph/, graph.serve.json, history/, neo4j.env, generated pages, workspace.json, trash.jsonl and the lock files stay on this machine.](diagrams/monk-folder.svg)
+![Inside .monk/: config.toml, types/, snippets/, bookmarks.toml, research/dismissed.toml and agent/ travel with the vault; graph/, graph.serve.json, history/, neo4j.env, generated pages, the lookup cache, workspace.json, trash.jsonl and the lock files stay on this machine.](diagrams/monk-folder.svg)
 
 Two things in the local half need care:
 
@@ -135,4 +135,10 @@ Two things in the local half need care:
   (written with mode `0600`). Both are git-ignored; keep them that way.
 
 Everything else local is derived or disposable: `graph/` is rebuilt by
-`monk index`, and `views/`, `site/` and `exports/` are pages Monk generated.
+`monk index`, `views/`, `site/` and `exports/` are pages Monk generated, and
+`cache/lookup/` holds answers of DOI, PubMed, Wikidata and other lookups
+(delete it to ask again).
+
+`research/dismissed.toml` travels with the vault: it lists the
+contradictions and bridges you dismissed, so another machine does not show
+them again.

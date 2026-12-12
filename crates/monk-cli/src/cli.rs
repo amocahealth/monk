@@ -318,8 +318,9 @@ pub(crate) enum Cmd {
         format: types::ReportFormat,
     },
     /// List tasks (`- [ ]` items), soonest due first. QUERY takes
-    /// `status:todo|done|in_progress|cancelled|open|all` (default open),
-    /// `due:DATE`, `due:before:DATE`, `due:after:DATE`, `due:none`,
+    /// `status:todo|done|in_progress|cancelled|other|open|all` (default
+    /// open), `due:DATE`, `due:before:DATE`, `due:after:DATE` (DATE is
+    /// `YYYY-MM-DD`, `today`, `tomorrow` or `yesterday`), `due:none`,
     /// `due:any`, `path:FOLDER` and words the task must contain.
     Tasks {
         query: Vec<String>,
@@ -378,7 +379,8 @@ pub(crate) enum Cmd {
         #[arg(long)]
         write: bool,
     },
-    /// Check the toolchain, the vault and the optional Neo4j server.
+    /// Check the toolchain, the vault, the memory store and its Neo4j
+    /// backup, the embedding model and the agent's credentials.
     Doctor,
     /// Built-in git: commit, history, reviewed pulls, push (docs/adr/0010).
     Git {

@@ -26,6 +26,14 @@ long-term memory, and the user promotes the ones they pick.
 - Link suggestions already show the review pattern to copy: `monk suggest-links`
   with `--pick`, `--apply`, `--dismiss`.
 
+> **Update (2026-12-12):** long-term memory is now a local Relate store
+> ([ADR 0029](../../docs/adr/0029-relate-first-memory-neo4j-backup.md)).
+> `monk_memory::promote` writes it in one transaction (`MemoryStore`,
+> `store.rs`); there is no `relate push` on promotion any more, and Neo4j is
+> only a backup. Read "Neo4j" below as "the memory store". Dismissals go
+> to `<data dir>/memory/dismissed.json`, beside the store, since memory is
+> shared by every vault.
+
 ## Decision
 
 Record in PLAN.md's open-questions table: **default stays "nothing"**;
@@ -42,19 +50,19 @@ need an ADR.
 2. `monk promote --suggest [-n 20]`: a ranked list with the reasons
    ("12 backlinks, unchanged for 90 days"). `--pick 1,3` runs the normal
    promote dry run on those ids; `--apply` pushes. `--dismiss 2` keeps a note
-   off later lists (`.monk/memory/dismissed.json`).
+   off later lists (`<data dir>/memory/dismissed.json`).
 3. Agent rationale (optional, after the baseline): `monk promote --suggest
    --explain` asks the agent for a one-line reason per candidate. It sends
    only titles and excerpts, as the agent does already.
 4. Docs: `docs/memory.md` ("Suggestions"), `docs/cli.md`, `docs/configuration.md`,
-   README command table.
+   `docs/commands.md`.
 
 ## Tests
 
 - Scoring is deterministic on `examples/vault` (a snapshot of the ranked ids).
 - Promoted and dismissed notes never appear.
-- `--pick` without `--apply` changes nothing in Neo4j (the existing
-  promotion test harness).
+- `--pick` without `--apply` changes nothing in the memory store (the
+  existing promotion tests in `crates/monk-memory/tests/memory.rs`).
 
 ## Success criteria
 

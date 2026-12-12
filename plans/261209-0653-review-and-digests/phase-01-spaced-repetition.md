@@ -43,7 +43,7 @@ review session (not per card), so Monk and Obsidian read the same cards.
    the plugin's documented examples.
 3. Graph: `(:Card {id, note, kind, due, interval, ease})-[:IN]->(:Note)`,
    rebuilt by `monk index` from the notes. Add the label to `schema.rs` and
-   `docs/data-model.md` (not promoted to Neo4j, so no uniqueness constraint
+   `docs/data-model.md` (not promoted to the memory store, so no uniqueness constraint
    unless that changes).
 4. Scheduling: the plugin's SM-2 variant (ease starts at 250), so schedules
    match; isolate it behind one function for a later FSRS option.
