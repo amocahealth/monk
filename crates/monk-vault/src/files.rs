@@ -432,7 +432,7 @@ impl Vault {
     }
 
     /// A note's current text and its hash.
-    fn read_note(&self, note: &Note) -> Result<(String, String), EditError> {
+    pub(crate) fn read_note(&self, note: &Note) -> Result<(String, String), EditError> {
         let path = self.note_path(&note.path)?;
         let text = fs::read_to_string(&path).map_err(|e| io_err(&path, e))?;
         let hash = hash_bytes(text.as_bytes());

@@ -27,6 +27,8 @@ pub enum Section {
     Embeddings,
     /// Built-in git.
     Git,
+    /// Long-term memory: what it holds, its backups and their schedule.
+    Memory,
     /// CSS snippets; no config keys of its own.
     Appearance,
     /// The code editor's language servers and trusted folders
@@ -45,6 +47,7 @@ impl Section {
         Section::Ai,
         Section::Embeddings,
         Section::Git,
+        Section::Memory,
         Section::Appearance,
         Section::Code,
         Section::About,
@@ -71,6 +74,7 @@ impl Section {
             Section::Ai => "AI",
             Section::Embeddings => "Embeddings",
             Section::Git => "Git",
+            Section::Memory => "Memory",
             Section::Appearance => "Appearance",
             Section::Code => "Code",
             Section::About => "About",
@@ -123,7 +127,7 @@ const fn s(
     }
 }
 
-use Section::{Ai, Editor, Embeddings, General, Git, Graph};
+use Section::{Ai, Editor, Embeddings, General, Git, Graph, Memory};
 
 /// Every key the settings view shows, in page order.
 pub const SETTINGS: &[Setting] = &[
@@ -336,6 +340,36 @@ pub const SETTINGS: &[Setting] = &[
         "git.auto_commit_minutes",
         "Auto-commit (minutes)",
         "Commit changes this often; 0 turns it off.",
+    ),
+    s(
+        Memory,
+        "memory.vault",
+        "Name in memory",
+        "This vault's name in long-term memory. Empty: the folder's name.",
+    ),
+    s(
+        Memory,
+        "memory.bodies",
+        "Promote bodies",
+        "Promote note bodies too. Off: titles, tags, properties and links only.",
+    ),
+    s(
+        Memory,
+        "memory.backup_every_hours",
+        "Back up every (hours)",
+        "While Monk runs: to Neo4j if a backup is set up, else a snapshot. 0 turns it off.",
+    ),
+    s(
+        Memory,
+        "memory.keep_snapshots",
+        "Snapshots kept",
+        "Older snapshots are removed after each new one. 0 keeps them all.",
+    ),
+    s(
+        Memory,
+        "memory.allow_remote",
+        "Back up to another machine",
+        "Let the Neo4j backup be on another machine, over TLS only.",
     ),
 ];
 

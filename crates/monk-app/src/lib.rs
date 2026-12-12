@@ -27,11 +27,13 @@ pub mod handoff;
 pub mod layout;
 pub mod lsp;
 pub mod mcp;
+pub mod memory;
 pub mod panes;
 pub mod pdf;
 pub mod project;
 pub mod props;
 pub mod recent;
+pub mod refactor;
 pub mod report;
 pub mod research;
 pub mod settings;
@@ -82,6 +84,9 @@ pub enum AppError {
     /// A harness graph query or write failed.
     #[error(transparent)]
     Graph(#[from] monk_graph::GraphError),
+    /// Long-term memory failed: the store, a promotion or a backup.
+    #[error(transparent)]
+    Memory(#[from] monk_memory::MemoryError),
     /// The request does not make sense; the text says why.
     #[error("{0}")]
     Invalid(String),
@@ -223,6 +228,10 @@ pub struct App {
     notes: RwLock<Vec<Note>>,
     /// The vault's other files (attachments, canvases), from the last scan.
     files: RwLock<Vec<String>>,
+    /// What the harness graph holds, as this app last wrote it, so a sync
+    /// does not read every note back (docs/adr/0034); `None` until the
+    /// first sync, and after an error.
+    graph_state: std::sync::Mutex<Option<monk_graph::GraphState>>,
 }
 
 impl App {
@@ -260,6 +269,7 @@ impl App {
             sglang: std::sync::Mutex::new(None),
             notes: RwLock::new(scan.notes),
             files: RwLock::new(scan.files),
+            graph_state: std::sync::Mutex::new(None),
         };
         app.sync_graph();
         if app.config.agent.is_sglang() && app.config.sglang.autostart {
@@ -294,6 +304,7 @@ impl App {
             sglang: std::sync::Mutex::new(None),
             notes: RwLock::new(scan.notes),
             files: RwLock::new(scan.files),
+            graph_state: std::sync::Mutex::new(None),
         })
     }
 
@@ -365,6 +376,44 @@ impl App {
         Ok(changed)
     }
 
+    /// Bring the scan up to date with the paths of one watcher batch,
+    /// reading only those files, and sync the graph. A batch that cannot be
+    /// applied file by file (lost events, a folder, a project) re-scans.
+    /// Returns the notes whose content changed, appeared or disappeared.
+    pub fn refresh_batch(&self, batch: &monk_vault::Batch) -> Result<Vec<String>, AppError> {
+        let folder = |p: &Path| p.extension().is_none() || self.root.join(p).is_dir();
+        if batch.rescan || self.is_project() || batch.paths.iter().any(|p| folder(p)) {
+            return self.refresh();
+        }
+        let rels: Vec<String> = batch.paths.iter().map(|p| slash_path(p)).collect();
+        let reloaded = {
+            let mut notes = self.notes.write().unwrap_or_else(|e| e.into_inner());
+            let before: std::collections::HashMap<String, String> = rels
+                .iter()
+                .filter_map(|r| notes.iter().find(|n| &n.path == r))
+                .map(|n| (n.path.clone(), n.hash.clone()))
+                .collect();
+            let mut files = self.files.write().unwrap_or_else(|e| e.into_inner());
+            let r = self.vault.reload_paths(&mut notes, &mut files, &rels);
+            for issue in &r.issues {
+                eprintln!("monk: skipped {}: {}", issue.path.display(), issue.error);
+            }
+            let mut changed: Vec<String> = r
+                .read
+                .iter()
+                .filter(|p| {
+                    let now = notes.iter().find(|n| &n.path == *p).map(|n| &n.hash);
+                    before.get(*p) != now
+                })
+                .cloned()
+                .collect();
+            changed.extend(r.removed);
+            changed
+        };
+        self.sync_graph();
+        Ok(reloaded)
+    }
+
     fn sync_graph(&self) {
         let Some(relate) = &self.relate else { return };
         // One sync at a time across processes (the CLI, `monk watch`).
@@ -372,15 +421,26 @@ impl App {
         let notes = self.notes().clone();
         let files = self.files.read().unwrap_or_else(|e| e.into_inner()).clone();
         let (canvases, _) = monk_vault::canvas::load_all(&self.vault, &files, &notes);
+        let mut state = self.graph_state.lock().unwrap_or_else(|e| e.into_inner());
         for attempt in 1..=3u64 {
-            match monk_graph::sync_vault_with(relate, &notes, &canvases, false) {
+            let synced = (|| {
+                let s = match state.as_mut() {
+                    Some(s) => s,
+                    None => state.insert(monk_graph::GraphState::read(relate)?),
+                };
+                monk_graph::sync_state(relate, &notes, &canvases, false, s)
+            })();
+            match synced {
                 Ok(_) => return,
-                Err(e) if e.is_retryable() && attempt < 3 => {
-                    thread::sleep(Duration::from_millis(250 * attempt));
-                }
                 Err(e) => {
-                    eprintln!("monk: graph sync failed (the app keeps working): {e}");
-                    return;
+                    // What the graph holds is no longer known for sure.
+                    *state = None;
+                    if e.is_retryable() && attempt < 3 {
+                        thread::sleep(Duration::from_millis(250 * attempt));
+                    } else {
+                        eprintln!("monk: graph sync failed (the app keeps working): {e}");
+                        return;
+                    }
                 }
             }
         }
@@ -416,7 +476,7 @@ impl App {
                     };
                     let mut paths: BTreeSet<String> =
                         batch.paths.iter().map(|p| slash_path(p)).collect();
-                    match app.refresh() {
+                    match app.refresh_batch(&batch) {
                         Ok(changed) => paths.extend(changed),
                         Err(e) => eprintln!("monk: re-scan failed: {e}"),
                     }

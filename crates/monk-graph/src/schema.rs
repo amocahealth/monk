@@ -10,14 +10,18 @@
 //! (:Type {name})               // a note type in use (`type: Book`)
 //! (:Date {day})                // a day (`YYYY-MM-DD`) something is on
 //! (:Block {id, note_id, block_id, line, text})  // `^id` in a note
+//! (:Heading {id, note_id, text, level, line, ordinal})  // `## Goals`; id `<note id>#<text>`
 //! (:File {path, name, ext})     // an attachment a note links or embeds
 //! (:Task {id, note_id, ordinal, line, text, status, mark, due, scheduled,
 //!         start, done, block})
-//! (:Note)-[:LINKS_TO {kind, heading, alias, via, order, block}]->(:Note|:Missing|:File)
-//!                                // kind: link | embed | cite (`[@key]`)
+//! (:Note)-[:LINKS_TO {kind, heading, alias, via, order, block, line, section}]->(:Note|:Missing|:File)
+//!                                // kind: link | embed | cite (`[@key]`); section: the Heading id the link is under
+//! (:Note)-[:REFERS_TO {kind, via, line}]->(:Heading|:Block)  // the exact target of `[[x#Goals]]`, `[[x#^id]]`
 //! (:Note)-[:SUPPORTS|OPPOSES|ANSWERS|CITES|USES|PRODUCED|DERIVED_FROM|SAME_AS|IN_FIELD
 //!          {via, locator}]->(:Note)  // typed edges (ADR 0030), from relation properties and citations
 //! (:Note)-[:HAS_BLOCK]->(:Block)
+//! (:Note)-[:HAS_HEADING]->(:Heading)
+//! (:Heading)-[:PARENT]->(:Heading)   // the outline: the nearest heading above of a lower level
 //! (:Note)-[:TAGGED]->(:Tag)
 //! (:Note)-[:OF_TYPE]->(:Type)
 //! (:Note)-[:ON_DAY {via}]->(:Date)  // daily note, date property, date link
@@ -60,6 +64,7 @@ pub const STATEMENTS: &[&str] = &[
     "CREATE CONSTRAINT date_day IF NOT EXISTS FOR (d:Date) REQUIRE d.day IS UNIQUE",
     "CREATE CONSTRAINT task_id IF NOT EXISTS FOR (t:Task) REQUIRE t.id IS UNIQUE",
     "CREATE CONSTRAINT block_id IF NOT EXISTS FOR (b:Block) REQUIRE b.id IS UNIQUE",
+    "CREATE CONSTRAINT heading_id IF NOT EXISTS FOR (h:Heading) REQUIRE h.id IS UNIQUE",
     "CREATE CONSTRAINT file_path IF NOT EXISTS FOR (f:File) REQUIRE f.path IS UNIQUE",
     "CREATE CONSTRAINT canvas_path IF NOT EXISTS FOR (c:Canvas) REQUIRE c.path IS UNIQUE",
     "CREATE CONSTRAINT chunk_id IF NOT EXISTS FOR (c:Chunk) REQUIRE c.id IS UNIQUE",

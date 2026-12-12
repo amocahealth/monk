@@ -21,14 +21,15 @@ pub mod schema;
 pub mod semantic;
 pub mod serve;
 mod sync;
+pub mod vfs;
 pub mod working;
 
 pub use index::{IndexError, IndexOutcome, index_vault, index_vault_full};
 pub use program::{BUNDLED_DIR, program};
 pub use relate::{Params, Relate, Row, clone_store};
 pub use sync::{
-    INDEX_VERSION, PROP_PREFIX, RENAME_SIMILARITY, SyncReport, sync_vault, sync_vault_full,
-    sync_vault_with,
+    GraphState, INDEX_VERSION, PROP_PREFIX, RENAME_SIMILARITY, SyncReport, sync_state, sync_vault,
+    sync_vault_full, sync_vault_with,
 };
 
 use std::fs::{self, File, OpenOptions};

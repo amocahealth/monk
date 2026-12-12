@@ -10,14 +10,13 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
-monk-core.workspace = true
+monk-core = { workspace = true, features = ["keychain"] }
 monk-graph.workspace = true
 monk-embed.workspace = true
 monk-memory.workspace = true
 monk-vault.workspace = true
 blake3.workspace = true
 chrono.workspace = true
-keyring.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 serde.workspace = true

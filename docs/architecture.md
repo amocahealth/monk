@@ -21,7 +21,7 @@ are tested without them.
 |---|---|---|---|
 | `monk-core` | done | Plain data types, the config file, the user's data folder, the brand, and research identifiers (`ident`: `doi`, `arxiv`, `pmid`, `isbn`, `orcid`, `wikidata`, `mesh`, normalised, and the memory keys made from them) | Do I/O beyond the config file and the data folder's paths |
 | `monk-vault` | done | Read Markdown into `Note`s and resolve links | Write to the vault |
-| `monk-graph` | done | Drive `relate`, own the harness schema, sync, queries; composable packs: build, check, compose ([packs.md](packs.md)) | Interpolate values into Cypher |
+| `monk-graph` | done | Drive `relate`, own the harness schema, sync, queries; the live vault (`vfs/live.rs`: per-file projection) and Cypher write-back (`vfs/writeback.rs`, `vfs/roundtrip.rs`; [vfs.md](vfs.md)); composable packs: build, check, compose ([packs.md](packs.md)) | Interpolate values into Cypher; write vault-derived data except from the files |
 | `monk-view` | done | Render a map subgraph as offline HTML (mind map and graph views), Mermaid or JSON; lay it out (force-directed, deterministic) for the app's graph view | Load anything from the network; query the graph itself |
 | `monk-git` | done | Built-in git: commits, history, pulls planned with `merge-tree` and written as `FileOp`s, push | Let git write the working tree; commit to a vault where git is not enabled |
 | `monk-publish` | done | Static site from `publish: true` notes; single-note HTML/PDF export | Load anything remote; show a note that is not published |
@@ -68,6 +68,11 @@ which holds `.monk/sync.lock` from the scan to the end of the write:
    old bodies read from the graph. All of this, schema statements included,
    runs in **one Relate transaction**: either the whole sync applies or none of
    it does.
+   `monk watch` and the app run the same sync per change: `LiveVault` keeps
+   the parsed notes and the graph's state in memory, reads again only the
+   files a watcher batch names, and writes them in one transaction
+   (`sync_state`). A `Meta.stamp` tells them when another writer has been
+   there, and they read the graph again.
 4. If the store has no working memory but `.monk/agent/` has logs (a deleted
    or rebuilt store), the logs are replayed into it
    ([ADR 0013](adr/0013-working-memory-storage.md)). With an embedder set up,

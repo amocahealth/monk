@@ -50,6 +50,8 @@ pub(crate) struct StartNote(pub Option<String>);
 
 /// How often expired toasts are cleared.
 const TOAST_TICK: Duration = Duration::from_millis(500);
+/// How often the window asks whether a memory backup is due.
+const MEMORY_TICK: Duration = Duration::from_secs(600);
 /// How often the window looks for `monk://` links handed to it.
 pub(crate) const LINK_TICK: Duration = Duration::from_millis(400);
 
@@ -102,6 +104,27 @@ pub fn App() -> Element {
                 for url in handoff.take(s.app.root()) {
                     actions::follow_link(&s, ui, &recent, &url, false);
                 }
+            }
+        }
+    });
+    // Scheduled backups of long-term memory ([memory] backup_every_hours):
+    // asked now and then; the library decides whether one is due, and a
+    // `monk watch` doing the same is skipped by its lock.
+    let s_memory = s.clone();
+    use_future(move || {
+        let s = s_memory.clone();
+        async move {
+            if s.app.is_project() || s.app.config().memory.backup_every_hours == 0 {
+                return;
+            }
+            loop {
+                let app = s.app.clone();
+                match ai::off_thread(move || app.memory_backup_if_due()).await {
+                    Some(Ok(Some(done))) => ui.toast(done, false),
+                    Some(Err(e)) => ui.error(format!("scheduled memory backup failed: {e}")),
+                    _ => {}
+                }
+                tokio::time::sleep(MEMORY_TICK).await;
             }
         }
     });
@@ -431,6 +454,8 @@ fn Modals() -> Element {
         Modal::Plan => rsx! { Shade { research::PlanDialog {} } },
         Modal::Import(tab) => rsx! { Shade { research::ImportDialog { start: tab } } },
         Modal::NewReport => rsx! { Shade { reports::NewReport {} } },
+        Modal::Rename(what) => rsx! { Rename { what } },
+        Modal::Promote(preview) => rsx! { Promote { preview } },
         Modal::Menu { x, y, block } => rsx! { BlockMenu { x, y, block } },
     }
 }
@@ -579,6 +604,106 @@ fn NewNote() -> Element {
                         }
                     }
                 },
+            }
+        }
+    }
+}
+
+/// Rename a note (a vault path, so it can move too) or a heading. Enter
+/// shows the plan, with every link that follows, for review.
+#[component]
+fn Rename(what: crate::state::Renaming) -> Element {
+    use crate::state::Renaming;
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let (title, start, label) = match &what {
+        Renaming::Note(path) => (
+            "Rename or move note".to_owned(),
+            path.trim_end_matches(".md").to_owned(),
+            "New path of the note, without .md",
+        ),
+        Renaming::Heading { text, .. } => (
+            format!("Rename heading {text}"),
+            text.clone(),
+            "New text of the heading",
+        ),
+    };
+    let mut to = use_signal(|| start.clone());
+    rsx! {
+        Shade {
+            div { class: "modal-title", "{title}" }
+            input {
+                class: "modal-input",
+                r#type: "text",
+                initial_value: "{start}",
+                "aria-label": "{label}",
+                onmounted: move |e| async move { _ = e.set_focus(true).await; },
+                oninput: move |e| to.set(e.value()),
+                onkeydown: move |e| {
+                    if e.key() != Key::Enter {
+                        return;
+                    }
+                    e.prevent_default();
+                    let new = to.peek().trim().to_owned();
+                    if new.is_empty() {
+                        return;
+                    }
+                    let plan = match &what {
+                        Renaming::Note(path) => s.app.plan_rename_note(path, &new),
+                        Renaming::Heading { path, text } => s.app.plan_rename_heading(path, text, &new),
+                    };
+                    match plan {
+                        Ok(plan) => actions::research::review(ui, plan),
+                        Err(e) => ui.error(e.to_string()),
+                    }
+                },
+            }
+            p { class: "muted", "Links to it are rewritten. You review every change first." }
+        }
+    }
+}
+
+/// Promote the open note to long-term memory: what the dry run found,
+/// then **Promote** writes it in one transaction (docs/memory.md).
+#[component]
+fn Promote(preview: monk_app::memory::PromotePreview) -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let mut modal = ui.modal;
+    let what = match preview.outcome {
+        "new" => "It is not in long-term memory yet: it will be added.",
+        "kept" => "The copy in memory is newer than this note: it is kept as it is.",
+        _ => "It is in long-term memory: the copy there will be updated.",
+    };
+    let bodies = match preview.bodies {
+        true => "Its title, tags, properties, links and body go.",
+        false => "Its title, tags, properties and links go; not its body ([memory] bodies).",
+    };
+    let staged = format!(
+        "With {} entit(ies), {} tag(s) and {} link(s).",
+        preview.entities, preview.tags, preview.links
+    );
+    let path = preview.path.clone();
+    rsx! {
+        Shade {
+            div { class: "modal-title", "Promote to long-term memory" }
+            p { "{preview.key}" }
+            p { class: "muted", "{what}" }
+            p { class: "muted", "{bodies} {staged}" }
+            div { class: "actions",
+                button { onclick: move |_| modal.set(Modal::None), "Cancel" }
+                if preview.outcome != "kept" {
+                    button {
+                        onclick: move |_| {
+                            modal.set(Modal::None);
+                            match s.app.promote(&path) {
+                                Ok(done) => ui.toast(done, false),
+                                Err(e) => ui.error(e.to_string()),
+                            }
+                        },
+                        "Promote"
+                    }
+                }
             }
         }
     }

@@ -513,11 +513,15 @@ to the open vault, and the welcome screen's **For research** box adds them
 when it makes a folder a vault.
 
 **The right panel** has eleven panes for the open note:
-- **Backlinks.**
+- **Backlinks**, grouped by what they reach: links to the whole note
+  first, then links to each heading (`[[Note#Heading]]`) in outline order,
+  then links to a heading the note no longer has, marked "no such heading".
 - **Links**: outgoing, including links in properties, and ones to notes not
   created yet.
 - **Mentions**: places that name the note without linking to it.
-- **Outline**: click a heading to go there.
+- **Outline**: click a heading to go there. Its **Rename** button renames
+  the heading and rewrites every `[[Note#Heading]]` and `(Note.md#Heading)`
+  that points at it.
 - **Tags**: click one to search for it.
 - **Bookmarks.**
 - **History**: saved versions. Pick one to see what restoring it would
@@ -531,6 +535,15 @@ when it makes a folder a vault.
   it; a claim's or hypothesis's balance, evidence and provenance; what a
   piece of evidence supports or opposes; what answers a question; a
   concept's ids and bridges; for any other note, its citations.
+
+**Renames keep links true** ([ADR 0034](adr/0034-vfs-native-vault.md)).
+*Rename or move this note* (command palette) takes a new vault path, so
+`Archive/Old idea` moves the note too. Renaming a note or a heading shows
+the plan first: the move and every note whose links are rewritten, as
+diffs. Nothing is written until you apply it, and then each file is
+hash-checked and saved to the history first. When notes were renamed
+outside Monk, *Fix links to notes renamed outside Monk* plans the same
+rewrites for links that still use an old name (like `monk fix-links`).
 
 **The agent panel** (Ctrl/Cmd+Shift+A) is the same agent as `monk ask`,
 with the same tools and limits ([agent.md](agent.md)). Type a question and
@@ -676,8 +689,6 @@ and scheduled in the plans it links:
   language servers ([code-editor.md](code-editor.md));
 - git in the app: status, a sync button and auto-commit while it runs (the
   Git settings page is used by `monk watch` for now);
-- long-term memory in the app: a Memory page in Settings, and promote from
-  a note;
 - PDF highlights made into `Claim` or `Evidence` notes;
 - audio, video, `.ipynb` and data files opened on their own from the file
   list.

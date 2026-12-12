@@ -19,6 +19,7 @@
 pub mod context;
 pub mod deliver;
 mod error;
+pub mod mcp;
 pub mod mission;
 pub mod plan;
 pub mod run;

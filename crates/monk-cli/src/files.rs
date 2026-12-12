@@ -8,7 +8,7 @@ use crate::LOCK_RETRIES;
 use crate::print::{print_patches, print_renames, when};
 use anyhow::{Context, Result, bail};
 use monk_core::Config;
-use monk_graph::{IndexOutcome, Relate, index_vault, queries};
+use monk_graph::{Relate, index_vault, queries};
 use monk_vault::{Applied, FileOp, FixPlan, Patch, Resolver, TRASH_DIR, Target, Vault};
 
 /// Links in the vault that still use a renamed note's old name.
@@ -26,8 +26,12 @@ pub(crate) fn plan_fixes(
 
 /// Point at `monk fix-links` when links use old names. Returns how many
 /// notes have them.
-pub(crate) fn old_name_hint(vault: &Vault, relate: &Relate, o: &IndexOutcome) -> Result<usize> {
-    let n = plan_fixes(vault, relate, &o.notes)?.patches.len();
+pub(crate) fn old_name_hint(
+    vault: &Vault,
+    relate: &Relate,
+    notes: &[monk_core::Note],
+) -> Result<usize> {
+    let n = plan_fixes(vault, relate, notes)?.patches.len();
     if n > 0 {
         println!(
             "{n} note(s) link to a renamed note by its old name; `monk fix-links` shows the fix"
@@ -41,7 +45,7 @@ pub(crate) fn fix_links(root: &Path, relate: &Relate, apply: bool) -> Result<()>
     // Index first: renames since the last index must be known, and the plan
     // must be made from the files as they are now.
     let outcome = index_vault(&vault, relate, LOCK_RETRIES)?;
-    print_renames(&outcome);
+    print_renames(&outcome.report.renamed, &outcome.report.edited_renames);
     let plan = plan_fixes(&vault, relate, &outcome.notes)?;
     for s in &plan.skipped {
         eprintln!("warning: skipped {}: {}", s.path, s.reason);
@@ -81,7 +85,7 @@ pub(crate) fn fix_links(root: &Path, relate: &Relate, apply: bool) -> Result<()>
 pub(crate) fn reindex(vault: &Vault, relate: &Relate) {
     match index_vault(vault, relate, LOCK_RETRIES) {
         Ok(o) => {
-            print_renames(&o);
+            print_renames(&o.report.renamed, &o.report.edited_renames);
             println!("re-indexed {} notes", o.notes.len());
         }
         Err(e) => eprintln!("warning: re-index failed ({e}); run `monk index`"),
@@ -437,5 +441,83 @@ pub(crate) fn restore_version(
         },
     }
     reindex(&vault, relate);
+    Ok(())
+}
+
+/// `--param NAME=VALUE` values: JSON when they parse, else text.
+pub(crate) fn query_params(raw: &[String]) -> Result<monk_graph::Params> {
+    let mut params = monk_graph::Params::new();
+    for p in raw {
+        let Some((name, value)) = p.split_once('=') else {
+            bail!("--param {p:?}: give NAME=VALUE");
+        };
+        let value = serde_json::from_str(value)
+            .unwrap_or_else(|_| serde_json::Value::String(value.to_owned()));
+        params.insert(name.trim().trim_start_matches('$').to_owned(), value);
+    }
+    Ok(params)
+}
+
+/// `monk query --write`: try the write, show it as file edits (or why it
+/// does not round-trip), and apply it with `--apply` (docs/vfs.md).
+pub(crate) fn query_write(
+    root: &Path,
+    relate: &Relate,
+    cypher: &str,
+    params: &monk_graph::Params,
+    apply: bool,
+) -> Result<()> {
+    let vault = Vault::open(root)?;
+    // The plan reads lines and links from the graph: bring it up to date.
+    index_vault(&vault, relate, LOCK_RETRIES)?;
+    let scan = vault.scan()?;
+    let plan =
+        monk_graph::vfs::plan_write(&vault, &scan.notes, &scan.files, relate, cypher, params)?;
+    if plan.graph_only {
+        // Working memory: the graph is where it lives (ADR 0013).
+        for row in relate.query(cypher, params)? {
+            println!("{}", serde_json::to_string(&row)?);
+        }
+        println!("{}", plan.summary());
+        return Ok(());
+    }
+    for line in monk_agent::approval::describe_plan(&plan.ops, &plan.patches).lines() {
+        println!("{line}");
+    }
+    for n in &plan.notices {
+        println!("note: {n}");
+    }
+    for r in &plan.refused {
+        println!("refused: {}: {}", r.element, r.reason);
+    }
+    println!("{}", plan.summary());
+    if !plan.is_applicable() {
+        if !plan.refused.is_empty() {
+            bail!("nothing written: see docs/vfs.md for the writes that round-trip");
+        }
+        return Ok(());
+    }
+    if !apply {
+        println!("run again with --apply to write it");
+        return Ok(());
+    }
+    let mut skipped = Vec::new();
+    for op in &plan.ops {
+        if let Applied::Skipped(why) = vault.apply_op(op)? {
+            skipped.push(format!("{}: {why}", monk_agent::approval::op_path(op)));
+        }
+    }
+    for p in &plan.patches {
+        if let Applied::Skipped(why) = vault.apply_patch(p)? {
+            skipped.push(format!("{}: {why}", p.path));
+        }
+    }
+    for s in &skipped {
+        eprintln!("not written: {s}");
+    }
+    reindex(&vault, relate);
+    if !skipped.is_empty() {
+        bail!("{} change(s) were not written", skipped.len());
+    }
     Ok(())
 }

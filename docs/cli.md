@@ -921,16 +921,28 @@ embedded with. Both work outside a vault.
 
 JSON counts: `notes`, `tags`, `missing`, `links`, `missing_links`.
 
-## `monk query <CYPHER> [--write]`
+## `monk query <CYPHER> [--param NAME=VALUE]... [--write [--apply]]`
 
 Runs one openCypher statement against the harness graph and prints one JSON
-object per row. It is **read-only** unless you pass `--write`. Vault-derived
-labels (`Note`, `Tag`, `Missing`) are overwritten by the next `monk index`, so
-writing to them is rarely useful.
+object per row. It is **read-only** unless you pass `--write`. `--param`
+gives a `$parameter`: `VALUE` is read as JSON when it parses (`5`, `true`,
+`["a","b"]`), else as text. Repeat it for more.
+
+`--write` writes **to your notes through the graph** ([vfs.md](vfs.md)).
+Monk first brings the graph up to date, then tries the statement in a
+transaction it rolls back. It shows what the statement changed as file
+edits (a diff, new notes, renames, trashes), or lists the changes that do
+not round-trip to Markdown and why. `--apply` writes the edits, hash-checked
+and with the old versions saved to `.monk/history/`, then re-indexes. A
+refused write exits with an error and writes nothing. A write that touches
+only the agent's working memory (`Entity`, `Observation`, `Session`) is
+written to the graph, as before.
 
 ```bash
 monk query "MATCH (m:Missing)<-[:LINKS_TO]-(n) RETURN m.name AS wanted, count(n) AS refs ORDER BY refs DESC LIMIT 10"
-monk query "MATCH (n:Note) WHERE NOT EXISTS { (n)--() } RETURN n.id AS orphan"
+monk query "MATCH (h:Heading {id: \$h})<-[r:REFERS_TO]-(n) RETURN n.id, r.line" --param 'h=Projects/Monk#Goals'
+monk query --write "MATCH (n:Note {id: 'Books/Dune'}) SET n.p_status = \$s" --param s=finished
+monk query --write --apply "MATCH (n:Note {id: 'Concepts/Second Brain'}) SET n.path = 'Concepts/Second brain (PKM).md'"
 ```
 
 ## `monk promote [SCOPE] [--tag T] [--folder F] [--id ID] [--query NAME] [--with-body] [--apply]`
@@ -945,6 +957,14 @@ many stale links would go and which notes would be archived; with it, it
 writes all of that in one transaction. Bodies go only with `--with-body` or
 `bodies = true`. Needs no Neo4j.
 
+With `--suggest [-n N]` it lists, numbered, the notes that look ready for
+long-term memory and why ("5 backlink(s), linked from 5 folders, type
+Book"), from the weights in `[memory.suggest]`; notes this vault has
+promoted and dismissed ones are left out. `--pick 1,3` runs the dry run
+above on those (`--apply` promotes them); `--dismiss 2` keeps them off
+later lists. Nothing is promoted by default
+([memory.md](memory.md#suggestions)).
+
 ## `monk recall <CYPHER> [-p/--param NAME=VALUE]... [-l N] [--neo4j]`
 
 Runs a query against long-term memory, opened read-only (a write is
@@ -952,14 +972,22 @@ refused), and prints rows as JSON lines, at most `-l` rows (default
 `[memory] row_limit`). `-p` values are read as JSON when they parse.
 `--neo4j` asks the Neo4j backup instead, in a read session.
 
-## `monk memory status | path | snapshot`
+## `monk memory status | path | snapshot | login`
 
 `status`: where the memory store is, this vault's name in memory, per vault
 how many notes are promoted, how many archived and when it last promoted,
-and when the store was last backed up. `path`: the store's folder.
+when the store was last backed up and where the backup's password comes
+from, the backup schedule and the snapshots. `path`: the store's folder.
 `snapshot`: a copy of the store in one file, in a `snapshots/` folder next
 to the store (`<data dir>/memory/snapshots/<time>.rl` unless `[memory] store`
-moves it; `relate clone`).
+moves it; `relate clone`); then only the newest `[memory] keep_snapshots`
+are kept.
+
+`login [--uri URI] [--user USER]`: saves the Neo4j backup's password in the
+OS keychain (account `neo4j-backup:<host>`), read from standard input and
+not shown at a terminal, and writes the address and user (never the
+password) to the env file: the vault's `.monk/neo4j.env` if it has one,
+else `<data dir>/memory/neo4j.env`.
 
 ## `monk memory backup [--apply]`
 
@@ -971,10 +999,11 @@ relationships the pushed notes no longer have, and records the time. A
 server on another machine must use TLS (`neo4j+s://`, `bolt+s://`,
 `https://`).
 
-## `monk memory restore --from-neo4j [--apply]`
+## `monk memory restore (--from-neo4j | --from-snapshot FILE) [--apply]`
 
-Pulls long-term memory from the Neo4j backup (`relate pull`) into a new
-store beside the memory store and prints what each holds. With `--apply`
+Pulls long-term memory from the Neo4j backup (`relate pull`), or copies a
+snapshot (`relate clone`), into a new store beside the memory store, checks
+it against the constraints and prints what each holds. With `--apply`
 the pulled store replaces the memory store, which is kept as
 `graph.before-restore-<time>`. Also how memory promoted into Neo4j before
 [ADR 0029](adr/0029-relate-first-memory-neo4j-backup.md) moves into the

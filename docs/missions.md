@@ -63,6 +63,26 @@ monk mission pack intro-qm -o intro-qm.rl   # its memory, as a pack
 | `monk mission deliver <ID> [--task T] [--again] [--force]` | Queue finished pieces as `create_note` proposals |
 | `monk mission pack <ID> -o OUT.rl [--force]` | The mission's memory as a composable pack |
 
+Ctrl-C during `monk mission run` stops it gracefully: no new task starts,
+and the running ones finish and are saved. Press it again to quit at once;
+the next `run` resumes either way.
+
+### From another agent
+
+`monk mcp` serves four mission tools beside the vault's
+([agent.md](agent.md#interfaces)), so Claude Code or an IDE agent can follow
+a mission:
+
+| Tool | What it does |
+|---|---|
+| `mission_list` | The vault's missions: id, status, title, template, tasks done |
+| `mission_status(id)` | What `monk mission status` prints: goal, plan approval, tokens, the task tree, the last events |
+| `mission_show(id, key)` | What `monk mission show` prints for a task, artifact, entity or fact |
+| `mission_deliver(id, task)` | Queues the finished pieces as `create_note` proposals, as `monk mission deliver` does; nothing is written until you approve them |
+
+Approving a plan and running it are not tools: both spend the token budget,
+so they stay with you (`monk mission plan --approve`, `monk mission run`).
+
 ## On disk
 
 A mission lives in `<vault>/.monk/missions/<id>/`:

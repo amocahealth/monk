@@ -7,9 +7,11 @@ along the way, record it in `docs/adr/`.
 **Where we are (2026-12-12):** phases 1.5, 2, 3 and 4 are built. Phase 1
 has one open item (the tie-break between notes that share a file name).
 Phase 4's exit check, a week of daily use, needs a person; phase 3's
-citation check and live eval scores wait on an API key. Phase 2.5's core is
-built (the memory store, promote, recall, backup and restore); what is left
-is the app side, the keychain and scheduled backups. Phase 4.6 has projects,
+citation check and live eval scores wait on an API key. Phase 2.5 is
+built (the memory store, promote and its suggestions, recall, backup and
+restore, the keychain, scheduled backups, the app's Memory page), and
+checked against a local Neo4j 2026.10; a remote backup over TLS has not
+been tried yet. Phase 4.6 has projects,
 language servers and the engine-drawn code view; extensions are next. Phase
 5's first half landed (built-in git with reviewed pulls, conflict copies,
 `monk publish`, `monk export`). Phase 7's first slice landed (ADR 0030): the
@@ -67,6 +69,16 @@ Goal: any Obsidian-style vault becomes a queryable graph in one command.
 - [x] Incremental edge rebuild (only notes whose resolution can change), for vaults over 10k notes
 - [ ] Ambiguous link names (two notes with the same file name): Monk picks the shortest path, then the first alphabetically; check Obsidian's tie-break (it may prefer the linking note's folder) and match it
 - [x] Benchmark on a 10k-note synthetic vault; target: full index under 5 s, no-op re-index under 1 s (4.33 s and 0.57 s, [development.md](docs/development.md#benchmark))
+
+VFS-native vault ([ADR 0034](docs/adr/0034-vfs-native-vault.md), [vfs.md](docs/vfs.md)): files stay the source of truth, the graph follows every change and takes writes:
+- [x] Headings in the graph: `(:Note)-[:HAS_HEADING]->(:Heading {id, text, level, line})-[:PARENT]->(:Heading)`, `REFERS_TO` from a heading or block link to the `Heading` or `Block`, `LINKS_TO.line` and `.section`; heading nodes kept by id across syncs, so links to a section survive edits elsewhere; `INDEX_VERSION` 8 *(the incremental equivalence test now compares four graphs: incremental, full, live with a kept state, and the live projector; 4 seeds × 25 random steps with headings and block links)*
+- [x] The live projector: `monk watch` and the app keep the vault parsed (`LiveVault`, `Vault::reload_paths`) and sync only the files a watcher batch names, with the graph's state kept in memory and a `Meta.stamp` to notice other writers *(10k notes: 111 ms per edit through `relate serve`, target 300 ms met; 965 ms by process; the app's batch path tested in `monk-app`)*
+- [x] Cypher write-back: `monk query --write [--apply] [--param]` runs the write in a transaction that is always rolled back (`Relate::dry_run`, process and serve), reads the change, and maps it through a closed round-trip table to reviewed file edits; everything else is refused with the reason, and nothing is written *(9 tests, one per table row and per refusal, by process and through `relate serve`; end to end on a copy of `examples/vault`: a rename with 3 backlink rewrites applied and re-indexed, a refused `SET n.word_count` left every file as it was. The dry run costs 5.3–5.5 s on 10k notes)*
+- [x] Refactoring as engine rules (`monk-vault/src/refactor.rs`): rename a note or a heading with every link rewritten (`[[N#Old]]`, `[t](N.md#Old)`, `[[#Old]]`), shared by the CLI, the agent and the write-back
+- [x] A rename made outside Monk queues a "fix links" proposal (`[vfs] on_rename = "propose"`, the default; `"off"` only says so); a stale queued proposal says why when reviewed
+- [x] The agent and `monk mcp`: `note_outline`, `read_section`, `rename_note`, `rename_heading`, `fix_links`, `graph_write`, all writes as reviewed proposals (`Proposal::Plan`) *(3 tool-level tests with real `relate`; 2 eval cases for section reads, not yet run live: no credentials here)*
+- [x] The app: rename a note or heading with the refactor preview, backlinks grouped by heading, the "fix links" prompt for external renames. Logic in `monk-app/src/refactor.rs` (a reviewed `Plan`: the move plus every rewritten note as diffs); palette *Rename or move this note* and *Fix links to notes renamed outside Monk*, a Rename button per Outline heading, Backlinks grouped by section with missing headings marked. Checked: `monk-app` test `renames_are_reviewed_plans_that_keep_links_true` (apply, then every link resolves), `dioxus-ssr` tests for the dialog, the Outline button and the grouped Backlinks. Not checked: clicking through it in the running app; a file-tree rename entry point (the palette is the way in for now)
+- [ ] Full index under 5 s again now that headings are projected (6.1 s by process, 7.4 s through `relate serve` on a loaded machine, 2026-12-12)
 
 **Exit criteria:** index a real 1k+-note Obsidian vault without errors, and
 `monk links`/`search` answers match what Obsidian shows.
@@ -180,11 +192,12 @@ another machine. **Decided:** [ADR 0029](docs/adr/0029-relate-first-memory-neo4j
 - [x] `monk memory snapshot` (`relate clone` into one `.rl` file), `monk memory path`, `monk memory status` with the last backup
 - [x] `monk doctor`: the memory store (where, how many notes from how many vaults) and the backup (transport, credentials, last run)
 - [x] Docs: memory, storage tiers, data model, architecture, configuration, CLI, README, diagrams; ADR 0003 superseded in part
-- [ ] Backup and restore checked against a real Neo4j 2026.x (the test exists, gated on `MONK_TEST_NEO4J_ENV`; not yet run: no Neo4j at hand on 2026-12-12)
-- [ ] The backup password in the OS keychain (`keyring`, as for API keys) instead of the env file
-- [ ] Long-term memory in the app: a Memory page in Settings (store, vaults, last backup, Back up now), and promote from a note's menu
-- [ ] Scheduled backups (`[memory] backup_every_hours`, run by the app and `monk watch`) and snapshot retention
-- [ ] `monk promote --suggest`: candidates for promotion (most linked, oldest evergreen, agent-proposed), reviewed like link suggestions
+- [x] Backup and restore checked against a real Neo4j 2026.x (the test exists, gated on `MONK_TEST_NEO4J_ENV`). Run on 2026-12-13 against `neo4j:2026.10-community` in a scratch container on loopback: the gated test passes (and now removes the tag it leaves behind); by hand, two copies of `examples/vault` promoted (30 notes), `monk memory backup --apply`, `monk memory restore --from-neo4j --apply` into an empty data folder gave the same counts per label and relationship type and the same 30 notes and 108 relationships row for row; a scheduled backup from `monk watch` went to Neo4j. Not checked: a remote Neo4j over TLS (no TLS server at hand)
+- [x] The backup password in the OS keychain (`keyring`, as for API keys) instead of the env file. The helpers moved to `monk_core::keychain` (feature `keychain`; `monk-agent` wraps them, account names unchanged); `Neo4jEnv::load` reads `NEO4J_PASSWORD` from the environment, then the env file, then the keychain account `neo4j-backup:<host>`; `monk memory login` saves it and writes only the URI and user; `monk memory status`, `monk doctor` and Settings › Memory say where it comes from. Checked: unit tests for the order with a fake keychain, the moved keychain tests. Not checked: `monk memory login` against a real OS keychain (not run here, to leave the user's keychain alone)
+- [x] Long-term memory in the app: a Memory page in Settings (store, vaults, last backup, Back up now), and promote from a note's menu. `monk-app/src/memory.rs` (`memory_view`, `plan_promote`, `promote`, `is_promoted`, `memory_snapshot`, `memory_backup_now`); Settings › Memory with the `[memory]` keys; the palette's *Promote this note to long-term memory* shows the dry run (there is no note menu; the palette is the way in). Checked: `monk-app` test on a temporary store (dry run writes nothing, promote, view, backups), `dioxus-ssr` tests for the page and the dialog. Not done: a "promoted" badge on the note; not clicked through in the running app
+- [x] Scheduled backups (`[memory] backup_every_hours`, run by the app and `monk watch`) and snapshot retention. `monk_memory::schedule` (`due`, `run_due`, `prune`, a lock beside the store); `keep_snapshots` after every snapshot; `monk memory restore --from-snapshot FILE`. Checked: `due` table, retention and lock unit tests, a snapshot restore round-trip in `tests/memory.rs`, by hand on a scratch data folder (three snapshots kept to two, a restore with `--apply`, `monk watch` taking one scheduled snapshot and not a second). A scheduled backup to Neo4j checked on 2026-12-13 against a scratch Neo4j 2026.10
+- [x] Promoted notes keep their outline (`Note.outline`, the headings as `## Plot`), even without their body *(unit test)*
+- [x] `monk promote --suggest`: candidates for promotion (most linked, oldest evergreen, agent-proposed), reviewed like link suggestions. Deterministic scores (`[memory.suggest]`: backlinks, folders, unchanged days, length, type) with reasons; `--pick 1,3 [--apply]`, `--dismiss 2` (`dismissed.json` beside the store); promoted and dismissed notes left out. Checked: unit tests, a pinned ranking on a copy of `examples/vault`, by hand (dismiss, pick dry run, pick `--apply`). Not done: the agent's one-line rationale (`--explain`, optional in the plan)
 
 **Exit criteria:** with no Neo4j anywhere, two vaults promote into one
 memory and a query finds what connects them (checked in `cargo test`); with
@@ -467,8 +480,8 @@ Missions ([missions.md](docs/missions.md)):
 - [x] `monk mission new|plan|run|status|list|show|deliver|pack|templates` *(run by hand on a copy of `examples/vault` with packs built from `examples/relate`, up to the approval gate; the planner and workers not yet run against the live API: no credentials on this machine)*
 - [ ] A desktop Missions page: the plan tree with approve, live progress, pieces and issues, delivery
 - [ ] Claude Code as a sub-agent provider (`auto` and `claude-code` use the Claude API for missions today)
-- [ ] Mission tools over `monk mcp`, so another agent can drive a mission
-- [ ] Ctrl-C stops a run gracefully (the `stop` flag exists; today a killed run is resumed by the next one)
+- [x] Mission tools over `monk mcp`: `mission_list`, `mission_status`, `mission_show`, `mission_deliver` (delivery only queues proposals); approving a plan and running it stay with the user, as they spend the budget *(unit test of the extension; not tried from a live MCP client)*
+- [x] Ctrl-C stops a run gracefully: the first sets the `stop` flag (no new task starts, running ones finish and are saved), a second quits at once (`signal-hook`, already in the lockfile) *(builds; not tried on a live run: no credentials here)*
 - [ ] Compose Relate ontologies (`relate.yaml`) alongside packs, once Relate's ontology feature is stable
 
 ## Later / ideas
@@ -495,7 +508,7 @@ Planned in [review and digests](plans/261209-0653-review-and-digests/plan.md):
 | Embedding provider for semantic search | Resolved: a local Model2Vec model, fetched once on request ([ADR 0012](docs/adr/0012-embedding-provider.md)) | Done |
 | Relate transport for long-running processes | Decided: `relate serve` over the HTTP Query API, owned by the app and `monk watch`; read-only stays on the process ([ADR 0014](docs/adr/0014-relate-transport.md)) | Done |
 | Working-memory storage | Decided: same store under separate labels, replayed from `.monk/agent/` logs ([ADR 0013](docs/adr/0013-working-memory-storage.md)) | Done |
-| What gets promoted by default | Nothing (current) vs agent-suggested evergreen candidates; proposed: nothing, plus `monk promote --suggest` ([plan](plans/261209-0653-close-open-roadmap-items/phase-02-promotion-candidates.md)) | End of phase 2.5 |
+| What gets promoted by default | **Decided 2026-12-12: nothing.** `monk promote --suggest` lists candidates; the user picks and passes `--apply`. Promotion without review would need an ADR | Closed |
 | Long-term memory storage | Decided: a local Relate store shared by vaults; Neo4j an optional backup over TLS ([ADR 0029](docs/adr/0029-relate-first-memory-neo4j-backup.md)) | Done |
 | Research model and the default type pack | Decided: the research pack is offered (`monk init --preset research`, **For research** in the app, `monk types add research`), never the default ([ADR 0030](docs/adr/0030-research-knowledge-model.md)) | Done |
 | User-defined relation types | Relations are a fixed list today (`SUPPORTS`, `OPPOSES`, `CITES`, …, `monk-vault/src/types.rs`); allow any `UPPER_SNAKE` name in a type file, or keep the list closed so queries and views can rely on it | Before phase 7's agent tools |
@@ -513,5 +526,5 @@ Planned in [review and digests](plans/261209-0653-review-and-digests/plan.md):
 | Obsidian changes a file format (`.base`, properties) | Compatibility tests on sample files; formats parsed behind one module each |
 | Note bodies leaving the machine | The agent sends only the excerpts it reads; long-term memory is local; bodies are not promoted by default |
 | A remote Neo4j backup exposes notes | Opt-in and an explicit command; TLS required off this machine (Monk never passes `--allow-plaintext`); bodies not promoted by default; `[memory] allow_remote = false` keeps it local |
-| The memory store is lost (it is curated, not rebuildable) | `monk memory snapshot`, the Neo4j backup, and its last time in `monk doctor`; scheduled backups planned |
+| The memory store is lost (it is curated, not rebuildable) | `monk memory snapshot`, the Neo4j backup, and its last time in `monk doctor`; scheduled backups (`[memory] backup_every_hours`, from `monk watch` and the app) with snapshot retention, and restore from a snapshot |
 | Research scope creep (reference manager, ELN, data platform) | Plain notes and links first; import and link, never replace Zotero or a data store; each phase 7 group ships alone |

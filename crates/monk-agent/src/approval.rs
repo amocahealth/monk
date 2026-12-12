@@ -40,6 +40,22 @@ pub enum Proposal {
         /// What to remember.
         record: MemoryRecord,
     },
+    /// Change several files at once, as one decision: moves and trashes
+    /// (`ops`, first) and note patches (`patches`, after the moves, so a
+    /// patch to a moved note carries its new path). Renames that keep links
+    /// true and Cypher writes mapped to file edits (docs/adr/0034).
+    Plan {
+        /// The tool that planned it.
+        tool: &'static str,
+        /// One line saying what it does.
+        summary: String,
+        /// File operations, applied first.
+        ops: Vec<FileOp>,
+        /// Note changes, applied after the ops.
+        patches: Vec<Patch>,
+        /// Why, in the model's words.
+        reason: String,
+    },
 }
 
 impl Proposal {
@@ -49,6 +65,7 @@ impl Proposal {
             Proposal::Edit { .. } => "propose_edit",
             Proposal::Create { .. } => "create_note",
             Proposal::Remember { .. } => "remember",
+            Proposal::Plan { tool, .. } => tool,
         }
     }
 
@@ -58,7 +75,59 @@ impl Proposal {
             Proposal::Edit { patch, .. } => &patch.path,
             Proposal::Create { path, .. } => path,
             Proposal::Remember { .. } => "working memory",
+            Proposal::Plan { summary, .. } => summary,
         }
+    }
+}
+
+/// A plan as plain text: one line per file operation, then each patch's
+/// hunks under its path, `+` and `-` marking lines.
+pub fn describe_plan(ops: &[FileOp], patches: &[Patch]) -> String {
+    use monk_vault::diff::DiffLine;
+    let mut out = String::new();
+    for op in ops {
+        let line = match op {
+            FileOp::Move { from, to, .. } => format!("move {from} -> {to}"),
+            FileOp::Trash { path, .. } => format!("move {path} to the trash"),
+            FileOp::Restore { trashed, to, .. } => format!("restore {trashed} -> {to}"),
+            FileOp::Put {
+                path, base_hash, ..
+            } => match base_hash {
+                Some(_) => format!("replace {path}"),
+                None => format!("create {path}"),
+            },
+        };
+        out.push_str(&line);
+        out.push('\n');
+    }
+    for p in patches {
+        out.push_str(&format!("--- {}\n", p.path));
+        for h in &p.hunks {
+            out.push_str(&format!(
+                "@@ -{},{} +{},{} @@\n",
+                h.old_start, h.old_len, h.new_start, h.new_len
+            ));
+            for l in &h.lines {
+                let (mark, t) = match l {
+                    DiffLine::Context(t) => (' ', t),
+                    DiffLine::Removed(t) => ('-', t),
+                    DiffLine::Added(t) => ('+', t),
+                };
+                out.push(mark);
+                out.push_str(t);
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
+/// The vault path a file op changes: where it writes, or what it removes.
+pub fn op_path(op: &FileOp) -> &str {
+    match op {
+        FileOp::Move { to, .. } => to,
+        FileOp::Trash { path, .. } | FileOp::Put { path, .. } => path,
+        FileOp::Restore { to, .. } => to,
     }
 }
 
@@ -104,7 +173,14 @@ pub fn settle(
         Decision::Reject(r) => ("rejected", Some(r.as_str())),
     };
     let base_hash = match proposal {
-        Proposal::Edit { patch, .. } => Some(patch.base_hash.clone()),
+        Proposal::Edit { patch, .. } => Some(json!(patch.base_hash)),
+        Proposal::Plan { ops, patches, .. } => Some(json!({
+            "ops": ops.iter().map(op_path).collect::<Vec<_>>(),
+            "patches": patches
+                .iter()
+                .map(|p| json!({"path": p.path, "base_hash": p.base_hash}))
+                .collect::<Vec<_>>(),
+        })),
         _ => None,
     };
     log(
@@ -159,6 +235,35 @@ pub fn settle(
                 Applied::Written => Ok(format!("Created {path}.{}", reindex(vault, graph))),
                 Applied::Skipped(why) => Ok(format!("Not created: {why}.")),
             }
+        }
+        Proposal::Plan { ops, patches, .. } => {
+            if edited.is_some() {
+                return Ok(
+                    "Not applied: a change to several files cannot be edited as one \
+                           text; approve or reject it."
+                        .to_owned(),
+                );
+            }
+            let mut done = 0;
+            let mut skipped = Vec::new();
+            for op in ops {
+                match vault.apply_op(op)? {
+                    Applied::Written => done += 1,
+                    Applied::Skipped(why) => skipped.push(format!("{}: {why}", op_path(op))),
+                }
+            }
+            for patch in patches {
+                match vault.apply_patch(patch)? {
+                    Applied::Written => done += 1,
+                    Applied::Skipped(why) => skipped.push(format!("{}: {why}", patch.path)),
+                }
+            }
+            let mut out = format!("Applied {done} change(s).");
+            if !skipped.is_empty() {
+                out.push_str(&format!(" Not applied: {}.", skipped.join("; ")));
+            }
+            out.push_str(&reindex(vault, graph));
+            Ok(out)
         }
         Proposal::Remember { record } => {
             let mut record = record.clone();

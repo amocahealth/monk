@@ -122,6 +122,7 @@ pub(crate) fn run(root: &Path, relate: &Relate, action: MissionCmd) -> Result<()
                 until,
                 ..RunOptions::default()
             };
+            stop_on_ctrl_c(&opts.stop);
             let s = run::run(&env, &m, &opts, &print_progress)?;
             println!(
                 "\n{}: {} started, {} done, {} failed tries, {} tokens.{}",
@@ -233,39 +234,7 @@ fn latest(root: &Path, cfg: &Config) -> Result<String> {
 }
 
 fn status(m: &Mission) -> Result<()> {
-    let i = m.info()?;
-    println!("{} ({}): {}", i.title, i.template, i.goal);
-    println!(
-        "status: {}{}",
-        i.status,
-        if i.reason.is_empty() {
-            String::new()
-        } else {
-            format!(" ({})", i.reason)
-        }
-    );
-    println!(
-        "plan: {}",
-        i.plan_approved_at
-            .as_deref()
-            .map_or_else(|| "not approved".to_owned(), |a| format!("approved {a}"))
-    );
-    println!("tokens: {} of {}", i.used_tokens, i.budget_tokens);
-    let counts: Vec<String> = i.tasks.iter().map(|(s, n)| format!("{n} {s}")).collect();
-    println!("tasks: {}\n", counts.join(", "));
-    print!("{}", plan::tree(&plan::tasks(&m.reader())?));
-    let events = m.events(5)?;
-    if !events.is_empty() {
-        println!("\nlast events:");
-        for e in events {
-            println!(
-                "  {} {} {}",
-                e["at"].as_str().unwrap_or(""),
-                e["event"].as_str().unwrap_or(""),
-                e["task"].as_str().unwrap_or("")
-            );
-        }
-    }
+    print!("{}", monk_mission::mcp::status(m)?);
     Ok(())
 }
 
@@ -298,5 +267,20 @@ fn env(root: &Path, relate: &Relate, cfg: &Config) -> Env {
         harness: relate.clone(),
         embedder,
         config,
+    }
+}
+
+/// The first Ctrl-C asks the run to stop: no new task starts, and the
+/// ones running finish and are saved. A second one quits at once.
+fn stop_on_ctrl_c(stop: &std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    use signal_hook::consts::SIGINT;
+    use signal_hook::flag;
+    // Registered first, so it sees the flag as the previous Ctrl-C left it.
+    let quit = flag::register_conditional_shutdown(SIGINT, 130, std::sync::Arc::clone(stop));
+    let ask = flag::register(SIGINT, std::sync::Arc::clone(stop));
+    if quit.and(ask).is_err() {
+        eprintln!("warning: Ctrl-C will quit at once, not after the running tasks");
+    } else {
+        println!("Ctrl-C stops after the running tasks finish; twice quits at once.");
     }
 }

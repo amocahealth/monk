@@ -3,6 +3,10 @@
 //! environment. `NEO4J_URI` may be `bolt://`/`neo4j://` (the Query API is
 //! then on 7474 for 7687) or the Query API's own `http(s)://` origin;
 //! `NEO4J_HTTP_URI` names that origin when the ports differ.
+//!
+//! The password comes from, in order: `NEO4J_PASSWORD` in the environment,
+//! the env file, then the OS keychain (account [`keychain_account`], saved
+//! by `monk memory login`).
 
 use std::fs;
 use std::path::Path;
@@ -22,6 +26,37 @@ pub struct Neo4jEnv {
     pub password: String,
     /// `NEO4J_DATABASE`, `neo4j` if unset.
     pub database: String,
+    /// Where the password came from.
+    pub password_from: PasswordSource,
+}
+
+/// Where the backup's password was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasswordSource {
+    /// `NEO4J_PASSWORD` in the process environment.
+    Environment,
+    /// `NEO4J_PASSWORD` in the env file.
+    EnvFile,
+    /// The OS keychain.
+    Keychain,
+}
+
+impl PasswordSource {
+    /// For `monk memory status` and the app: "the keychain", ….
+    pub fn label(self) -> &'static str {
+        match self {
+            PasswordSource::Environment => "the environment",
+            PasswordSource::EnvFile => "the env file",
+            PasswordSource::Keychain => "the keychain",
+        }
+    }
+}
+
+/// The keychain account holding the password for the Neo4j at `uri`:
+/// `neo4j-backup:<host>`, so two backups can coexist.
+pub fn keychain_account(uri: &str) -> String {
+    let host = monk_core::net::url_host(uri).unwrap_or(uri);
+    format!("neo4j-backup:{host}")
 }
 
 impl std::fmt::Debug for Neo4jEnv {
@@ -32,6 +67,7 @@ impl std::fmt::Debug for Neo4jEnv {
             .field("username", &self.username)
             .field("password", &"…")
             .field("database", &self.database)
+            .field("password_from", &self.password_from)
             .finish()
     }
 }
@@ -58,12 +94,17 @@ impl Neo4jEnv {
                 });
             }
         };
-        Neo4jEnv::from_pairs(&text, |k| std::env::var(k).ok())
+        Neo4jEnv::from_pairs(
+            &text,
+            |k| std::env::var(k).ok(),
+            |account| monk_core::keychain::get(account).ok().flatten(),
+        )
     }
 
     fn from_pairs(
         text: &str,
         process: impl Fn(&str) -> Option<String>,
+        keychain: impl Fn(&str) -> Option<String>,
     ) -> Result<Neo4jEnv, MemoryError> {
         let mut values: [Option<String>; 5] = Default::default();
         for line in text.lines() {
@@ -77,15 +118,26 @@ impl Neo4jEnv {
                 values[i] = Some(v.to_owned()).filter(|v| !v.is_empty());
             }
         }
+        let mut password_from = PasswordSource::EnvFile;
         for (i, k) in KEYS.iter().enumerate() {
             if let Some(v) = process(k).filter(|v| !v.is_empty()) {
                 values[i] = Some(v);
+                if *k == "NEO4J_PASSWORD" {
+                    password_from = PasswordSource::Environment;
+                }
             }
+        }
+        if values[3].is_none()
+            && let Some(uri) = &values[0]
+            && let Some(p) = keychain(&keychain_account(uri)).filter(|p| !p.is_empty())
+        {
+            values[3] = Some(p);
+            password_from = PasswordSource::Keychain;
         }
         let [uri, http_uri, username, password, database] = values;
         let missing = |k: &str| {
             MemoryError::Env(format!(
-                "{k} is not set: put it in the vault's .monk/neo4j.env (see .env.example) or the environment"
+                "{k} is not set: run `monk memory login`, or put it in the env file (see .env.example) or the environment"
             ))
         };
         Ok(Neo4jEnv {
@@ -94,6 +146,7 @@ impl Neo4jEnv {
             username: username.unwrap_or_else(|| "neo4j".into()),
             password: password.ok_or_else(|| missing("NEO4J_PASSWORD"))?,
             database: database.unwrap_or_else(|| "neo4j".into()),
+            password_from,
         })
     }
 
@@ -173,7 +226,7 @@ mod tests {
     use super::*;
 
     fn env(text: &str) -> Neo4jEnv {
-        Neo4jEnv::from_pairs(text, |_| None).unwrap()
+        Neo4jEnv::from_pairs(text, |_| None, |_| None).unwrap()
     }
 
     #[test]
@@ -211,11 +264,43 @@ mod tests {
         assert_eq!(e.query_api_origin().unwrap(), "http://localhost:17474");
         let e = env("NEO4J_URI=http://[::1]:7474\nNEO4J_PASSWORD=x");
         assert!(e.check_transport(false).is_ok());
-        assert!(Neo4jEnv::from_pairs("NEO4J_URI=bolt://x", |_| None).is_err());
-        let over = Neo4jEnv::from_pairs("NEO4J_URI=bolt://a\nNEO4J_PASSWORD=f", |k| {
-            (k == "NEO4J_PASSWORD").then(|| "p".into())
-        })
+        assert!(Neo4jEnv::from_pairs("NEO4J_URI=bolt://x", |_| None, |_| None).is_err());
+        let over = Neo4jEnv::from_pairs(
+            "NEO4J_URI=bolt://a\nNEO4J_PASSWORD=f",
+            |k| (k == "NEO4J_PASSWORD").then(|| "p".into()),
+            |_| None,
+        )
         .unwrap();
         assert_eq!(over.password, "p");
+        assert_eq!(over.password_from, PasswordSource::Environment);
+    }
+
+    #[test]
+    fn the_password_comes_from_the_environment_then_the_file_then_the_keychain() {
+        let kc = |account: &str| (account == "neo4j-backup:db.example.org").then(|| "kc".into());
+        let uri = "NEO4J_URI=neo4j+s://db.example.org:7687\n";
+        let e = Neo4jEnv::from_pairs(uri, |_| None, kc).unwrap();
+        assert_eq!(
+            (e.password.as_str(), e.password_from),
+            ("kc", PasswordSource::Keychain)
+        );
+        let e = Neo4jEnv::from_pairs(&format!("{uri}NEO4J_PASSWORD=file"), |_| None, kc).unwrap();
+        assert_eq!(
+            (e.password.as_str(), e.password_from),
+            ("file", PasswordSource::EnvFile)
+        );
+        let e = Neo4jEnv::from_pairs(
+            &format!("{uri}NEO4J_PASSWORD=file"),
+            |k| (k == "NEO4J_PASSWORD").then(|| "env".into()),
+            kc,
+        )
+        .unwrap();
+        assert_eq!(
+            (e.password.as_str(), e.password_from),
+            ("env", PasswordSource::Environment)
+        );
+        // Another host's password is not used.
+        assert!(Neo4jEnv::from_pairs("NEO4J_URI=bolt://localhost", |_| None, kc).is_err());
+        assert_eq!(keychain_account("bolt://[::1]:7687"), "neo4j-backup:::1");
     }
 }

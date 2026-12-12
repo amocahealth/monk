@@ -133,6 +133,41 @@ fn index_10k_notes() {
         many.as_secs_f64() * 1000.0 / edits as f64
     );
 
+    // The live projector (docs/adr/0034): the vault kept parsed, and each
+    // save synced as one file.
+    let (mut live, _) = monk_graph::vfs::LiveVault::load(&vault, &relate, 0).unwrap();
+    let batch = monk_vault::Batch {
+        paths: [std::path::PathBuf::from("F00/Note 0.md")].into(),
+        rescan: false,
+    };
+    let (_, live_many) = time("20 single-note edits (live)", || {
+        for i in 0..edits {
+            fs::write(&p, format!("{text}\nLive {i} links [[Note {i}#Part]].\n")).unwrap();
+            let o = live.apply(&vault, &relate, &batch, 0).unwrap();
+            assert_eq!(o.report.updated, 1);
+        }
+    });
+    let live_ms = live_many.as_secs_f64() * 1000.0 / edits as f64;
+    println!(
+        "  {live_ms:.0} ms per edit (target 300 ms: {})",
+        if live_ms <= 300.0 { "met" } else { "MISSED" }
+    );
+
+    // A Cypher write planned as a file edit (docs/vfs.md): stamped, run and
+    // rolled back in one transaction over the whole graph.
+    let (plan, _) = time("write-back plan (dry run)", || {
+        monk_graph::vfs::plan_write(
+            &vault,
+            live.notes(),
+            live.files(),
+            &relate,
+            "MATCH (n:Note {id: 'F00/Note 0'}) SET n.p_status = 'done'",
+            &monk_graph::Params::new(),
+        )
+        .unwrap()
+    });
+    assert!(plan.is_applicable(), "{:?}", plan.refused);
+
     println!(
         "targets: full < 5 s ({}), no-op < 1 s ({}); one edit {:.2} s; scan {:.2} s",
         if full.as_secs_f64() < 5.0 {

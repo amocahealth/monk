@@ -102,6 +102,25 @@ with typed properties and the index-version check:
 Each `relate` process costs about 0.15 s to open a 10k-note store, so a sync
 makes at most two: one read and one transaction.
 
+Measured again 2026-12-12 (Relate 1.6.0, release build, on a loaded
+machine), with headings, `REFERS_TO`, link lines and the live projector
+([vfs.md](vfs.md)). `MONK_BENCH_SERVE=1` runs every write through one
+`relate serve`, as the app and `monk watch` do:
+
+| Step | By process | Through `relate serve` |
+|---|---|---|
+| Full index into an empty store | 6.12 s | 7.37 s |
+| No-op re-index | 1.16 s | 0.48 s |
+| One note edited (`monk index`) | 1.76 s | 0.58 s |
+| One note edited, live (`LiveVault::apply`; target 300 ms) | 965 ms | 111 ms |
+| Write-back plan (one property, dry run) | 5.29 s | 5.47 s |
+
+The full index now misses its 5 s target: headings and their edges add to
+what a full sync writes (5.47 s before them, measured the same day), and the
+machine was under load. The
+live per-file path, which `monk watch` and the app use for every save,
+meets its target through `relate serve`.
+
 `INDEX_VERSION` in `crates/monk-graph/src/sync.rs` marks what a sync writes.
 **Bump it** whenever parsing, link resolution or the graph projection
 changes: every graph indexed before is then rewritten in full on its next

@@ -218,6 +218,15 @@ pub(crate) struct Toast {
 
 pub(crate) const TOAST_TIME: Duration = Duration::from_secs(5);
 
+/// What a rename dialog renames.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Renaming {
+    /// The note at this vault path.
+    Note(String),
+    /// A heading of the note at `path`.
+    Heading { path: String, text: String },
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) enum Modal {
     #[default]
@@ -242,6 +251,11 @@ pub(crate) enum Modal {
     Import(ImportTab),
     /// Ask the agent for a report over a set of notes.
     NewReport,
+    /// Rename the open note (a move too), or one of its headings; the
+    /// links to it are rewritten, after review.
+    Rename(Renaming),
+    /// Promote the open note to long-term memory: its dry run first.
+    Promote(monk_app::memory::PromotePreview),
     /// The block menu, at the pointer.
     Menu {
         x: f64,

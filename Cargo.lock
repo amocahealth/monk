@@ -3793,7 +3793,6 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "chrono",
- "keyring",
  "monk-core",
  "monk-embed",
  "monk-graph",
@@ -3853,6 +3852,7 @@ dependencies = [
  "monk-vault",
  "monk-view",
  "serde_json",
+ "signal-hook",
  "tempfile",
 ]
 
@@ -3860,6 +3860,7 @@ dependencies = [
 name = "monk-core"
 version = "0.1.0"
 dependencies = [
+ "keyring",
  "serde",
  "serde_json",
  "tempfile",
@@ -3955,6 +3956,7 @@ dependencies = [
  "monk-core",
  "monk-embed",
  "monk-vault",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",

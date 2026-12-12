@@ -100,6 +100,22 @@ pub struct Link {
     /// the vault path of the file it reaches, when the scan found one.
     #[serde(default)]
     pub file: Option<String>,
+    /// The file line (from 1) the link is on, for a link in the body;
+    /// `None` for a link in the frontmatter (its place is `via` and
+    /// `order`).
+    #[serde(default)]
+    pub line: Option<usize>,
+}
+
+/// A heading in a note: `## Goals`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Heading {
+    /// Heading level, 1 to 6.
+    pub level: usize,
+    /// Heading text, without the `#` marks.
+    pub text: String,
+    /// File line, from 1.
+    pub line: usize,
 }
 
 fn first_line() -> usize {
@@ -157,6 +173,10 @@ pub struct Note {
     /// order.
     #[serde(default)]
     pub blocks: Vec<Block>,
+    /// The note's ATX headings, in order; those in the frontmatter, code or
+    /// `%%comments%%` are left out.
+    #[serde(default)]
+    pub headings: Vec<Heading>,
     /// Callout kinds (`> [!note]` → `note`), lower-cased, in order.
     #[serde(default)]
     pub callouts: Vec<String>,
@@ -171,6 +191,63 @@ pub struct Note {
     /// vault's daily-note settings.
     #[serde(default)]
     pub days: Vec<DayRef>,
+}
+
+impl Note {
+    /// The graph id of each heading, in order (docs/data-model.md):
+    /// `<note id>#<text>`; a text the note has used before gets ` (2)`,
+    /// ` (3)`, … (the first id not taken).
+    pub fn heading_ids(&self) -> Vec<String> {
+        let mut seen = std::collections::HashSet::new();
+        self.headings
+            .iter()
+            .map(|h| {
+                let base = format!("{}#{}", self.id, h.text);
+                let mut id = base.clone();
+                let mut k = 2;
+                while !seen.insert(id.clone()) {
+                    id = format!("{base} ({k})");
+                    k += 1;
+                }
+                id
+            })
+            .collect()
+    }
+
+    /// The index in [`Note::headings`] of the section `line` is in: the
+    /// last heading at or above it.
+    pub fn section_at(&self, line: usize) -> Option<usize> {
+        self.headings.iter().rposition(|h| h.line <= line)
+    }
+
+    /// The file lines of heading `i`'s section: from its heading line to
+    /// the line before the next heading of the same or a higher level
+    /// (`None`: to the end of the file).
+    pub fn section_span(&self, i: usize) -> (usize, Option<usize>) {
+        let h = &self.headings[i];
+        let end = self.headings[i + 1..]
+            .iter()
+            .find(|n| n.level <= h.level)
+            .map(|n| n.line - 1);
+        (h.line, end)
+    }
+
+    /// The index of the heading `[[Note#text]]` reaches: the first whose
+    /// text matches, ignoring case and runs of spaces.
+    pub fn heading_named(&self, text: &str) -> Option<usize> {
+        let want = heading_key(text);
+        self.headings
+            .iter()
+            .position(|h| heading_key(&h.text) == want)
+    }
+}
+
+/// A heading's text as links match it: lower-cased, spaces collapsed.
+pub fn heading_key(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 /// A block a link can reach: `Some text ^abc`.

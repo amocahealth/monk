@@ -29,12 +29,22 @@ const UNSUPPORTED_VERSION: i64 = -32022;
 
 const INSTRUCTIONS: &str = "Monk is the user's Markdown notes vault. Search before answering \
 (search_notes, semantic_search), read a note before quoting it, and follow links with \
-note_links. graph_query and recall are read-only. propose_edit, create_note and remember \
-never write: they queue a proposal that the user reviews in Monk; say so, and do not \
-claim the change was made.";
+note_links; note_outline and read_section read a long note by its headings. graph_query \
+and recall are read-only. propose_edit, create_note, rename_note, rename_heading, \
+fix_links and remember never write: they queue a proposal that the user reviews in \
+Monk; say so, and do not claim the change was made.";
 
 /// Tools a client may only propose.
-const WRITES: &[&str] = &["propose_edit", "create_note", "create_report", "remember"];
+pub const WRITES: &[&str] = &[
+    "propose_edit",
+    "create_note",
+    "create_report",
+    "rename_note",
+    "rename_heading",
+    "fix_links",
+    "graph_write",
+    "remember",
+];
 
 /// `monk mcp`: an MCP server over stdio, serving the agent's tools. Writes are queued for review, never applied.
 pub struct Server {

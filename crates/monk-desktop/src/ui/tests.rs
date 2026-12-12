@@ -34,7 +34,22 @@ fn example(name: &str) -> tempfile::TempDir {
         dir.path(),
     );
     fs::create_dir_all(dir.path().join(".monk")).unwrap();
+    // Long-term memory stays in the test's folder, never the user's.
+    fs::write(
+        dir.path().join(".monk/config.toml"),
+        memory_config(dir.path()),
+    )
+    .unwrap();
     dir
+}
+
+/// `[memory] store` inside `vault`'s folder, for tests that write their
+/// own config.
+fn memory_config(vault: &Path) -> String {
+    format!(
+        "[memory]\nstore = {:?}\n",
+        vault.join(".monk/test-memory/graph").display().to_string()
+    )
 }
 
 /// The window's panes without the background tasks of [`App`]: the file
@@ -120,6 +135,35 @@ fn Harness(
                 let n: usize = other["bridges:".len()..].parse().unwrap();
                 let mut r = ui.research;
                 r.write().bridges_tab = crate::state::BridgesTab::ALL[n].0;
+            }
+            Some(other) if other.starts_with("promote:") => {
+                // `promote:<outcome>`: the promote dialog for Dune.
+                m.set(Modal::Promote(monk_app::memory::PromotePreview {
+                    path: "Books/Dune.md".into(),
+                    key: "vault:Books/Dune".into(),
+                    outcome: match &other["promote:".len()..] {
+                        "new" => "new",
+                        "kept" => "kept",
+                        _ => "updated",
+                    },
+                    bodies: false,
+                    entities: 1,
+                    tags: 2,
+                    links: 3,
+                }));
+            }
+            Some(other) if other.starts_with("rename:") => {
+                // `rename:<path>`: the rename dialog for that note;
+                // `rename:<path>#<heading>`: for one of its headings.
+                use crate::state::Renaming;
+                let what = match other["rename:".len()..].split_once('#') {
+                    Some((path, text)) => Renaming::Heading {
+                        path: path.to_owned(),
+                        text: text.to_owned(),
+                    },
+                    None => Renaming::Note(other["rename:".len()..].to_owned()),
+                };
+                m.set(Modal::Rename(what));
             }
             Some(other) if other.starts_with("settings:") => {
                 // `settings:<n>`: settings open at section n.
@@ -501,7 +545,10 @@ fn settings_show_every_key_with_its_value_page_by_page() {
     // With SGLang chosen, the AI page shows its rows too.
     fs::write(
         vault.path().join(".monk/config.toml"),
-        "[agent]\nprovider = \"sglang\"\nmodel = \"Qwen/Qwen3-8B\"\n",
+        format!(
+            "[agent]\nprovider = \"sglang\"\nmodel = \"Qwen/Qwen3-8B\"\n{}",
+            memory_config(vault.path())
+        ),
     )
     .unwrap();
     let recent = Recent::new(vault.path().join(".monk/test-config"));
@@ -1942,4 +1989,101 @@ fn the_research_pane_shows_a_concept_and_its_ids() {
     ] {
         assert!(html.contains(text), "{text} in the concept pane");
     }
+}
+
+// ------------------------------------------------------------ renames
+
+#[test]
+fn the_rename_dialog_starts_from_the_current_name() {
+    let vault = example_vault();
+    let html = render_modal(
+        vault.path(),
+        Some("Concepts/Knowledge Graph.md"),
+        "rename:Concepts/Knowledge Graph.md",
+    );
+    assert!(html.contains("Rename or move note"), "{html}");
+    assert!(
+        html.contains("value=\"Concepts/Knowledge Graph\""),
+        "no .md"
+    );
+    assert!(html.contains("You review every change first"));
+    let html = render_modal(
+        vault.path(),
+        Some("Concepts/Knowledge Graph.md"),
+        "rename:Concepts/Knowledge Graph.md#Querying",
+    );
+    assert!(html.contains("Rename heading Querying"));
+    assert!(html.contains("value=\"Querying\""));
+}
+
+#[test]
+fn the_outline_offers_a_rename_and_backlinks_show_their_section() {
+    let vault = example_vault();
+    std::fs::write(
+        vault.path().join("Section links.md"),
+        "# Section links\n\nSee [[Knowledge Graph#Querying]] and [[Knowledge Graph#Gone]].\n",
+    )
+    .unwrap();
+    let pane = |name: crate::state::Panel| {
+        let n = crate::state::Panel::ALL
+            .iter()
+            .position(|(p, _)| *p == name)
+            .unwrap();
+        let html = render_modal(
+            vault.path(),
+            Some("Concepts/Knowledge Graph.md"),
+            &format!("panel:{n}"),
+        );
+        html[html.find("panel-tabs").unwrap()..].to_owned()
+    };
+    let outline = pane(crate::state::Panel::Outline);
+    assert!(outline.contains("outline-rename"), "{outline}");
+    let back = pane(crate::state::Panel::Backlinks);
+    let whole = back.find("Second Brain").expect("whole-note links first");
+    let querying = back.find("# Querying").expect("a section group");
+    let gone = back.find("# Gone (no such heading)").expect("a broken one");
+    assert!(whole < querying && querying < gone, "{back}");
+    assert!(back.contains("backlink-head broken"));
+}
+
+// ------------------------------------------------------------ memory
+
+#[test]
+fn the_memory_page_shows_an_empty_store_and_its_backups() {
+    let vault = example_vault();
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let html = settings_at(vault.path(), monk_app::settings::Section::Memory, &recent);
+    for text in [
+        "Long-term memory",
+        "test-memory",
+        "Nothing promoted yet",
+        "No Neo4j backup set up",
+        "Scheduled backups are off.",
+        "0 snapshot(s), keeping the newest 10.",
+        "Back up now (a snapshot)",
+        "Make a snapshot",
+        "Open the store&#39;s folder",
+        "Back up every (hours)",
+    ] {
+        assert!(
+            html.contains(text) || html.contains(&text.replace('\'', "&#39;")),
+            "{text}: {html}"
+        );
+    }
+    assert!(html.contains("disabled"), "nothing to back up yet");
+}
+
+#[test]
+fn the_promote_dialog_shows_the_dry_run() {
+    let vault = example_vault();
+    let html = render_modal(vault.path(), Some("Books/Dune.md"), "promote:new");
+    assert!(html.contains("Promote to long-term memory"));
+    assert!(html.contains("vault:Books/Dune"));
+    assert!(html.contains("it will be added"));
+    assert!(html.contains("not its body"));
+    assert!(html.contains("With 1 entit(ies), 2 tag(s) and 3 link(s)."));
+    assert!(html.contains(">Promote</button>"));
+    let html = render_modal(vault.path(), Some("Books/Dune.md"), "promote:kept");
+    assert!(html.contains("is newer than this note"));
+    assert!(!html.contains(">Promote</button>"), "nothing to promote");
 }

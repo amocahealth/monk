@@ -22,9 +22,12 @@ when you ask it (`monk recall --neo4j`)
 
 "Harness" means the graph the agent works in. It has two parts.
 
-1. **Vault projection** (`Note`, `Tag`, `Missing`, `LINKS_TO`, `TAGGED`).
-   Derived from the Markdown. `monk index` overwrites it, so editing it by hand
-   is pointless. `rm -rf .monk/graph && monk index` rebuilds it exactly.
+1. **Vault projection** (`Note`, `Heading`, `Tag`, `Missing`, `LINKS_TO`,
+   `REFERS_TO`, `TAGGED`, ...). Derived from the Markdown, file by file as
+   files change (`monk watch`, the app). It is never edited directly: a
+   Cypher write to it becomes reviewed file edits, or is refused when
+   Markdown cannot hold it ([vfs.md](vfs.md)). `rm -rf .monk/graph && monk
+   index` rebuilds it exactly.
 2. **Working memory** (`Session`, `Observation`, `Entity`, `MENTIONS`, ...).
    Written by the agent when you approve a `remember`: entities it found and
    what it observed about them, with the notes they came from. `monk index`
@@ -52,7 +55,10 @@ Operational notes:
   `relate telemetry off`.
 - `relate` also has a Markdown storage format (`--snapshot-format markdown`)
   that writes the graph as an Obsidian-style vault. Monk does **not** use it for
-  your vault, because the engine would own your files. It could be a
+  your vault, because the engine would own your files: it adds `type` and
+  `name` to every note, writes `index.md` and `log.md`, and refuses hand edits
+  while open. Monk's own write-back ([vfs.md](vfs.md), [ADR
+  0034](adr/0034-vfs-native-vault.md)) keeps the files as you wrote them. It could be a
   human-readable format for the agent's working memory, but
   [ADR 0013](adr/0013-working-memory-storage.md) keeps working memory in the
   graph, with JSON-lines logs in `.monk/agent/` as its durable record.
@@ -114,7 +120,9 @@ trying it out and for the tests. See [memory.md](memory.md#back-up-to-neo4j-opti
 and [configuration.md](configuration.md).
 
 Between backups, `monk memory snapshot` keeps a local copy of the store in
-one `.rl` file.
+one `.rl` file. With `[memory] backup_every_hours` set, `monk watch` and the
+app back up on their own: to Neo4j when it is set up, else as a snapshot,
+keeping the newest `keep_snapshots`.
 
 ## Mission stores
 

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 700" width="1100" height="700" role="img" aria-labelledby="title desc">
   <title id="title">The harness graph's schema</title>
-  <desc id="desc">Note is the centre. Vault projection: Note LINKS_TO Note, Missing or File; Note TAGGED Tag; Note OF_TYPE Type; Note HAS_BLOCK Block; Note ON_DAY Date; Note HAS_TASK Task, and Task DUE_ON Date; Canvas CONTAINS Note, File or Missing. Not drawn: typed relation edges between notes (SUPPORTS, OPPOSES, ANSWERS, CITES, USES, PRODUCED, DERIVED_FROM, SAME_AS, IN_FIELD), derived from relation properties and citations; CANVAS_EDGE; Meta nodes. Semantic search: Note HAS_CHUNK Chunk, and Note SUGGESTED_LINK Note. Working memory: Note MENTIONS Entity; Observation ABOUT Entity; Observation FROM Note or Session.</desc>
+  <desc id="desc">Note is the centre. Vault projection: Note LINKS_TO Note, Missing or File; Note TAGGED Tag; Note OF_TYPE Type; Note HAS_BLOCK Block; Note HAS_HEADING Heading, and Heading PARENT Heading (the outline); Note REFERS_TO Heading or Block, for a link to a section or a block; Note ON_DAY Date; Note HAS_TASK Task, and Task DUE_ON Date; Canvas CONTAINS Note, File or Missing. Not drawn: typed relation edges between notes (SUPPORTS, OPPOSES, ANSWERS, CITES, USES, PRODUCED, DERIVED_FROM, SAME_AS, IN_FIELD), derived from relation properties and citations; CANVAS_EDGE; Meta nodes. Semantic search: Note HAS_CHUNK Chunk, and Note SUGGESTED_LINK Note. Working memory: Note MENTIONS Entity; Observation ABOUT Entity; Observation FROM Note or Session.</desc>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
     .h { font-size: 19px; font-weight: 700; }
@@ -46,7 +46,11 @@
   <path class="e" d="M505,320 L756,320"/>
   <text class="el" x="604" y="314">LINKS_TO</text>
   <path class="e" d="M355,320 L184,320"/>
-  <text class="el" x="236" y="314">HAS_BLOCK</text>
+  <text class="el" x="196" y="314">HAS_BLOCK, REFERS_TO</text>
+  <path class="e" d="M358,336 L182,404"/>
+  <text class="el" x="196" y="368">HAS_HEADING, REFERS_TO</text>
+  <path class="e" d="M62,400 C18,388 18,432 60,424"/>
+  <text class="el" x="10" y="452">PARENT</text>
   <path class="e" d="M364,348 L162,478"/>
   <text class="el" x="214" y="428">ON_DAY</text>
   <path class="e" d="M396,348 L330,476"/>
@@ -84,6 +88,9 @@
   <text class="nk" x="430" y="334">id, title, hash, p_*</text>
   <rect class="p" x="760" y="300" width="120" height="42" rx="21"/>
   <text class="n" x="820" y="319">File</text><text class="nk" x="820" y="334">path</text>
+
+  <rect class="p" x="60" y="390" width="120" height="42" rx="21"/>
+  <text class="n" x="120" y="409">Heading</text><text class="nk" x="120" y="424">id</text>
 
   <!-- row C -->
   <rect class="p" x="60" y="480" width="120" height="42" rx="21"/>

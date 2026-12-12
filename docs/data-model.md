@@ -23,11 +23,13 @@ the node and whatever is attached to it survive, and the old id goes into
 ## Harness graph: vault projection
 
 ```
-(:Note)-[:LINKS_TO {kind, heading, block, alias, via, order}]->(:Note)
-(:Note)-[:LINKS_TO {kind, heading, block, alias, via, order}]->(:Missing)
+(:Note)-[:LINKS_TO {kind, heading, block, alias, via, order, line, section}]->(:Note)
+(:Note)-[:LINKS_TO {kind, heading, block, alias, via, order, line, section}]->(:Missing)
 (:Note)-[:LINKS_TO {kind, ...}]->(:File)
 (:Note)-[:SUPPORTS|OPPOSES|ANSWERS|CITES|USES|PRODUCED|DERIVED_FROM|SAME_AS|IN_FIELD {via, locator}]->(:Note)
 (:Note)-[:HAS_BLOCK]->(:Block)
+(:Note)-[:HAS_HEADING]->(:Heading)-[:PARENT]->(:Heading)
+(:Note)-[:REFERS_TO {kind, via, line}]->(:Heading|:Block)
 (:Canvas)-[:CONTAINS {node, via}]->(:Note|:File|:Missing)
 (:Note|:File|:Missing)-[:CANVAS_EDGE {canvas, id, label}]->(:Note|:File|:Missing)
 (:Note)-[:TAGGED]->(:Tag)
@@ -70,13 +72,16 @@ the node and whatever is attached to it survive, and the old id goes into
 | `File` | `path` (**unique**), `name`, `ext` | An attachment that a note links or embeds: any file but a note. Gone when no note links it |
 | `Block` | `id` (**unique**), `note_id`, `block_id`, `line`, `text` | A block with an id (`^edges`) ([vault-format.md](vault-format.md#what-monk-reads)). `id` is `<note id>#^<block id>`; rewritten whenever the note is |
 | `Canvas` | `path` (**unique**), `name`, `nodes`, `edges`, `cards`, `groups`, `urls` | A `.canvas` file: counts of its nodes and edges, the text of its text cards, its group labels and link-card URLs |
+| `Heading` | `id` (**unique**), `note_id`, `text`, `level`, `line`, `ordinal` | A heading of a note ([ADR 0034](adr/0034-vfs-native-vault.md)). `id` is `<note id>#<text>`, with ` (2)`, ` (3)` added to a repeated heading's text; `level` is 1 to 6, `line` the file line (from 1), `ordinal` its place among the note's headings (from 1). Kept by `id` across syncs, so links to it survive edits elsewhere in the note |
 | `Task` | `id` (**unique**), `note_id`, `ordinal`, `line`, `text`, `status`, `mark`, `due`, `scheduled`, `start`, `done`, `block` | A `- [ ]` item ([vault-format.md](vault-format.md#tasks)). `id` is `<note id>#<ordinal>` (the task's place among the note's tasks, from 1), so it changes when tasks above it come and go; the note's tasks are rewritten whenever the note is. `status` is `todo`, `done`, `in_progress`, `cancelled` or `other`; dates are `YYYY-MM-DD` strings |
 
 Orphaned `Tag`, `Missing`, `Type`, `Date` and `File` nodes are deleted at the end of every sync (a `File` or `Missing` a canvas shows is not orphaned).
 
-`(:Meta {key: 'index', version})` records which indexing wrote the graph
-(`INDEX_VERSION`, now 7); a sync that finds another version rewrites every note and
-edge.
+`(:Meta {key: 'index', version, stamp})` records which indexing wrote the graph
+(`INDEX_VERSION`, now 8); a sync that finds another version rewrites every note and
+edge. `stamp` is a random value each sync writes: a process that keeps the
+graph's state in memory (`monk watch`, the app; `GraphState`) checks it
+before a sync and reads the graph again when another writer has been there.
 
 ### `LINKS_TO`
 
@@ -88,6 +93,21 @@ edge.
 | `alias` | `the plan` in `[[x\|the plan]]`, else absent |
 | `via` | The frontmatter property the link is the value of (`author` for `author: "[[Jane]]"`); absent for links in the body |
 | `order` | The link's position in that property's list, from 0 (a collection's `items`); absent for a single value |
+| `line` | The file line the link is on, from 1; absent for a link in the frontmatter |
+| `section` | The `id` of the `Heading` the link is under; absent above the first heading and in the frontmatter |
+
+### `HAS_HEADING`, `PARENT`, `REFERS_TO`
+
+A note `HAS_HEADING` each of its headings; a heading's `PARENT` is the
+nearest heading above it with a lower level (`## Plot` under `# Dune`). A
+link with a heading or a block (`[[Dune#Plot]]`, `[[Dune#^b1]]`) is a
+`LINKS_TO` to the note, as before, and also a `REFERS_TO` to the `Heading`
+or `Block` itself, with the link's `kind`, `via` and `line`. A link to a
+heading or block the note does not have has no `REFERS_TO`: its
+`LINKS_TO` with a `heading` and no matching `REFERS_TO` is a broken
+section link. A heading's text is matched with case and runs of spaces
+ignored, as Obsidian does. `(:Heading)<-[:REFERS_TO]-()` are a section's
+backlinks.
 
 ### Typed relations
 
@@ -143,6 +163,7 @@ rewritten whenever any of them, or what they resolve to, changed;
 | `date_day` | uniqueness | `Date.day` |
 | `task_id` | uniqueness | `Task.id` |
 | `block_id` | uniqueness | `Block.id` |
+| `heading_id` | uniqueness | `Heading.id` |
 | `file_path` | uniqueness | `File.path` |
 | `canvas_path` | uniqueness | `Canvas.path` |
 | `note_title` | range | `Note.title` |

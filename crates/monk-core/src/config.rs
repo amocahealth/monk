@@ -74,6 +74,8 @@ pub struct Config {
     pub tasks: TasksConfig,
     /// `[zettel]`: unique notes (`monk new --zettel`).
     pub zettel: ZettelConfig,
+    /// `[vfs]`: the vault as a live, writable graph (docs/vfs.md).
+    pub vfs: VfsConfig,
     /// Saved read-only Cypher queries by name, e.g. for `monk map --query`.
     /// A query used as a map scope returns note ids in a column `id`.
     pub queries: std::collections::BTreeMap<String, String>,
@@ -204,6 +206,54 @@ pub struct MemoryConfig {
     pub timeout_secs: u64,
     /// Named promotion scopes (`monk promote evergreen`).
     pub scopes: std::collections::BTreeMap<String, ScopeConfig>,
+    /// Back up long-term memory every this many hours, from `monk watch`
+    /// and the app: to Neo4j when a backup is set up, else a snapshot.
+    /// 0: never on its own.
+    pub backup_every_hours: u64,
+    /// Snapshots kept; older ones are removed after each new one. 0 keeps
+    /// them all.
+    pub keep_snapshots: usize,
+    /// How `monk promote --suggest` scores notes not promoted yet.
+    pub suggest: SuggestConfig,
+}
+
+/// The weights of promotion suggestions (`[memory.suggest]`): a note's
+/// score is the sum of the signals it has. Suggestions are only shown;
+/// nothing is promoted without `--apply`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SuggestConfig {
+    /// Per note that links to it, up to `max_backlinks`.
+    pub backlink: f64,
+    /// Backlinks counted at most.
+    pub max_backlinks: usize,
+    /// When it is linked from more than one top-level folder.
+    pub folders: f64,
+    /// When it has not changed for `stable_days` days.
+    pub stable: f64,
+    /// Days unchanged that make a note stable.
+    pub stable_days: u64,
+    /// When it has at least `min_words` words.
+    pub long: f64,
+    /// Words that make a note long.
+    pub min_words: usize,
+    /// When it has a `type:`.
+    pub typed: f64,
+}
+
+impl Default for SuggestConfig {
+    fn default() -> Self {
+        SuggestConfig {
+            backlink: 1.0,
+            max_backlinks: 10,
+            folders: 2.0,
+            stable: 2.0,
+            stable_days: 30,
+            long: 1.0,
+            min_words: 150,
+            typed: 1.0,
+        }
+    }
 }
 
 impl Default for MemoryConfig {
@@ -216,6 +266,9 @@ impl Default for MemoryConfig {
             row_limit: 1000,
             timeout_secs: 30,
             scopes: std::collections::BTreeMap::new(),
+            backup_every_hours: 0,
+            keep_snapshots: 10,
+            suggest: SuggestConfig::default(),
         }
     }
 }
@@ -258,6 +311,28 @@ impl Default for PublishConfig {
             out: PathBuf::from(".monk/site"),
         }
     }
+}
+
+/// What a rename made outside Monk (in a file manager, by git, in
+/// Obsidian) does to the links that still use the old name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum OnRename {
+    /// Queue a "fix links" proposal for review (`monk proposals review`,
+    /// the app's agent panel). Nothing is written until it is approved.
+    #[default]
+    Propose,
+    /// Only say so; `monk fix-links` shows the fix.
+    Off,
+}
+
+/// The vault as a live, writable graph (docs/adr/0034).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct VfsConfig {
+    /// After a rename made outside Monk, what `monk watch` does about the
+    /// links that use the old name.
+    pub on_rename: OnRename,
 }
 
 /// Earlier versions of notes in `.monk/history/` (docs/adr/0008).

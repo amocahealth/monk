@@ -54,14 +54,17 @@ fn a_burst_of_saves_is_one_batch() {
 }
 
 #[test]
-fn state_and_attachment_writes_are_ignored() {
+fn state_writes_and_attachment_edits_are_ignored() {
     let dir = vault();
+    fs::write(dir.path().join("image.png"), [1u8, 2, 3]).unwrap();
     let watcher = VaultWatcher::new(dir.path()).unwrap();
     // What `relate` does on every sync: must never wake the watcher, or
     // `monk watch` would re-index itself forever.
     fs::write(dir.path().join(".monk/graph/manifest.json"), "{}").unwrap();
     fs::write(dir.path().join(".monk/graph/Note.md"), "x").unwrap();
-    fs::write(dir.path().join("image.png"), [1u8, 2, 3]).unwrap();
+    // New bytes in an attachment that exists change no link (one that
+    // comes or goes does: `attachments_count_when_they_come_and_go`).
+    fs::write(dir.path().join("image.png"), [4u8, 5, 6]).unwrap();
     let batch = watcher
         .next_batch(FAST, Some(Duration::from_millis(1000)))
         .unwrap();

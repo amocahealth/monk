@@ -579,6 +579,26 @@ pub(crate) fn run_command(s: &Session, mut ui: Ui, id: &str) {
         "palette.open" => ui.modal.set(Modal::Palette),
         "switcher.open" => ui.modal.set(Modal::Switcher),
         "note.new" => ui.modal.set(Modal::NewNote),
+        "note.rename" => match ui.note() {
+            Some(n) => ui
+                .modal
+                .set(Modal::Rename(crate::state::Renaming::Note(n.path.clone()))),
+            None => ui.toast("Open a note to rename it.".to_owned(), false),
+        },
+        "memory.promote" => match ui.note() {
+            Some(n) => match s.app.plan_promote(&n.path) {
+                Ok(p) => ui.modal.set(Modal::Promote(p)),
+                Err(e) => ui.error(e.to_string()),
+            },
+            None => ui.toast("Open a note to promote it.".to_owned(), false),
+        },
+        "memory.settings" => ui
+            .modal
+            .set(Modal::Settings(monk_app::settings::Section::Memory)),
+        "links.fix" => match s.app.plan_link_fixes() {
+            Ok(plan) => research::review(ui, plan),
+            Err(e) => ui.error(e.to_string()),
+        },
         "daily.open" => daily(s, ui),
         "note.save" => save_now(s, ui),
         "source.toggle" => toggle_source(ui),

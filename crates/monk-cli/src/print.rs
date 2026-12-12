@@ -265,12 +265,12 @@ pub(crate) fn print_outcome(o: &IndexOutcome) {
     if r.rebuilt && r.unchanged + r.updated + r.removed + r.renamed.len() > 0 {
         println!("rewrote every note and link: the graph was indexed by another version of Monk");
     }
-    print_renames(o);
+    print_renames(&r.renamed, &r.edited_renames);
 }
 
-pub(crate) fn print_renames(o: &IndexOutcome) {
-    for (from, to) in &o.report.renamed {
-        let edited = if o.report.edited_renames.contains(to) {
+pub(crate) fn print_renames(renamed: &[(String, String)], edited_renames: &[String]) {
+    for (from, to) in renamed {
+        let edited = if edited_renames.contains(to) {
             " (edited)"
         } else {
             ""

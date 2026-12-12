@@ -9,8 +9,8 @@
 //!
 //! ```text
 //! (:Note {key: "<vault>:<id>", vault, source_id, path, title, type, tags,
-//!         aliases, properties (JSON), updated_at, promoted_at, [body],
-//!         [archived_at]})
+//!         aliases, outline, properties (JSON), updated_at, promoted_at,
+//!         [body], [archived_at]})
 //! (:Entity {key: "<kind>:<name>" | entity_key, kind, name})
 //! (:Tag {name})
 //! (:Note)-[:ABOUT]->(:Entity)       // a typed note is about its entity
@@ -117,6 +117,19 @@ impl Staged {
     }
 }
 
+/// This vault's name in long-term memory: `[memory] vault`, else the
+/// vault folder's name.
+pub fn vault_name(root: &std::path::Path, cfg: &monk_core::Config) -> String {
+    let name = cfg.memory.vault.trim();
+    if !name.is_empty() {
+        return name.to_owned();
+    }
+    root.canonicalize()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "vault".into())
+}
+
 /// `<vault>:<note id>`, a promoted note's key in long-term memory.
 pub fn note_key(vault: &str, id: &str) -> String {
     format!("{vault}:{id}")
@@ -204,6 +217,13 @@ pub fn stage(notes: &[Note], selected: &[String], vault: &str, bodies: bool, now
             "title": n.title,
             "tags": n.tags,
             "aliases": n.aliases,
+            // The outline, as the harness graph's Heading nodes have it
+            // (ADR 0034): `## Plot`. Kept even when the body is not.
+            "outline": n
+                .headings
+                .iter()
+                .map(|h| format!("{} {}", "#".repeat(h.level), h.text))
+                .collect::<Vec<_>>(),
             "properties": Value::String(Value::Object(props).to_string()),
             "updated_at": updated,
             "promoted_at": now,
@@ -448,6 +468,7 @@ mod tests {
                     order: None,
                     block: None,
                     file: None,
+                    line: None,
                 })
                 .collect(),
             frontmatter: Value::Null,
@@ -461,6 +482,7 @@ mod tests {
             base_blocks: vec![],
             tasks: vec![],
             blocks: vec![],
+            headings: vec![],
             callouts: vec![],
             footnotes: vec![],
             highlights: vec![],
@@ -469,13 +491,26 @@ mod tests {
     }
 
     fn notes() -> Vec<Note> {
+        let mut graph = note(
+            "Concepts/Graph",
+            &["concept", "pkm/graph"],
+            None,
+            &["Jane Doe", "Ideas/Raw", "Nowhere"],
+        );
+        graph.headings = vec![
+            monk_core::Heading {
+                level: 1,
+                text: "Graph".into(),
+                line: 1,
+            },
+            monk_core::Heading {
+                level: 2,
+                text: "Uses".into(),
+                line: 3,
+            },
+        ];
         vec![
-            note(
-                "Concepts/Graph",
-                &["concept", "pkm/graph"],
-                None,
-                &["Jane Doe", "Ideas/Raw", "Nowhere"],
-            ),
+            graph,
             note("Ideas/Raw", &["draft"], None, &["Graph"]),
             note("People/Jane Doe", &[], Some("Person"), &[]),
         ]
@@ -527,6 +562,7 @@ mod tests {
         assert_eq!(g["source_id"], "Concepts/Graph");
         assert_eq!(g["updated_at"], "2025-12-06T05:46:40Z");
         assert!(g.get("body").is_none(), "bodies are opt-in");
+        assert_eq!(g["outline"], json!(["# Graph", "## Uses"]));
         assert_eq!(
             st.entities,
             [json!({"key": "person:jane doe", "kind": "Person", "name": "Jane Doe"})]

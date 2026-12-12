@@ -38,6 +38,7 @@ the [ADRs](adr/) say why the big decisions went the way they did.
 | [relate.md](relate.md) | Know which Relate store form Monk uses, how it reaches it, and why |
 | [storage-tiers.md](storage-tiers.md) | Know what lives in the vault, in Relate (harness graph, memory store), in the Neo4j backup and in `.monk/`, and why |
 | [data-model.md](data-model.md) | Write Cypher against Monk's graphs, or change the schema |
+| [vfs.md](vfs.md) | Write to your notes through the graph (`monk query --write`, the agent's `graph_write`): what round-trips to Markdown and what is refused, and how renames keep links true |
 | [vault-format.md](vault-format.md) | Know which Markdown syntax Monk understands |
 | [agent.md](agent.md) | Use or work on the Claude agent |
 | [memory.md](memory.md) | Promote notes into long-term memory, recall them, back them up to Neo4j |

@@ -601,7 +601,11 @@ img.mermaid { display: block; max-width: 100%; margin: 0.5em auto; background: #
 .panel-tabs .tab.active { color: var(--monk-accent-text); background: var(--monk-accent-soft); border-color: transparent; }
 .widget { margin: 0.4em 0; }
 .widget-title { font-size: var(--font-ui-smaller); font-weight: var(--font-semibold); text-transform: uppercase; letter-spacing: 0.06em; color: var(--monk-faint); padding: 0 8px; }
-.outline-item { cursor: pointer; padding: 0.15em 0.4em; border-radius: var(--monk-radius); }
+.outline-item { cursor: pointer; padding: 0.15em 0.4em; border-radius: var(--monk-radius); display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+.outline-rename { visibility: hidden; font-size: 11px; padding: 0 4px; }
+.outline-item:hover .outline-rename { visibility: visible; }
+.backlink-head { margin: 8px 0 2px; font-size: 12px; font-weight: var(--font-semibold); color: var(--monk-muted); }
+.backlink-head.broken { color: var(--monk-danger); }
 .outline-item:hover, .tag-row:hover { background: var(--monk-bg-hover); }
 .tag-row { display: flex; justify-content: space-between; cursor: pointer; padding: 0.15em 0.4em; border-radius: var(--monk-radius); }
 pre.diff { font-size: 0.8em; max-height: 40vh; overflow: auto; }
@@ -1229,3 +1233,6 @@ label.check { display: flex; align-items: center; gap: 6px; margin: 6px 0 10px; 
 .fm-cell.same { border-style: dashed; }
 .fm-n { font-variant-numeric: tabular-nums; }
 .fm-b { position: absolute; top: 2px; right: 4px; font-size: 10px; padding: 0 4px; border-radius: 999px; background: var(--text-warning); color: var(--monk-bg); }
+.memory-vaults { border-collapse: collapse; margin: 4px 0 10px; font-size: 12px; }
+.memory-vaults th, .memory-vaults td { text-align: left; padding: 2px 10px 2px 0; }
+.memory-vaults th { color: var(--monk-muted); font-weight: var(--font-semibold); }

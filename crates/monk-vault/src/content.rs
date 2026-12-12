@@ -19,15 +19,7 @@ static HIGHLIGHT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"==([^=\n](?:[^\n]*?[^=\n])?)==").expect("valid regex"));
 
 /// A heading in a note's outline.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct Heading {
-    /// Heading level, 1 to 6.
-    pub level: usize,
-    /// Heading text, without the `#` marks.
-    pub text: String,
-    /// File line, from 1.
-    pub line: usize,
-}
+pub use monk_core::Heading;
 
 /// The ATX headings of a note's full text, in order. Headings in the
 /// frontmatter, code or `%%comments%%` are left out.

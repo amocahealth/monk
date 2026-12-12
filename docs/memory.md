@@ -56,13 +56,15 @@ monk promote evergreen --apply
 
 **Bodies stay in the vault** unless `[memory] bodies`, the scope's `bodies`
 or `--with-body` says otherwise. Without them, a note promotes its title,
-path, type, tags, aliases, properties (as a JSON string) and links.
+path, type, tags, aliases, outline (its headings, as `## Plot`), properties
+(as a JSON string) and links.
 
 What a promotion writes:
 
 ```text
 (:Note {key: "<vault>:<id>", vault, source_id, path, title, type, tags,
-        aliases, properties, updated_at, promoted_at, [body], [archived_at]})
+        aliases, outline, properties, updated_at, promoted_at, [body],
+        [archived_at]})
 (:Entity {key, kind, name})     one per typed note (`type: Person`)
 (:Tag {name})
 (:Note)-[:ABOUT]->(:Entity)     the typed note itself
@@ -88,6 +90,36 @@ How it behaves:
   lower-cased (`person:frank herbert`), or the note's `entity_key` property.
   The same person in your work and home vaults is one node, with notes from
   both pointing at it.
+
+### Suggestions
+
+Nothing is promoted by default. `monk promote --suggest` lists notes that
+look ready for long-term memory, scored from what the vault already says,
+and the user picks:
+
+```bash
+monk promote --suggest              # numbered, with the reasons
+#   1. Projects/Monk (7.0): 5 backlink(s), linked from 5 folders
+#   2. Books/Dune (5.0): 2 backlink(s), linked from 2 folders, type Book
+monk promote --suggest --pick 1,2           # the usual dry run for those notes
+monk promote --suggest --pick 1,2 --apply   # promote them
+monk promote --suggest --dismiss 2          # keep it off later lists
+```
+
+A note scores for its backlinks (up to a cap), being linked from more than
+one top-level folder, being unchanged for a while, its length and having a
+`type:`; `[memory.suggest]` sets the weights
+([configuration.md](configuration.md)). Notes this vault has promoted, and
+dismissed ones (`dismissed.json` beside the store), are left out.
+
+### In the app
+
+The command palette's **Promote this note to long-term memory** shows the
+dry run for the open note (new, updated, or kept because the copy in memory
+is newer, and whether its body goes) and promotes it on **Promote**.
+**Settings › Memory** shows the store, each vault's counts, the backup, the
+schedule and the snapshots, with **Back up now**, **Make a snapshot** and
+**Open the store's folder**, and the `[memory]` keys below them.
 
 ## Recall
 
@@ -135,7 +167,32 @@ monk memory snapshot        # → snapshots/<time>.rl next to the store (<data d
 A snapshot is a `relate clone` of the store in one file, which `relate`
 opens like a store (`relate query --database <file>.rl --read-only ...`).
 Take one before large promotions. The store itself is curated and cannot be
-rebuilt from any one vault.
+rebuilt from any one vault. Each new snapshot removes all but the newest
+`[memory] keep_snapshots` (10).
+
+```bash
+monk memory restore --from-snapshot <data dir>/memory/snapshots/<time>.rl            # what it holds
+monk memory restore --from-snapshot <data dir>/memory/snapshots/<time>.rl --apply    # replace the store
+```
+
+A restore from a snapshot works like one from Neo4j (below): a new store
+beside the current one, checked against the constraints, put in place only
+with `--apply`, and the replaced store kept.
+
+### Scheduled backups
+
+```toml
+[memory]
+backup_every_hours = 24   # 0: off
+keep_snapshots = 10
+```
+
+While `monk watch` or the app runs, they check every ten minutes whether a
+backup is due. It goes to Neo4j when a backup is set up (`[neo4j]
+enabled`), else it is a snapshot. The time is recorded in `schedule.json`
+beside the store, and a lock (`graph.schedule.lock`) keeps two processes
+from backing up at once. `monk memory status` and Settings › Memory show
+the next run.
 
 ## Back up to Neo4j (optional)
 
@@ -153,6 +210,20 @@ API's `application/vnd.neo4j.query.v1.2` format, which Neo4j 5.26 and
    NEO4J_PASSWORD=...
    NEO4J_DATABASE=neo4j
    ```
+
+   Or keep the password out of the file, in the OS keychain:
+
+   ```bash
+   monk memory login --uri neo4j+s://memory.example.org --user neo4j
+   ```
+
+   It reads the password from standard input (not shown at a terminal),
+   saves it in the keychain as `neo4j-backup:<host>`, and writes only
+   `NEO4J_URI` and `NEO4J_USERNAME` to the env file (removing a password
+   that was there). The password is looked up in this order:
+   `NEO4J_PASSWORD` in the environment, then the env file, then the
+   keychain. `monk memory status` and Settings › Memory say which one is
+   used.
 
 2. Turn it on in the vault you back up from:
 

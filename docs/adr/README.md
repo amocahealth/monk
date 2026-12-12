@@ -34,3 +34,4 @@ with a new one.
 | [0031](0031-data-reports.md) | Data reports: a `chart` base view kind drawn by Monk, Dataview queries converted to bases, reports as `type: Report` notes whose citations are checked before they are proposed | Accepted |
 | [0032](0032-composable-relate-packs.md) | Relate stores that keep a key contract are packs: built from Cypher sources, checked, and composed on shared keys into `.rl` bundles | Accepted |
 | [0033](0033-multi-agent-missions.md) | Long missions run role sub-agents under a deterministic scheduler over their own Relate store; the user approves the plan and the delivery, nothing in between | Accepted |
+| [0034](0034-vfs-native-vault.md) | The vault is a live, writable graph: per-file projection with headings as nodes; Cypher writes are dry-run, mapped through a closed round-trip table to reviewed file edits, or refused | Accepted |

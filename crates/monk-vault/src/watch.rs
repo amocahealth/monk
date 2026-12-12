@@ -192,6 +192,9 @@ impl VaultWatcher {
 /// - A path without an extension on create, rename or delete: it may be a
 ///   folder of notes that was copied in, moved or removed, whose per-file
 ///   events can be missing (files created before the new folder is watched).
+/// - An attachment (`.png`, `.pdf`, …) on create, rename or delete: a link to
+///   it may now resolve, or no longer (docs/adr/0034). Writes to it do not
+///   count.
 /// - Reads and metadata-only changes (`touch`, `chmod`) never count.
 pub fn is_relevant(rel: &Path, kind: &EventKind) -> bool {
     let in_skipped_dir = rel.components().any(|c| match c {
@@ -223,7 +226,10 @@ pub fn is_relevant(rel: &Path, kind: &EventKind) -> bool {
         .and_then(|e| e.to_str())
         .is_some_and(|e| crate::EDITABLE.iter().any(|x| e.eq_ignore_ascii_case(x)))
         || crate::is_text_name(rel);
-    (editable && content) || (structural && rel.extension().is_none())
+    let hidden = name.starts_with('.');
+    (editable && content)
+        || (structural && rel.extension().is_none())
+        || (structural && !hidden && crate::is_attachment(&rel.to_string_lossy()))
 }
 
 #[cfg(test)]
@@ -288,5 +294,19 @@ mod tests {
             EventKind::Modify(ModifyKind::Name(RenameMode::From))
         ));
         assert!(relevant("Projects", EventKind::Create(CreateKind::Folder)));
+    }
+
+    #[test]
+    fn attachments_count_when_they_come_and_go() {
+        assert!(relevant("img/a.png", EventKind::Create(CreateKind::File)));
+        assert!(relevant("img/a.png", EventKind::Remove(RemoveKind::File)));
+        assert!(!relevant(
+            "img/a.png",
+            EventKind::Modify(ModifyKind::Data(DataChange::Any))
+        ));
+        assert!(!relevant(
+            ".hidden.png",
+            EventKind::Create(CreateKind::File)
+        ));
     }
 }

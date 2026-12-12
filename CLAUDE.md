@@ -67,8 +67,8 @@ Details per crate are in [docs/architecture.md](docs/architecture.md).
 | Crate | Job |
 |---|---|
 | `monk-core` | Plain data: `Note`, `Link`, `Config` (`.monk/config.toml`), `paths` (the user's data folder), `ident` (normalised `doi`/`arxiv`/`pmid`/`isbn`/`orcid`/`wikidata`/`mesh` and memory keys), `brand` (AMOCA Inc., `com.amoca.monk`, `user_agent()`; ADR 0024) |
-| `monk-vault` | Scan and parse Markdown, resolve links, watch, `.base` views, history, projects, types and relations (`types.rs`), type packs (`packs.rs`, files in `crates/monk-vault/packs/`). **The only writer of vault files** (`edit.rs`) |
-| `monk-graph` | The `Relate` client (a `relate query` process, or HTTP to `relate serve`; ADR 0014), harness `schema.rs`, `sync_vault`, `index_vault`, `queries`, `map`, `semantic`, composable packs (`pack.rs`; ADR 0032, [docs/packs.md](docs/packs.md)) |
+| `monk-vault` | Scan and parse Markdown, resolve links, watch, `.base` views, history, projects, types and relations (`types.rs`), type packs (`packs.rs`, files in `crates/monk-vault/packs/`), rename refactoring that keeps links true (`refactor.rs`). **The only writer of vault files** (`edit.rs`) |
+| `monk-graph` | The `Relate` client (a `relate query` process, or HTTP to `relate serve`; ADR 0014), harness `schema.rs`, `sync_vault`, `index_vault`, `queries`, `map`, `semantic`, the VFS layer (`vfs/`: the live per-file projection, and Cypher write-back through a closed round-trip table; ADR 0034, [docs/vfs.md](docs/vfs.md)), composable packs (`pack.rs`; ADR 0032, [docs/packs.md](docs/packs.md)) |
 | `monk-research` | Research logic over the scan, no GUI: citations and citation graph, `.bib`/CSL-JSON import plans, lookups (`Fetch`, cached) and Zotero, discourse (balance, contradictions, provenance), bridges, Wikidata/MeSH ([docs/research.md](docs/research.md)) |
 | `monk-mission` | Long multi-agent missions (ADR 0033): one Relate store per mission (`.monk/missions/<id>/`), templates (`templates/*.toml`), the plan and its approval, the scheduler (`run.rs`), mission tools (a `ToolExtension`), context assembly, delivery as pending proposals ([docs/missions.md](docs/missions.md)) |
 | `monk-memory` | Long-term memory: the memory store (`store.rs`), `promote`, read-only `recall`, Neo4j `backup` and `restore`, snapshots ([docs/memory.md](docs/memory.md)) |
@@ -96,8 +96,11 @@ Details per crate are in [docs/architecture.md](docs/architecture.md).
   `git pull` all go through them. Git never writes the working tree
   (ADR 0010); Monk commits only where `[git] enabled`.
 - Deletes go to `.trash/`, never `remove_file`.
-- The vault projection (`Note`, `Tag`, `Missing`, `LINKS_TO`, `TAGGED`, …)
-  must stay rebuildable with `monk index`.
+- The vault projection (`Note`, `Heading`, `Tag`, `Missing`, `LINKS_TO`,
+  `REFERS_TO`, `TAGGED`, …) must stay rebuildable with `monk index`. A
+  Cypher write to it never commits: `monk_graph::vfs` turns it into reviewed
+  file edits or refuses it ([docs/vfs.md](docs/vfs.md)). A new projected
+  label or property needs its row in the round-trip table, or a refusal.
 - Test on a **copy** of `examples/vault`, never in place.
 
 ### Graphs and storage (Relate first)
@@ -171,7 +174,7 @@ Details per crate are in [docs/architecture.md](docs/architecture.md).
   the same change. Diagrams in `docs/diagrams/` are SVG with text labels and
   a `<desc>`; keep both true.
 - Hard-to-reverse decisions get an ADR in `docs/adr/` (from `template.md`)
-  and a row in `docs/adr/README.md`. The next free number is **0034**;
+  and a row in `docs/adr/README.md`. The next free number is **0035**;
   0011, 0015, 0016 and 0018–0020 are reserved by plans in `plans/`.
 - Tick items in `PLAN.md` when they land, with what was checked and what
   was not (e.g. "not yet run against a real Neo4j").

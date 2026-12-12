@@ -132,6 +132,12 @@ pub fn Settings(start: Section) -> Element {
                         Section::Appearance => rsx! { AppearancePage {} },
                         Section::Code => rsx! { CodePage {} },
                         Section::About => rsx! { About {} },
+                        Section::Memory => rsx! {
+                            MemoryPage {}
+                            for f in on_page {
+                                SettingRow { key: "{f.setting.key}", field: f.clone(), edits }
+                            }
+                        },
                         Section::General => rsx! {
                             for f in on_page {
                                 SettingRow { key: "{f.setting.key}", field: f.clone(), edits }
@@ -190,6 +196,111 @@ fn ResearchTypes() -> Element {
             } else {
                 p { class: "muted", "Add types for sources, claims, evidence, questions, hypotheses, concepts and fields, with their templates. Only new files are written, after you review them; the notes stay plain Markdown." }
                 div { button { onclick: move |_| actions::research::add_types(&s, ui), "Add the research types..." } }
+            }
+        }
+    }
+}
+
+/// Settings > Memory: what long-term memory holds, its backups and their
+/// schedule (docs/memory.md). The keys below it are saved like any other.
+#[component]
+fn MemoryPage() -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let mut view = use_signal(|| s.app.memory_view());
+    let mut busy = use_signal(|| false);
+    let v = view();
+    let backup_label = match v.neo4j {
+        true => "Back up now",
+        false => "Back up now (a snapshot)",
+    };
+    let app = s.app.clone();
+    let app_snap = s.app.clone();
+    let store = v.store.clone();
+    rsx! {
+        div { class: "setting-group",
+            div { class: "setting-group-title", "Long-term memory" }
+            p { class: "muted", "Notes you promote, from every vault, kept in one store on this computer: {v.store}" }
+            if v.vaults.is_empty() {
+                p { class: "muted", "Nothing promoted yet. Promote a note from the command palette (Promote this note to long-term memory), or with monk promote." }
+            } else {
+                table { class: "memory-vaults",
+                    thead { tr { th { "Vault" } th { "Notes" } th { "Archived" } th { "Last promoted" } } }
+                    tbody {
+                        for r in v.vaults.iter() {
+                            tr { key: "{r.vault}",
+                                td { if r.vault == v.vault { "{r.vault} (this vault)" } else { "{r.vault}" } }
+                                td { "{r.notes}" }
+                                td { "{r.archived}" }
+                                td { "{r.last_promoted}" }
+                            }
+                        }
+                    }
+                }
+            }
+            div { class: "setting-group-title", "Backups" }
+            if v.neo4j {
+                p { class: "muted",
+                    "Neo4j backup at {v.neo4j_origin.clone().unwrap_or_else(|| \"?\".into())}"
+                    if let Some(p) = &v.password { "; {p}" }
+                    "."
+                }
+            } else {
+                p { class: "muted", "No Neo4j backup set up (optional): backups are snapshots beside the store. See docs/memory.md to add one, and monk memory login for its password." }
+            }
+            p { class: "muted",
+                match &v.last_backup {
+                    Some(b) => format!("Last backup to Neo4j: {b}."),
+                    None => "Not backed up to Neo4j yet.".to_owned(),
+                }
+                " "
+                match &v.schedule {
+                    Some(s) => format!("Scheduled {s}."),
+                    None => "Scheduled backups are off.".to_owned(),
+                }
+            }
+            p { class: "muted",
+                "{v.snapshots.len()} snapshot(s), keeping the newest {v.keep_snapshots}."
+                if let Some(newest) = v.snapshots.first() { " Newest: {newest}" }
+            }
+            div { class: "actions",
+                button {
+                    disabled: busy() || !v.exists,
+                    onclick: move |_| {
+                        let (app, after) = (app.clone(), app.clone());
+                        busy.set(true);
+                        spawn(async move {
+                            match crate::ui::ai::off_thread(move || app.memory_backup_now()).await {
+                                Some(Ok(done)) => ui.toast(done, false),
+                                Some(Err(e)) => ui.error(e.to_string()),
+                                None => {}
+                            }
+                            view.set(after.memory_view());
+                            busy.set(false);
+                        });
+                    },
+                    if busy() { "Backing up..." } else { "{backup_label}" }
+                }
+                button {
+                    disabled: busy() || !v.exists,
+                    onclick: move |_| {
+                        match app_snap.memory_snapshot() {
+                            Ok(done) => ui.toast(done, false),
+                            Err(e) => ui.error(e.to_string()),
+                        }
+                        view.set(app_snap.memory_view());
+                    },
+                    "Make a snapshot"
+                }
+                button {
+                    disabled: !v.exists,
+                    onclick: move |_| {
+                        if let Err(e) = crate::open::memory_folder(std::path::Path::new(&store)) {
+                            ui.error(e.to_string());
+                        }
+                    },
+                    "Open the store's folder"
+                }
             }
         }
     }

@@ -31,7 +31,7 @@ use anyhow::{Context, Result, bail};
 use clap::Parser;
 use monk_core::{Config, MONK_DIR};
 use monk_graph::map::{self, MapFilter, MapOptions};
-use monk_graph::{Params, Relate, index_vault, index_vault_full, queries};
+use monk_graph::{Relate, index_vault, index_vault_full, queries};
 use monk_vault::Vault;
 use monk_view::HtmlOptions;
 use share::{conflicts_list, conflicts_resolve, export, git_cmd, publish};
@@ -139,7 +139,7 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
                 r.missing_links,
                 r.tags
             );
-            old_name_hint(&vault, relate, &outcome)?;
+            old_name_hint(&vault, relate, &outcome.notes)?;
         }
         Cmd::FixLinks { apply } => fix_links(root, relate, apply)?,
         Cmd::Mv { note, to, apply } => move_note(root, relate, &note, &to, apply)?,
@@ -408,14 +408,19 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             "{}",
             serde_json::to_string_pretty(&queries::stats(relate)?)?
         ),
-        Cmd::Query { cypher, write } => {
-            let relate = if write {
-                relate.clone()
+        Cmd::Query {
+            cypher,
+            write,
+            apply,
+            params,
+        } => {
+            let params = files::query_params(&params)?;
+            if write {
+                files::query_write(root, relate, &cypher, &params, apply)?;
             } else {
-                relate.clone().read_only()
-            };
-            for row in relate.query(&cypher, &Params::new())? {
-                println!("{}", serde_json::to_string(&row)?);
+                for row in relate.clone().read_only().query(&cypher, &params)? {
+                    println!("{}", serde_json::to_string(&row)?);
+                }
             }
         }
         Cmd::Git { action } => git_cmd(root, relate, action)?,
@@ -479,6 +484,15 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             }
         },
         Cmd::Promote {
+            with_body,
+            suggest: true,
+            limit,
+            pick,
+            dismiss,
+            apply,
+            ..
+        } => memory::suggest_cmd(root, relate, limit, &pick, &dismiss, with_body, apply)?,
+        Cmd::Promote {
             scope,
             tags,
             folders,
@@ -486,6 +500,7 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             queries,
             with_body,
             apply,
+            ..
         } => memory::promote_cmd(
             root,
             relate,
@@ -509,8 +524,13 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             MemoryCmd::Status => memory::status_cmd(root)?,
             MemoryCmd::Path => memory::path_cmd(root)?,
             MemoryCmd::Backup { apply } => memory::backup_cmd(root, apply)?,
-            MemoryCmd::Restore { apply, .. } => memory::restore_cmd(root, apply)?,
+            MemoryCmd::Restore {
+                apply,
+                from_snapshot,
+                ..
+            } => memory::restore_cmd(root, from_snapshot.as_deref(), apply)?,
             MemoryCmd::Snapshot => memory::snapshot_cmd(root)?,
+            MemoryCmd::Login { uri, user } => memory::login_cmd(root, uri, user)?,
         },
         Cmd::Ask { question, thinking } => {
             let question = question.join(" ");

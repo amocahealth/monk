@@ -74,6 +74,28 @@ pub(crate) fn export(root: &Path, file: &Path) -> io::Result<()> {
     command.arg(&file).spawn().map(drop)
 }
 
+/// Open the folder holding the memory store `store` in the file manager;
+/// only that folder, and only if it is one.
+pub(crate) fn memory_folder(store: &Path) -> io::Result<()> {
+    let dir = store
+        .parent()
+        .ok_or_else(|| io::Error::other("the memory store has no folder"))?
+        .canonicalize()?;
+    if !dir.is_dir() {
+        return Err(io::Error::other(format!(
+            "{} is not a folder",
+            dir.display()
+        )));
+    }
+    #[cfg(target_os = "macos")]
+    let mut command = Command::new("open");
+    #[cfg(windows)]
+    let mut command = Command::new("explorer");
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let mut command = Command::new("xdg-open");
+    command.arg(&dir).spawn().map(drop)
+}
+
 /// Whether a link target is a web or mail link rather than a note.
 pub(crate) fn is_external(target: &str) -> bool {
     ["https://", "http://", "mailto:"]

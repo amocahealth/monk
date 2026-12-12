@@ -111,6 +111,26 @@ impl Approver for Ask {
                     eprintln!("\x1b[32m+{}\x1b[0m", safe(l));
                 }
             }
+            Proposal::Plan {
+                summary,
+                ops,
+                patches,
+                reason,
+                ..
+            } => {
+                eprintln!("Claude proposes: {} ({})", safe(summary), safe(reason));
+                for line in monk_agent::approval::describe_plan(ops, patches).lines() {
+                    match line.chars().next() {
+                        Some('+') if !line.starts_with("+++") => {
+                            eprintln!("\x1b[32m{}\x1b[0m", safe(line))
+                        }
+                        Some('-') if !line.starts_with("---") => {
+                            eprintln!("\x1b[31m{}\x1b[0m", safe(line))
+                        }
+                        _ => eprintln!("{}", safe(line)),
+                    }
+                }
+            }
             Proposal::Remember { record } => {
                 eprintln!("Claude wants to remember:");
                 for e in &record.entities {
@@ -129,7 +149,7 @@ impl Approver for Ask {
                 }
             }
         }
-        let editable = !matches!(p, Proposal::Remember { .. });
+        let editable = !matches!(p, Proposal::Remember { .. } | Proposal::Plan { .. });
         loop {
             eprint!(
                 "{} ",
@@ -166,7 +186,7 @@ fn edit(p: &Proposal) -> Result<String> {
     let text = match p {
         Proposal::Edit { patch, .. } => patch.new_text.clone(),
         Proposal::Create { content, .. } => content.clone(),
-        Proposal::Remember { .. } => unreachable!("not editable"),
+        Proposal::Remember { .. } | Proposal::Plan { .. } => unreachable!("not editable"),
     };
     let file = tempfile::Builder::new().suffix(".md").tempfile()?;
     std::fs::write(file.path(), text)?;
@@ -235,7 +255,10 @@ fn tools(root: &Path, relate: &Relate, cfg: &Config) -> Result<Tools> {
 /// Nothing but protocol messages goes to stdout; problems go to stderr.
 pub(crate) fn mcp(root: &Path, relate: &Relate) -> Result<()> {
     let cfg = Config::load(root)?;
-    let tools = tools(root, relate, &cfg)?;
+    // Missions too: follow one, and queue its delivery (docs/missions.md).
+    let tools = tools(root, relate, &cfg)?.with_extension(Box::new(
+        monk_mission::mcp::McpMissions::new(root, cfg.clone()),
+    ));
     let (root, relate, mut cfg) = (root.to_path_buf(), relate.clone(), cfg);
     // Before each call: index what changed since, so reads see the vault
     // as it is now.
