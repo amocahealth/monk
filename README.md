@@ -136,7 +136,7 @@ curl -sSfL https://relatedb.ai/install.sh | bash
 relate --version
 
 # 2. Build Monk
-git clone https://github.com/amocahealth/monk-note && cd monk-note
+git clone https://github.com/amocahealth/monk && cd monk
 cargo install --path crates/monk-cli        # installs `monk`
 cargo install --path crates/monk-desktop    # installs `monk-app`, the desktop app (optional)
 

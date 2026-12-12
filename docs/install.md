@@ -11,7 +11,7 @@ time.
 No version has been released yet: the release workflow is written but has
 not run (PLAN.md, phase 4.5). Until then, build a package or build from
 source (below). Each tagged version will carry, on the
-[releases page](https://github.com/amocahealth/monk-note/releases):
+[releases page](https://github.com/amocahealth/monk/releases):
 
 - an Ubuntu/Debian `.deb` (amd64);
 - a macOS `.dmg` (Apple silicon);
@@ -57,7 +57,7 @@ Needs Rust 1.101+ and the `relate` CLI on your `PATH`.
 curl -sSfL https://relatedb.ai/install.sh | bash   # checks signature and SHA-256 first
 relate --version
 
-git clone https://github.com/amocahealth/monk-note && cd monk-note
+git clone https://github.com/amocahealth/monk && cd monk
 cargo install --path crates/monk-cli               # `monk`
 cargo install --path crates/monk-desktop           # `monk-app`, optional
 monk doctor                                        # checks the toolchain
