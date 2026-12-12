@@ -13,6 +13,7 @@ mod files;
 mod memory;
 mod os;
 mod print;
+mod report;
 mod research;
 mod semantic;
 mod setup;
@@ -195,6 +196,20 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
                 (true, n) => app.base_block(&file, n.unwrap_or(1) - 1, view.as_deref())?,
             };
             print_base(&r, format)?;
+        }
+        Cmd::Chart {
+            note,
+            block,
+            format,
+            out,
+            dark,
+        } => {
+            if block == Some(0) {
+                bail!("blocks count from 1");
+            }
+            let app = monk_app::App::open(root)?;
+            let chart = app.chart_in_note(&note, block.unwrap_or(1) - 1, Some(dark))?;
+            print::print_chart(&chart, format, out.as_deref())?;
         }
         Cmd::Attachments { orphans, format } => compose::attachments(root, orphans, format)?,
         Cmd::Mentions { note, link, apply } => {
@@ -408,12 +423,13 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             out,
             pdf,
             open,
+            infographic,
             bundle,
             json,
             folder,
             tag,
         } => match note {
-            Some(note) => export(root, &note, out, pdf, open)?,
+            Some(note) => export(root, relate, &note, out, pdf, open, infographic)?,
             None => exchange::export_all(
                 root,
                 bundle.as_deref(),
@@ -425,9 +441,19 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
         Cmd::Import {
             from,
             path,
+            keep_original,
             into,
             apply,
-        } => exchange::import(root, relate, from, &path, into.as_deref(), apply)?,
+        } => match from {
+            exchange::ImportFrom::Dataview => {
+                let folder = path.as_deref().map(|p| p.to_string_lossy().into_owned());
+                exchange::import_dataview(root, relate, folder.as_deref(), keep_original, apply)?
+            }
+            from => {
+                let path = path.context("name the export to import (a folder or a file)")?;
+                exchange::import(root, relate, from, &path, into.as_deref(), apply)?
+            }
+        },
         Cmd::Cite { id, apply } => research::cite(root, relate, &id, apply)?,
         Cmd::Contradictions { all, format } => research::contradictions(root, all, format)?,
         Cmd::Provenance { note, format } => research::provenance(root, &note, format)?,
@@ -486,6 +512,7 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
             );
             agent::ask(root, relate, &question, thinking)?;
         }
+        Cmd::Report { action } => report::run(root, relate, action)?,
         Cmd::Chat { thinking } => agent::chat(root, relate, thinking)?,
         Cmd::Mcp => agent::mcp(root, relate)?,
         Cmd::Eval { set, only } => agent::eval(root, relate, set.as_deref(), only.as_deref())?,

@@ -117,8 +117,8 @@ with `claude auth status` and never reads its credentials. It looks for
 Claude Code runs with none of its own tools (`--tools ""`) and with Monk's
 MCP server only (`--strict-mcp-config`). That server is the app itself,
 `monk-app --mcp VAULT`, serving the same tools as `monk mcp`. It cannot
-edit files or run commands. `propose_edit`, `create_note` and `remember`
-queue a proposal, and the panel shows each one for approval after the
+edit files or run commands. `propose_edit`, `create_note`, `create_report`
+and `remember` queue a proposal, and the panel shows each one for approval after the
 answer, before the question ends. Approvals are logged as usual. A
 follow-up resumes the same Claude Code session; **New chat** starts
 another. `[agent] model` is passed if it names a Claude model (else Claude
@@ -166,6 +166,8 @@ executed.
 | `graph_query(cypher, params_json)` | `Relate::read_only()`, with `[agent] query_timeout_secs` and `query_rows` |
 | `recall(cypher, params_json)` | Long-term memory (the memory store shared by your vaults), read-only, once something is promoted ([memory.md](memory.md)) |
 | `semantic_search(text, limit)` | The vector index over `Chunk.embedding` ([ADR 0012](adr/0012-embedding-provider.md)); offered when an embedder is set up |
+| `vault_schema()` | A digest of every note computed by Monk (`monk_vault::digest`): types and their properties with value types, fill counts, ranges and common values; declared types and relations; top tags and folders ([reports.md](reports.md#asking-about-your-data)) |
+| `run_view(kind, yaml, note)` | Runs a base or a chart block over the notes (`chart` with `cypher:` on the read-only graph), capped at `query_rows`; returns rows, summaries, the chart's numbers, or the error to fix |
 
 ### Write (each needs approval)
 
@@ -173,8 +175,14 @@ executed.
 |---|---|
 | `propose_edit(note, diff, reason)` | Applies the unified diff (hunks matched by their context, near the line they name) through `Vault::apply_patch`: hash-checked, atomic, the old version saved to history; then re-indexes |
 | `create_note(path, content, reason)` | Creates the `.md` file through `Vault::apply_op` (`Put`, never over an existing file); then re-indexes |
+| `create_report(title, kind, scope, sources, body, reason)` | Creates `Reports/<title>.md` with the frontmatter Monk builds (`type: Report`, `kind`, `scope`, `sources`, `generated_at`, `generator`). Before anything is proposed every citation in the body must resolve (`monk_vault::citations`), else the call fails with the list; a citation outside `sources` is noted in the reason ([reports.md](reports.md)) |
 | `remember(entities, observations)` | Appends to `.monk/agent/memory.jsonl` and writes `Entity`, `Observation`, `MENTIONS`, `ABOUT`, `FROM` into the harness graph ([data-model.md](data-model.md)) |
 | `promote(query, reason)` | Planned: `monk promote` from the agent, after a dry run you have read |
+
+For a question about counts or trends the system prompt asks the agent to
+call `vault_schema`, check a view with `run_view`, and put that view in the
+answer as a ` ```base ` or ` ```chart ` block (which renders live), and
+never to state a number no tool returned.
 
 Approval shows the exact diff, the new note, or what would be remembered.
 Choices: approve, edit and approve (the text opens in `$EDITOR`), or reject
@@ -211,13 +219,19 @@ most cause a *proposal* that you then reject.
   MCP on stdio. Writes are queued in `.monk/agent/pending/` and wait for
   `monk proposals review`, where they are approved like any other
   ([cli.md](cli.md#monk-mcp)).
-- `monk eval`: a fixed question set scored on citations and required terms,
+- `monk report new|check|list`: reports written from a set of notes
+  ([reports.md](reports.md)).
+- `monk eval`: a fixed question set scored on citations, required terms and
+  required tools,
   to run before and after a prompt, tool or model change
   ([cli.md](cli.md#monk-eval---set-file---only-id)). The set is
   `crates/monk-agent/evals/questions.json`; live scores need a key.
 - The desktop app's agent panel (Ctrl/Cmd+Shift+A) uses the same loop and
   tools, with an approval queue that shows each change as a diff
-  ([app.md](app.md)). Its server, model, key and limits are set on the
+  ([app.md](app.md)). Under each answer it lists the cited notes as chips
+  and flags citations that lead nowhere; base and chart blocks in an
+  answer can be inserted into the open note or saved as a `.base` file,
+  and the answer saved as a note. Its server, model, key and limits are set on the
   AI page of Settings.
 
 ## Why not a hosted agent?

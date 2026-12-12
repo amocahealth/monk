@@ -362,7 +362,7 @@ it loads nothing from elsewhere.
   or outside the vault, and is replaced on each run. Monk refuses a non-empty
   folder it did not make (it leaves a `.monk-site` marker in its own).
 
-## `monk export <NOTE> [-o FILE] [--pdf] [--open]`
+## `monk export <NOTE> [-o FILE] [--pdf] [--open] [--infographic]`
 
 Renders one note as a single self-contained HTML page (style inside, images
 as `data:` URIs, links to other notes as text), with a print stylesheet.
@@ -370,6 +370,16 @@ Default output: `.monk/exports/<note>.html`. `--pdf` prints it with a local
 headless Chromium-family browser (Chromium, Chrome, Edge, Brave; or the one
 `MONK_BROWSER` names) to `.monk/exports/<note>.pdf`. Without one, open the
 HTML and print it.
+
+Its ` ```base ` and ` ```chart ` blocks are run when the page is made and
+shown as tables and chart images "as of" that day; a Cypher chart reads
+the harness graph, read-only.
+
+`--infographic` makes a one-page summary instead (for a report; any note
+works): kind, title and date, a summary callout, number tiles, the charts,
+the key findings with their citations as chips, and the sources
+([reports.md](reports.md#infographic)). Default output:
+`.monk/exports/<note>.infographic.html` (or `.pdf`).
 
 ## `monk export --bundle DIR | --json FILE [--folder F] [--tag T]`
 
@@ -415,6 +425,19 @@ to where the pages land, and attachments are copied with their links.
 
 The importers were built from each app's documented export and tested on
 small hand-made exports; check a large import with the dry run first.
+
+## `monk import dataview [--folder F] [--keep-original] [--apply]`
+
+Rewrites ` ```dataview ` blocks as ` ```base ` blocks that give the same
+rows ([vault-format.md](vault-format.md#dataview-queries)): `TABLE` and
+`LIST` (`WITHOUT ID`, `AS`), `FROM` (tags, folders, `[[links]]`, `and`,
+`or`, `-`), `WHERE`, `SORT`, `GROUP BY`, `LIMIT` and the common functions.
+Each converted block is checked by parsing it as a base. A block that
+cannot be converted (`TASK`, `CALENDAR`, `FLATTEN`, `dataviewjs`, an
+unknown function) is listed with its line and left as it is. Prints the
+diffs; `--apply` writes them (hash-checked, the old versions in
+`.monk/history/`) and re-indexes. `--keep-original` keeps each old block in
+a `%%` comment above the new one. `--folder` limits it to one folder.
 
 ## `monk import bib <FILE> [--into FOLDER] [--apply]`
 
@@ -761,7 +784,7 @@ default), `✅ YYYY-MM-DD` is added (before a `^block-id`). TASK is
 they are listed. The dry run shows the diff; `--apply` writes it, after a
 history snapshot, only if the note did not change since.
 
-## `monk base <FILE> [--view NAME] [--block N] [-f table|json|csv]`
+## `monk base <FILE> [--view NAME] [--block N] [-f table|json|csv|svg]`
 
 Evaluate a database view of an Obsidian `.base` file over the vault
 ([ADR 0007](adr/0007-base-files-for-database-views.md)) and print it. The
@@ -786,7 +809,22 @@ The table ends with the view's summaries under their columns. A grouped view
 with that group's summaries, then its rows. A view with a `date` (a
 calendar) adds the notes per day, and those without a date. `-f csv` adds the
 summaries as a last row. `-f json` has everything: `rows`, `summaries`,
-`groups` (indexes into `rows`), `days`, `undated` and `warnings`.
+`groups` (indexes into `rows`), `days`, `undated` and `warnings`. A chart
+view (`type: chart`) prints its numbers; `-f svg` prints the chart as SVG,
+and `-f json` has it under `chart`.
+
+## `monk chart <NOTE> [--block N] [-f table|json|svg] [-o FILE] [--dark]`
+
+Runs a note's ` ```chart ` block (the first, or the `--block`th, counting
+from 1; [vault-format.md](vault-format.md#charts)) and prints its numbers
+as a table, its data as JSON, or the chart as SVG (`--dark` for dark
+colours). A `cypher:` block runs on the harness graph, read-only, capped at
+`[agent] query_rows`; a statement that writes is refused. `-o` writes to a
+file.
+
+```
+$ monk chart Dashboard.md -f svg -o sources.svg
+```
 
 ## `monk app`
 
@@ -968,6 +1006,30 @@ the SGLang server the app started ([agent.md](agent.md#sglang), ADR 0022);
 `monk` itself never starts one. `MONK_NO_KEYCHAIN` keeps Monk from reading
 the keychain.
 
+## `monk report new <KIND> …` / `monk report check <NOTE>` / `monk report list`
+
+Reports ([reports.md](reports.md)). `new` asks the agent for a report of
+KIND (`briefing`, `study-guide`, `faq`, `timeline`, `data-report`,
+`literature-review`) over the notes one of `--folder F`, `--tag T`,
+`--base FILE[#VIEW]`, `--search QUERY` or `--note N` (repeatable) picks,
+titled `--title` (default: the kind and the scope). Templates and reports
+are left out, and at most 40 notes are sent. The agent's `create_report`
+is checked (every citation must resolve) and then shown like any other
+write: approve, edit or reject on the terminal. `--dry-run` prints the
+request Monk would send, digest included, and sends nothing.
+
+`check` prints a report's citations that lead nowhere, its `sources` that
+no longer exist, and those changed since `generated_at`; exit status 1 if
+there is any. `list` prints each report with its kind, date, number of
+sources, and what changed.
+
+```
+$ monk report check "Sleep: where we are"
+Reports/Sleep where we are.md: 3 source(s) cited, generated 2026-12-12T10:30:00
+  changed Claims/Sleep consolidates declarative memory.md
+Error: 1 problem(s); regenerate the report from the app, or `monk ask` to update it
+```
+
 ## `monk mcp`
 
 Serves the agent's tools to other agents over the Model Context Protocol on
@@ -1010,8 +1072,10 @@ terminal.
 Asks the agent a fixed set of questions, each in a fresh session, and scores
 the answers: a case passes when the answer mentions every required term (as
 a word, so "notes" does not mention "not") and cites at least one expected
-note, as a `[[link]]` or its whole path. The built-in
-set has 16 questions about `examples/vault`, so run it on a copy:
+note, as a `[[link]]` or its whole path, and called every tool the case
+lists in `tools` (`run_view` for a question about numbers, `create_report`
+for a report). The built-in set has 19 questions about `examples/vault`,
+so run it on a copy:
 
 ```
 $ monk eval --only dune-author
@@ -1021,7 +1085,7 @@ saved .monk/agent/evals/20261208T070707Z.json
 ```
 
 A failing case prints `FAIL`, the terms it missed, whether it cited none of
-the expected notes, and the start of the answer. The score is the mean of
+the expected notes, the tools it never called, and the start of the answer. The score is the mean of
 the share of expected notes cited and the share of terms mentioned. A case
 whose API call fails scores 0 with the error, and the run goes on. Missing
 credentials stop it.

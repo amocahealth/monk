@@ -418,8 +418,26 @@ Lab notebook and data:
 
 Agent:
 - [ ] Research tools: `find_evidence`, `literature_map`, `contradictions`, `open_questions`
-- [ ] Literature reviews and related-work sections drafted as reviewed `create_note` proposals, every claim cited
+- [x] Literature reviews drafted as reviewed proposals, every claim cited: `monk report new literature-review` / **New report** (see Data reports below) *(the request, the citation check and the proposal are tested; not yet run against the live API)*
+- [ ] Related-work sections drafted into an existing note
 - [ ] Research questions in `monk eval`, over a research example vault
+
+Data reports ([ADR 0031](docs/adr/0031-data-reports.md), [reports.md](docs/reports.md)):
+- [x] Chart views: `type: chart` base views and ` ```chart ` blocks (bar, stacked, line, area, pie, donut, scatter, stat, timeline; `x`, `y`/`count`, `agg`, `series`, `bins`, `sort`, `limit`, `label`, `stats`, `title`), one aggregator for base rows and read-only Cypher rows (`monk_vault::chart`, `monk_graph::chart`) *(unit tests; research-vault tests; a Cypher chart with real `relate`, also through `relate serve`, proves a write is refused)*
+- [x] Monk's own SVG chart renderer (`monk_view::chart`): escaped text, `<title>`/`<desc>`, light, dark or both, passes the Mermaid SVG allowlist *(unit tests; PNGs rendered with rsvg-convert and looked at; not yet seen in the running app, light and dark)*
+- [x] Charts in the app (with **Show data**), `monk chart`, `monk base -f svg`, in `monk export` (inline) and `monk publish` (files; published notes only, no Cypher) *(`dioxus-ssr` and publish tests)*
+- [x] `monk import dataview` and **Convert Dataview queries**: `TABLE`/`LIST`/`FROM`/`WHERE`/`SORT`/`GROUP BY`/`LIMIT` to base blocks as a reviewed patch with history; `TASK`, `CALENDAR`, `FLATTEN`, `dataviewjs` reported *(converted rows equal hand-written bases on the example vault; applied on a copy)*
+- [x] Data chat: `vault_schema` and `run_view` agent tools (also over MCP), a system-prompt rule to check numbers with `run_view` and answer with a live block *(mock-API and MCP tests; not yet run against the live API)*
+- [x] Cited answers: the panel lists each answer's sources as chips and flags broken citations (`monk_vault::citations`); **Insert into note**, **Save as .base**, **Save as note** (reviewed) *(`ChatLog`, app and `dioxus-ssr` tests; a chip opens the note, not yet the heading or block)*
+- [x] Reports: `create_report` (citations checked before anything is proposed, Monk's frontmatter, `DERIVED_FROM` from `sources`), kinds briefing, study guide, FAQ, timeline, data report, literature review, outlines overridable in `Templates/Reports/`; scopes folder, tag, base view, search, notes; a Monk-computed digest in every request *(tests with real `relate`: approval record and `DERIVED_FROM` edges after `monk index`; not yet run against the live API)*
+- [x] `Report` as a built-in type and in the research and `reports` packs; `monk check` accepts a report without `Report.toml`
+- [x] **New report** dialog, the report banner (changed sources, broken citations, **Regenerate**), `monk report new|check|list` *(`dioxus-ssr` and app tests; `check`/`list` run on a copy of the research example; the dialog not yet clicked through in a running app)*
+- [x] Infographic: `monk export --infographic [--pdf]`, **Infographic** and **PDF** on the report banner (to `.monk/exports/`, opened in the system viewer) *(publish test: CSP, nothing remote, escaped text, a stat tile, one chart; a PDF printed with Brave and looked at)*
+- [x] Evals: cases can require tools (`run_view`, `create_report`); three data and report cases *(scoring unit-tested; live scores need credentials)*
+- [x] The infographic shown inside the app: a **Document | Infographic** switch on the report banner, from the same model as the exported page (`monk_publish::infographic`, `App::infographic`) *(publish, app and `dioxus-ssr` tests; not yet looked at in the running app, light and dark)*
+- [x] A source chip opens its note at the first heading or block cited (`Cited::line`) *(citation unit tests, including a note with frontmatter; the click not yet tried in the running app)*
+- [x] A report queued over MCP is dated when it was asked for, not when it was reviewed *(test: a source edited while the call waited shows as changed; it fails without the fix)*
+- Not planned: a "project" scope. Projects are code folders (ADR 0026); folder, tag, base view and search cover groups of notes.
 
 **Exit criteria:** a 200-entry BibTeX library imports as linked `Source`
 notes; a claim's evidence for and against, and its path down to a dataset,

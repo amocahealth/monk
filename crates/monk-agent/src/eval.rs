@@ -36,6 +36,10 @@ pub struct Case {
     /// Terms the answer must contain, case ignored.
     #[serde(default)]
     pub mention: Vec<String>,
+    /// Tools the agent must call on the way (`run_view` for a question
+    /// about numbers, `create_report` for a report).
+    #[serde(default)]
+    pub tools: Vec<String>,
 }
 
 impl EvalSet {
@@ -58,6 +62,9 @@ pub struct Score {
     pub uncited: Vec<String>,
     /// Required terms it left out.
     pub missing: Vec<String>,
+    /// Required tools it never called.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unused: Vec<String>,
     /// 0..1: the mean of citation recall and term recall.
     pub score: f64,
     /// Why the case got no answer (the API failed, say).
@@ -146,8 +153,23 @@ pub fn score(case: &Case, answer: &str, notes: &[Note]) -> Score {
         cited,
         uncited,
         missing,
+        unused: Vec::new(),
         score: (cite_recall + term_recall) / 2.0,
         error: None,
+    }
+}
+
+/// Mark the tools `case` needs that were not `called`; a case that missed
+/// one does not pass.
+pub fn require_tools(case: &Case, called: &[String], s: &mut Score) {
+    s.unused = case
+        .tools
+        .iter()
+        .filter(|t| !called.contains(t))
+        .cloned()
+        .collect();
+    if !s.unused.is_empty() {
+        s.passed = false;
     }
 }
 
@@ -173,15 +195,23 @@ pub fn run(
     notes: &[Note],
     done: &mut dyn FnMut(&Case, &str, &Score),
 ) -> Result<Vec<Score>, crate::AgentError> {
-    struct Silent;
+    /// Hears only which tools were called.
+    #[derive(Default)]
+    struct Silent(Vec<String>);
     impl crate::Events for Silent {}
-    impl crate::Display for Silent {}
+    impl crate::Display for Silent {
+        fn tool(&mut self, name: &str, _input: &serde_json::Value) {
+            self.0.push(name.to_owned());
+        }
+    }
     let mut out = Vec::new();
     for case in set.cases.iter().filter(|c| only.is_none_or(|o| o == c.id)) {
         let mut session = agent.start(&format!("eval: {}", case.id))?;
-        let s = match agent.ask(&mut session, &case.question, &mut Silent) {
+        let mut heard = Silent::default();
+        let s = match agent.ask(&mut session, &case.question, &mut heard) {
             Ok(turn) => {
-                let s = score(case, &turn.text, notes);
+                let mut s = score(case, &turn.text, notes);
+                require_tools(case, &heard.0, &mut s);
                 done(case, &turn.text, &s);
                 s
             }
@@ -225,13 +255,33 @@ mod tests {
         assert!(set.cases.len() >= 15);
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/vault");
         for c in &set.cases {
-            assert!(!c.cite.is_empty(), "{}", c.id);
+            // A case checks citations, or that the right tool was used.
+            assert!(!c.cite.is_empty() || !c.tools.is_empty(), "{}", c.id);
             for p in &c.cite {
                 assert!(root.join(p).is_file(), "{}: no {p} in examples/vault", c.id);
             }
         }
         let ids: BTreeSet<&str> = set.cases.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids.len(), set.cases.len(), "ids are unique");
+    }
+
+    #[test]
+    fn a_case_can_require_a_tool() {
+        let case = Case {
+            id: "chart".into(),
+            question: "How many?".into(),
+            cite: Vec::new(),
+            mention: Vec::new(),
+            tools: vec!["run_view".into()],
+        };
+        let mut s = score(&case, "Four.", &notes());
+        assert!(s.passed);
+        require_tools(&case, &["search_notes".into()], &mut s);
+        assert!(!s.passed);
+        assert_eq!(s.unused, ["run_view"]);
+        let mut s = score(&case, "Four.", &notes());
+        require_tools(&case, &["vault_schema".into(), "run_view".into()], &mut s);
+        assert!(s.passed && s.unused.is_empty());
     }
 
     #[test]
@@ -259,6 +309,7 @@ mod tests {
             question: "Who wrote Dune?".into(),
             cite: vec!["Books/Dune.md".into(), "People/Frank Herbert.md".into()],
             mention: vec!["Frank Herbert".into()],
+            tools: Vec::new(),
         };
         let good = score(&case, "frank herbert wrote it ([[Dune]]).", &n);
         assert!(good.passed);
@@ -278,6 +329,7 @@ mod tests {
             question: "?".into(),
             cite: vec![],
             mention: vec!["not".into()],
+            tools: vec![],
         };
         assert!(!score(&missing, "Your notes in [[Dune]] cover it.", &n).passed);
         assert!(score(&missing, "There is NOT a note on that.", &n).passed);

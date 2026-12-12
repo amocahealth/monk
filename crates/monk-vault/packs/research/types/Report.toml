@@ -1,0 +1,12 @@
+# A document the agent wrote from a set of notes, citing them; the user
+# approved it (docs/reports.md). `sources` are the notes it was made from.
+folder = "Reports"
+template = "{{templates}}/Research/Report.md"
+icon = "file-chart"
+
+[properties]
+kind = "text"
+sources = { type = "link", multiple = true, relation = "DERIVED_FROM" }
+generated_at = "datetime"
+generator = "text"
+scope = "text"

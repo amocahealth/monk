@@ -50,6 +50,10 @@ li.task { list-style: none; margin-left: -1.3em; }
 .tag { color: var(--accent); font-size: .92em; }
 p.tags { margin-top: 2rem; }
 .table { overflow-x: auto; }
+figure.chart { margin: 1em 0; }
+figure.chart img { display: block; width: 100%; max-width: 760px; height: auto; }
+figure.chart figcaption, .as-of { color: #59636e; font-size: 0.85em; }
+figure.chart details { font-size: 0.9em; }
 table { border-collapse: collapse; margin: 1em 0; }
 th, td { border: 1px solid var(--line); padding: .35em .7em; text-align: left; vertical-align: top; }
 hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0; }

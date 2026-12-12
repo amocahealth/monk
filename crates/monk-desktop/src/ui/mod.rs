@@ -18,6 +18,7 @@ pub(crate) mod palette;
 pub(crate) mod panels;
 pub(crate) mod panes;
 pub(crate) mod pdf;
+pub(crate) mod reports;
 pub(crate) mod research;
 pub(crate) mod search;
 pub(crate) mod settings;
@@ -429,6 +430,7 @@ fn Modals() -> Element {
         Modal::Review => rsx! { Shade { code::ReviewDialog {} } },
         Modal::Plan => rsx! { Shade { research::PlanDialog {} } },
         Modal::Import(tab) => rsx! { Shade { research::ImportDialog { start: tab } } },
+        Modal::NewReport => rsx! { Shade { reports::NewReport {} } },
         Modal::Menu { x, y, block } => rsx! { BlockMenu { x, y, block } },
     }
 }

@@ -7,11 +7,14 @@
 pub mod attachments;
 pub mod base;
 pub mod canvas;
+pub mod chart;
+pub mod citations;
 pub mod cite;
 pub mod compose;
 pub mod conflicts;
 pub mod content;
 pub mod diff;
+pub mod digest;
 mod edit;
 pub mod expr;
 mod files;
@@ -42,7 +45,7 @@ pub use conflicts::{ConflictCopy, Keep, Resolution};
 pub use edit::{Applied, EDITABLE, EditError, FileOp, Patch, Saved, TRASH_DIR, file_stem_for};
 pub use files::{MovePlan, TrashEntry};
 pub use fix::{FixPlan, FixSkip};
-pub use parse::{base_blocks, parse_note, percent_decode, percent_encode_path};
+pub use parse::{base_blocks, fenced_blocks, parse_note, percent_decode, percent_encode_path};
 pub use project::MAX_PROJECT_FILES;
 pub use resolve::{
     FileIndex, ResolvedLink, Resolver, Target, citekey, is_attachment, link_key, name_keys,

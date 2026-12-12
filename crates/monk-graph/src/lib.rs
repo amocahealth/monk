@@ -10,6 +10,7 @@
 //!   phase 2; promotion will use `relate push`, which merges on the
 //!   uniqueness constraints declared in [`schema`].
 
+pub mod chart;
 mod index;
 pub mod map;
 mod program;

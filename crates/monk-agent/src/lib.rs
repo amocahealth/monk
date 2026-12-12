@@ -25,6 +25,7 @@ pub mod eval;
 pub mod keychain;
 pub mod mcp;
 pub mod pending;
+pub mod report;
 pub mod sse;
 pub mod tools;
 

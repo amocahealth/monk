@@ -547,6 +547,16 @@ settings** opens their page. For the Claude API the panel needs
 credentials: save a key in AI settings, run `ant auth login`, or set
 `ANTHROPIC_API_KEY`. Without them it says so and sends nothing.
 
+Under each answer the panel lists the notes it cites as chips, with the
+headings or blocks cited; a click opens the note at the first heading or
+block cited. A citation that leads to
+no note, heading, block or citekey is shown with a warning sign. A
+` ```base ` or ` ```chart ` block in an answer draws live, with **Insert
+into note** (adds it to the end of the open note) and **Save as .base**
+(shows the new `.base` file first). **Save as note** on the last answer
+shows the note it would write in `Answers/`, with the question and its
+sources, and writes it when you approve.
+
 The sidebar starts with the vault's name (click it for other vaults) and
 a list of actions (search, today's note, new note, graph, commands,
 settings), each with its key. Under them it shows bookmarked notes, pinned bases (bookmarked `.base` files)
@@ -573,10 +583,27 @@ and recent notes above the file list. Bookmarks live in
   property cell to edit it; Enter or leaving the cell writes the note's
   frontmatter, Esc drops the change), `cards` (a grid, with the view's `image` property as the cover),
   `list`, `kanban` (a column per `groupBy` value; drag a card to another
-  column and only that property changes) and `calendar` (a month of the
-  view's `date` property, Monday first, with undated notes under it).
+  column and only that property changes), `calendar` (a month of the
+  view's `date` property, Monday first, with undated notes under it) and
+  `chart` (Monk's: a bar, line, area, pie, donut, scatter, timeline chart
+  or number tiles, drawn in the light or dark colours of the appearance,
+  with **Show data** for the numbers; [reports.md](reports.md)).
   Every edit goes through the same hash-checked save as typing, history included.
-  A ` ```base ` block in a note draws the same way.
+  A ` ```base ` or ` ```chart ` block in a note draws the same way.
+  **Convert Dataview queries** (command palette) shows the ` ```dataview `
+  blocks it can rewrite as base blocks, and writes them when you approve.
+- **Reports**: **New report** (command palette) picks a kind (briefing,
+  study guide, FAQ, timeline, data report, literature review) and the
+  notes (a folder, tag, `.base` view, search or names), shows how many
+  notes and what Monk counted in them, and sends the request to the agent
+  panel. The report comes back as a proposal to approve. A report note
+  has a banner: its kind, how many sources changed since it was written
+  and which citations lead nowhere, **Regenerate** (the agent proposes an
+  edit), a **Document | Infographic** switch that shows the report as a
+  one-page summary in place (tiles, charts in the app's look, key
+  findings, sources that open their notes), and **Export HTML** and
+  **PDF**, which write that page to `.monk/exports/` and open it
+  ([reports.md](reports.md)).
 - **Images** in the vault open in the window and embed in notes
   (`![[x.png]]`). PDFs open too (below). Audio and video play when embedded
   in a note (see Editing); opened on their own from the file list they are

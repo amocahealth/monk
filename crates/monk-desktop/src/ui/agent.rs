@@ -69,6 +69,7 @@ pub fn AgentPanel() -> Element {
     // An answer is not a note: its task boxes and embeds are read-only.
     let cx = Cx {
         depth: 1,
+        answer: true,
         ..Cx::new(s.clone(), ui)
     };
 
@@ -98,15 +99,43 @@ pub fn AgentPanel() -> Element {
                 for (i, e) in log.entries.iter().enumerate() {
                     match e {
                         Entry::You(q) => rsx! { div { key: "{i}", class: "agent-you", "{q}" } },
-                        Entry::Claude { text, thinking } => rsx! {
-                            div { key: "{i}", class: "agent-answer",
-                                if !thinking.is_empty() {
-                                    details { class: "agent-thinking",
-                                        summary { "Thinking" }
-                                        div { "{thinking}" }
+                        Entry::Claude { text, thinking } => {
+                            // Once the question is done, the last answer can become a note.
+                            let last = !log.busy
+                                && !text.trim().is_empty()
+                                && !log.entries[i + 1..].iter().any(|e| matches!(e, Entry::Claude { .. } | Entry::You(_)));
+                            let question = log.question_of(i).unwrap_or_default().to_owned();
+                            let (answer, s_save) = (text.clone(), s.clone());
+                            rsx! {
+                                div { key: "{i}", class: "agent-answer",
+                                    if !thinking.is_empty() {
+                                        details { class: "agent-thinking",
+                                            summary { "Thinking" }
+                                            div { "{thinking}" }
+                                        }
+                                    }
+                                    {nodes(&render_at(text, 0), &cx)}
+                                    if last {
+                                        div { class: "answer-actions",
+                                            button {
+                                                class: "link-button",
+                                                title: "Save this answer as a note in Answers/ (shown before it is written)",
+                                                onclick: move |_| actions::answer_save_note(&s_save, ui, &question, &answer),
+                                                "Save as note"
+                                            }
+                                        }
                                     }
                                 }
-                                {nodes(&render_at(text, 0), &cx)}
+                            }
+                        }
+                        Entry::Sources(check) => rsx! {
+                            div { key: "{i}", class: "agent-sources chips", role: "list", "aria-label": "Sources",
+                                for c in check.sources.iter() {
+                                    SourceChip { path: c.path.clone(), title: c.title.clone(), anchors: c.anchors.clone(), line: c.line }
+                                }
+                                for b in check.broken.iter() {
+                                    span { class: "chip warn", role: "listitem", title: "{b.why}", "\u{26a0} {b.text}" }
+                                }
                             }
                         },
                         Entry::Tool { name, input, ok } => {
@@ -144,6 +173,33 @@ pub fn AgentPanel() -> Element {
                 }
                 button { disabled: log.busy, onclick: move |_| ask(), "Ask" }
             }
+        }
+    }
+}
+
+/// A note an answer cites, named with the headings or blocks cited in it;
+/// a click opens the note.
+#[component]
+fn SourceChip(path: String, title: String, anchors: Vec<String>, line: Option<usize>) -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let target = path.clone();
+    let label = match anchors.len() {
+        0 => title.clone(),
+        1 => format!("{title} \u{b7} {}", anchors[0]),
+        n => format!("{title} \u{b7} {n} places"),
+    };
+    rsx! {
+        button {
+            class: "chip",
+            role: "listitem",
+            title: "Open {path}",
+            // At the first heading or block cited, as a search hit opens.
+            onclick: move |_| match line {
+                Some(l) => actions::search::open_hit(&s, ui, &target, l, 1),
+                None => actions::open(&s, ui, &target),
+            },
+            "{label}"
         }
     }
 }

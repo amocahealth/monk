@@ -867,3 +867,168 @@ fn css_snippets_toggle_and_refuse_remote_loads() {
     app.set_snippet("wide", false).unwrap();
     assert!(app.snippet_css().is_empty());
 }
+
+#[test]
+fn chart_blocks_and_dataview_conversion() {
+    let (dir, app) = vault();
+    // A chart block over notes runs with no graph at all.
+    let out = app
+        .chart_block(
+            "Arrakis.md",
+            "filters: 'status != null'\nchart: pie\nx: status\n",
+            Some(false),
+        )
+        .unwrap();
+    assert_eq!(out.data.categories, ["todo"]);
+    assert!(out.svg.starts_with("<svg"));
+    // A Cypher chart says it needs the graph.
+    let e = app
+        .chart_block(
+            "Arrakis.md",
+            "cypher: MATCH (n) RETURN n.id AS id\nx: id\n",
+            None,
+        )
+        .unwrap_err();
+    assert!(e.to_string().contains("needs the harness graph"), "{e}");
+
+    // Dataview queries become base views only after review.
+    fs::write(
+        dir.path().join("Shelf.md"),
+        "```dataview\nLIST FROM \"Books\" WHERE status = \"todo\"\n```\n",
+    )
+    .unwrap();
+    app.refresh().unwrap();
+    let plan = app.plan_dataview(false).unwrap();
+    assert_eq!(plan.files.len(), 1);
+    assert!(
+        plan.summary.starts_with("1 query in 1 note(s)"),
+        "{}",
+        plan.summary
+    );
+    assert!(
+        fs::read_to_string(dir.path().join("Shelf.md"))
+            .unwrap()
+            .contains("```dataview"),
+        "nothing is written by planning"
+    );
+    let done = app.apply_plan(&plan).unwrap();
+    assert_eq!(done.written, ["Shelf.md"]);
+    let r = app.base_block("Shelf.md", 0, None).unwrap();
+    let names: Vec<_> = r.rows.iter().map(|r| r.title.as_str()).collect();
+    assert_eq!(names, ["Dune"]);
+}
+
+#[test]
+fn answers_save_as_base_files_and_notes_after_review() {
+    let (dir, app) = vault();
+    let plan = app
+        .plan_save_base(
+            "chart",
+            "filters: 'status != null'\nchart: pie\nx: status\ntitle: By status\n",
+        )
+        .unwrap();
+    assert_eq!(plan.files.len(), 1);
+    assert_eq!(plan.files[0].path, "By status.base");
+    assert!(plan.files[0].new);
+    assert!(
+        !dir.path().join("By status.base").exists(),
+        "planning writes nothing"
+    );
+    app.apply_plan(&plan).unwrap();
+    let r = app.base("By status.base", None).unwrap();
+    assert!(r.chart.is_some());
+    // The same name again gets a number.
+    let again = app
+        .plan_save_base("chart", "chart: pie\nx: status\ntitle: By status\n")
+        .unwrap();
+    assert_eq!(again.files[0].path, "By status 2.base");
+    assert!(
+        app.plan_save_base("chart", "cypher: MATCH (n) RETURN n\n")
+            .is_err()
+    );
+
+    let plan = app
+        .plan_answer_note(
+            "What is Arrakis?",
+            "A desert planet [[Arrakis]], not [[Ghost]].",
+        )
+        .unwrap();
+    assert_eq!(plan.files[0].path, "Answers/What is Arrakis.md");
+    assert_eq!(plan.notes.len(), 1, "{:?}", plan.notes);
+    app.apply_plan(&plan).unwrap();
+    let text = fs::read_to_string(dir.path().join("Answers/What is Arrakis.md")).unwrap();
+    assert!(text.contains("question: \"What is Arrakis?\""), "{text}");
+    assert!(text.contains("sources:\n  - \"[[Arrakis]]\""), "{text}");
+}
+
+#[test]
+fn reports_are_requested_over_a_scope_and_flag_changed_sources() {
+    use monk_agent::report::{Kind, Scope};
+    let (dir, app) = vault();
+    let req = app
+        .report_request(Kind::Faq, "", &Scope::Folder("Books".into()))
+        .unwrap();
+    assert_eq!(req.sources, ["Books/Dune.md"]);
+    assert_eq!(req.path, "Reports/FAQ folder Books.md");
+    assert!(
+        req.question
+            .contains("Write a faq titled \"FAQ: folder: Books\""),
+        "{}",
+        req.question
+    );
+    assert!(req.digest.contains("1 note(s)"), "{}", req.digest);
+    // The base view's rows are a scope too.
+    let base = app
+        .report_request(
+            Kind::Briefing,
+            "Reading",
+            &Scope::Base {
+                path: "Reading.base".into(),
+                view: Some("Board".into()),
+            },
+        )
+        .unwrap();
+    assert_eq!(base.sources, ["Books/Dune.md"]);
+    assert!(
+        app.report_request(Kind::Faq, "", &Scope::Tag("none".into()))
+            .is_err()
+    );
+
+    // A report written before its source changed says so.
+    fs::create_dir_all(dir.path().join("Reports")).unwrap();
+    fs::write(
+        dir.path().join("Reports/Old.md"),
+        "---\ntype: Report\nkind: faq\ngenerated_at: 2000-01-01T00:00:00\nsources:\n  - \"[[Books/Dune]]\"\n---\n# Old\n\nDune [[Dune]], ghost [[Ghost]].\n",
+    )
+    .unwrap();
+    app.refresh().unwrap();
+    let status = app.report_status("Reports/Old.md").unwrap();
+    assert_eq!(status.check.stale, ["Books/Dune.md"]);
+    assert_eq!(
+        status.summary().unwrap(),
+        "1 source changed since this report; 1 citation leads nowhere"
+    );
+    assert!(app.report_status("Arrakis.md").is_none());
+    let page = app.export_infographic("Reports/Old.md", false).unwrap();
+    assert!(page.starts_with(dir.path().join(".monk/exports")));
+    let html = fs::read_to_string(&page).unwrap();
+    assert!(html.contains("class=\"export infographic\""), "{html}");
+    // The app's view shows what the page shows.
+    let ig = app.infographic("Reports/Old.md").unwrap();
+    assert_eq!(ig.kind.as_deref(), Some("FAQ"));
+    assert_eq!(ig.sources[0].path, "Books/Dune.md");
+    let tiles: Vec<_> = ig
+        .tiles
+        .iter()
+        .map(|t| (t.value.as_str(), t.label.as_str()))
+        .collect();
+    assert_eq!(tiles, [("1", "sources"), ("1", "citations")]);
+    assert!(!ig.summary.is_empty());
+    assert!(app.infographic("Nope.md").is_err());
+    let q = app.report_regenerate("Reports/Old.md").unwrap();
+    assert!(
+        q.contains("these changed since it was written: [[Books/Dune]]"),
+        "{q}"
+    );
+    assert!(q.contains("[[Ghost]]") && q.contains("propose_edit"), "{q}");
+}

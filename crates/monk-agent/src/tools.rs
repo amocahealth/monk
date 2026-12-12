@@ -39,6 +39,11 @@ pub struct Tools {
     /// Semantic search, when `[embed]` has a model (docs/adr/0012).
     pub embedder: Option<Box<dyn monk_embed::Embedder>>,
     notes: Option<Vec<Note>>,
+    /// When the call being run was asked for, if not now: a queued MCP
+    /// call replayed at review (`pending::review`). A report's
+    /// `generated_at` is this time, so a source edited while it waited
+    /// shows as changed. Not a tool input: a model cannot set it.
+    pub(crate) asked_at: Option<String>,
 }
 
 fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
@@ -74,6 +79,7 @@ impl Tools {
             memory: memory.map(|m| m.read_only().with_timeout(format!("{query_timeout_secs}s"))),
             embedder: None,
             notes: None,
+            asked_at: None,
         }
     }
 
@@ -121,6 +127,18 @@ impl Tools {
                 &["cypher", "params_json"],
             ),
             tool(
+                "vault_schema",
+                "What the vault's data looks like: note types with their properties (value type, how many notes fill each, ranges and common values), declared types and relations, top tags and folders. Call first for a question about counts, trends or comparisons, so a view names real properties.",
+                json!({}),
+                &[],
+            ),
+            tool(
+                "run_view",
+                "Run a view over the notes and return its rows, or a chart's numbers. kind \"base\": `yaml` is a .base (filters, formulas, properties, views; the first view runs; a view of `type: chart` also returns its chart). kind \"chart\": `yaml` is a chart block: base filters plus chart keys (chart: bar|stacked|line|area|pie|donut|scatter|stat|timeline, x, y or count, agg: count|sum|avg|min|max, series, bins: day|week|month|year, sort, limit, title), or `cypher:` with `params:` on the read-only graph. `note` is the note `this` refers to, or \"\" for none. Errors come back so you can fix the YAML. To show the result, put the same YAML in a ```base or ```chart block in your answer: it renders live. Never state a number no tool returned.",
+                json!({"kind": {"type": "string", "enum": ["base", "chart"]}, "yaml": s, "note": s}),
+                &["kind", "yaml", "note"],
+            ),
+            tool(
                 "propose_edit",
                 "Propose a change to an existing note as a unified diff (@@ hunks with a few lines of context, from read_note's text). The user reviews it; nothing changes unless they approve. Say why in `reason`.",
                 json!({"note": s, "diff": s, "reason": s}),
@@ -131,6 +149,12 @@ impl Tools {
                 "Propose a new note at a vault path ending in .md (never replaces a file). The user reviews it first. Say why in `reason`.",
                 json!({"path": s, "content": s, "reason": s}),
                 &["path", "content", "reason"],
+            ),
+            tool(
+                "create_report",
+                "Propose a report: a new note in Reports/ written from the vault's notes. Monk writes its frontmatter (type: Report, kind, scope, sources, generated_at). `kind` is briefing, study-guide, faq, timeline, data-report or literature-review. `sources` are the notes it was made from (names or paths). `body` is Markdown without frontmatter: cite every statement with [[Note]], [[Note#Heading]], [[Note#^block]] or [@citekey]. Citations that do not resolve come back as an error to fix. `scope` says which notes were asked for (\"\" if none). The user reviews it first.",
+                json!({"title": s, "kind": s, "scope": s, "sources": strings, "body": s, "reason": s}),
+                &["title", "kind", "scope", "sources", "body", "reason"],
             ),
             tool(
                 "remember",
@@ -335,6 +359,58 @@ impl Tools {
                     Err(e) => Ok(Outcome::Failed(e.to_string())),
                 }
             }
+            "vault_schema" => {
+                let schema = self.vault.schema();
+                let notes = self.notes()?;
+                Ok(Outcome::Done(schema_text(notes, &schema)))
+            }
+            "run_view" => {
+                let (kind, yaml) = (need!("kind"), need!("yaml"));
+                let this = match str_of("note").map(str::trim).filter(|n| !n.is_empty()) {
+                    Some(n) => match self.find(n)? {
+                        Some(note) => Some(note),
+                        None => return Ok(Outcome::Failed(format!("no note named {n:?}"))),
+                    },
+                    None => None,
+                };
+                let clock = clock();
+                let cap = self.query_rows;
+                let graph = self.graph.clone();
+                let notes = self.notes()?;
+                Ok(match kind {
+                    "base" => match monk_vault::base::parse_base(yaml)
+                        .and_then(|b| b.run(0, notes, &clock, this.as_ref()))
+                    {
+                        Ok(r) => Outcome::Done(view_text(&r, None, cap)),
+                        Err(e) => Outcome::Failed(format!("the base does not run: {e}")),
+                    },
+                    "chart" => match monk_graph::chart::run_block(
+                        yaml,
+                        notes,
+                        &clock,
+                        this.as_ref(),
+                        Some(&graph),
+                        cap,
+                    ) {
+                        Ok(run) => match &run.base {
+                            Some(r) => Outcome::Done(view_text(r, Some(&run.data), cap)),
+                            None => {
+                                let mut out = chart_text(&run.data);
+                                if run.cut {
+                                    out.push_str(&format!(
+                                        "\n(only the first {cap} rows were charted; narrow the query)"
+                                    ));
+                                }
+                                Outcome::Done(out)
+                            }
+                        },
+                        Err(e) => Outcome::Failed(format!("the chart does not run: {e}")),
+                    },
+                    other => {
+                        Outcome::Failed(format!("kind is \"base\" or \"chart\", not {other:?}"))
+                    }
+                })
+            }
             "propose_edit" => {
                 let (diff, reason) = (need!("diff"), need!("reason"));
                 let Some(note) = self.find(need!("note"))? else {
@@ -375,12 +451,134 @@ impl Tools {
                     reason: reason.to_owned(),
                 }))
             }
+            "create_report" => {
+                let (title, kind, body, reason) = (
+                    need!("title"),
+                    need!("kind"),
+                    need!("body"),
+                    need!("reason"),
+                );
+                let scope = str_of("scope").unwrap_or_default();
+                let sources: Vec<String> = input
+                    .get("sources")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Ok(
+                    match self.report(title, kind, scope, &sources, body, reason)? {
+                        Ok(p) => Outcome::Propose(p),
+                        Err(why) => Outcome::Failed(why),
+                    },
+                )
+            }
             "remember" => match self.memory_record(input) {
                 Ok(r) => Ok(Outcome::Propose(Proposal::Remember { record: r })),
                 Err(e) => Ok(Outcome::Failed(e)),
             },
             other => Ok(Outcome::Failed(format!("no tool named {other}"))),
         }
+    }
+
+    /// `create_report`: the proposal, or what the model must fix.
+    fn report(
+        &mut self,
+        title: &str,
+        kind: &str,
+        scope: &str,
+        sources: &[String],
+        body: &str,
+        reason: &str,
+    ) -> Result<Result<Proposal, String>, AgentError> {
+        use crate::report;
+        let title = title.trim();
+        if title.is_empty() {
+            return Ok(Err("a report needs a title".into()));
+        }
+        let Some(kind) = report::Kind::parse(kind) else {
+            let names: Vec<&str> = report::Kind::ALL.iter().map(|k| k.as_str()).collect();
+            return Ok(Err(format!(
+                "no report kind {kind:?}; use one of {}",
+                names.join(", ")
+            )));
+        };
+        if body.trim_start().starts_with("---") {
+            return Ok(Err(
+                "send the body without frontmatter: Monk writes it".into()
+            ));
+        }
+        if body.trim().is_empty() {
+            return Ok(Err("the body is empty".into()));
+        }
+        let path = report::path_for(title);
+        if self.vault.root().join(&path).exists() {
+            return Ok(Err(format!(
+                "{path} exists; read it and propose_edit it to update the report"
+            )));
+        }
+        if sources.is_empty() {
+            return Ok(Err(
+                "name the notes the report was made from in `sources`".into()
+            ));
+        }
+        let mut paths: Vec<String> = Vec::new();
+        let mut unknown = Vec::new();
+        for s in sources {
+            match self.find(s)? {
+                Some(n) if !paths.contains(&n.path) => paths.push(n.path),
+                Some(_) => {}
+                None => unknown.push(format!("{s:?}")),
+            }
+        }
+        if !unknown.is_empty() {
+            return Ok(Err(format!(
+                "these sources are not notes in the vault: {}",
+                unknown.join(", ")
+            )));
+        }
+        let notes = self.notes()?;
+        let check = monk_vault::citations::check(body, notes);
+        if !check.ok() {
+            let list: Vec<String> = check
+                .broken
+                .iter()
+                .map(|b| format!("{} ({})", b.text, b.why))
+                .collect();
+            return Ok(Err(format!(
+                "nothing proposed: fix or remove these citations, then call create_report again: {}",
+                list.join("; ")
+            )));
+        }
+        let outside: Vec<&str> = check
+            .sources
+            .iter()
+            .filter(|c| !paths.contains(&c.path))
+            .map(|c| c.path.as_str())
+            .collect();
+        let mut reason = reason.trim().to_owned();
+        if !outside.is_empty() {
+            reason.push_str(&format!(
+                " (Note: it also cites notes outside its sources: {}.)",
+                outside.join(", ")
+            ));
+        }
+        let content = report::render(
+            title,
+            kind,
+            scope,
+            &paths,
+            body,
+            &self.asked_at.clone().unwrap_or_else(report::now),
+        );
+        Ok(Ok(Proposal::Create {
+            path,
+            content,
+            reason,
+        }))
     }
 
     fn memory_record(&mut self, input: &Map<String, Value>) -> Result<MemoryRecord, String> {
@@ -457,6 +655,111 @@ impl Tools {
         }
         Ok(record)
     }
+}
+
+/// Today and now, on the local wall clock (as the app's views use).
+fn clock() -> monk_vault::base::Clock {
+    let now = chrono::Local::now();
+    monk_vault::base::Clock {
+        today: now.format("%Y-%m-%d").to_string(),
+        now_ms: now.naive_local().and_utc().timestamp_millis(),
+    }
+}
+
+/// `vault_schema`'s answer: the digest of every note, then what the type
+/// files declare.
+fn schema_text(notes: &[Note], schema: &monk_vault::types::Schema) -> String {
+    let mut out = monk_vault::digest::Digest::of(notes).to_text();
+    if !schema.types.is_empty() {
+        out.push_str("\ndeclared types (.monk/types):");
+        for t in &schema.types {
+            let props: Vec<String> = t
+                .properties
+                .iter()
+                .map(|p| {
+                    let mut s = format!("{}: {}", p.name, p.ty.map_or("any", |t| t.as_str()));
+                    if p.multiple {
+                        s.push_str(" list");
+                    }
+                    if let Some(r) = p.relation {
+                        s.push_str(&format!(" -[:{}]->", r.as_str()));
+                    }
+                    s
+                })
+                .collect();
+            out.push_str(&format!("\n- {} {{{}}}", t.name, props.join(", ")));
+        }
+        out.push('\n');
+    }
+    out.push_str(
+        "\nIn views: note.<property> (or the bare name), file.name, file.basename, file.path, file.folder, file.ctime, file.mtime, file.size, file.tags, file.links; filters like 'type == \"Book\"', file.inFolder(\"F\"), file.hasTag(\"t\"), file.hasLink(\"Note\"). Graph labels for a cypher chart: see graph_query.",
+    );
+    out
+}
+
+fn cell(v: &Value) -> String {
+    monk_vault::chart::value_text(v).unwrap_or_default()
+}
+
+/// A chart's numbers as a small table.
+fn chart_text(data: &monk_vault::chart::ChartData) -> String {
+    let (head, rows) = monk_vault::chart::table(data);
+    let mut out = format!(
+        "chart {}{}: {} row(s) charted",
+        data.kind.as_str(),
+        data.title
+            .as_deref()
+            .map(|t| format!(" {t:?}"))
+            .unwrap_or_default(),
+        data.rows
+    );
+    if data.skipped > 0 {
+        out.push_str(&format!(", {} without a value left out", data.skipped));
+    }
+    out.push_str(&format!("\n{}", head.join(" | ")));
+    for r in &rows {
+        out.push_str(&format!("\n{}", r.join(" | ")));
+    }
+    out
+}
+
+/// A view's rows (capped), summaries, chart and warnings.
+fn view_text(
+    r: &monk_vault::base::BaseResult,
+    chart: Option<&monk_vault::chart::ChartData>,
+    cap: usize,
+) -> String {
+    let mut out = format!("{} row(s) match", r.total);
+    if r.rows.len() < r.total {
+        out.push_str(&format!(" ({} shown by the view's limit)", r.rows.len()));
+    }
+    let heads: Vec<&str> = r.columns.iter().map(|c| c.label.as_str()).collect();
+    out.push_str(&format!("\ncolumns: {}", heads.join(" | ")));
+    for row in r.rows.iter().take(cap) {
+        let cells: Vec<String> = r
+            .columns
+            .iter()
+            .map(|c| row.values.get(&c.key).map(cell).unwrap_or_default())
+            .collect();
+        out.push_str(&format!(
+            "\n- [[{}]]: {}",
+            row.path.trim_end_matches(".md"),
+            cells.join(" | ")
+        ));
+    }
+    if r.rows.len() > cap {
+        out.push_str(&format!("\n({} more rows not shown)", r.rows.len() - cap));
+    }
+    for s in &r.summaries {
+        out.push_str(&format!("\n{} of {}: {}", s.name, s.key, cell(&s.value)));
+    }
+    if let Some(data) = chart.or(r.chart.as_deref()) {
+        out.push_str(&format!("\n{}", chart_text(data)));
+    }
+    for w in &r.warnings {
+        out.push_str(&format!("\nwarning: {w}"));
+    }
+    out
 }
 
 fn params_of(text: Option<&str>) -> Result<Map<String, Value>, String> {

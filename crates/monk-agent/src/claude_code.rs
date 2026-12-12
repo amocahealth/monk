@@ -34,9 +34,11 @@ const TOOL_PREFIX: &str = "mcp__monk__";
 /// Added to Claude Code's system prompt.
 const APPEND: &str = "You are answering inside Monk, the user's Markdown notes app. The \
 vault is reachable only through the monk tools: search before answering, and read a note \
-before quoting it. propose_edit, create_note and remember never write: each queues a \
+before quoting it. propose_edit, create_note, create_report and remember never write: each queues a \
 proposal that the user reviews in Monk right after your answer. Say so, and never claim a \
-change was made.";
+change was made. For a question about counts or trends, call vault_schema, check a view \
+with run_view, and put it in the answer as a ```base or ```chart block, which Monk renders \
+live; never state a number no tool returned.";
 
 /// How Claude Code starts Monk's MCP server (stdio).
 #[derive(Debug, Clone, PartialEq, Eq)]

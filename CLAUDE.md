@@ -167,7 +167,7 @@ Details per crate are in [docs/architecture.md](docs/architecture.md).
   the same change. Diagrams in `docs/diagrams/` are SVG with text labels and
   a `<desc>`; keep both true.
 - Hard-to-reverse decisions get an ADR in `docs/adr/` (from `template.md`)
-  and a row in `docs/adr/README.md`. The next free number is **0031**;
+  and a row in `docs/adr/README.md`. The next free number is **0032**;
   0011, 0015, 0016 and 0018–0020 are reserved by plans in `plans/`.
 - Tick items in `PLAN.md` when they land, with what was checked and what
   was not (e.g. "not yet run against a real Neo4j").

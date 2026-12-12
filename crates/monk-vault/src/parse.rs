@@ -289,6 +289,13 @@ fn normalize_tag(raw: &str) -> Option<String> {
 /// The text of each fenced code block whose info string is `base`. A block
 /// left open runs to the end of the note, as in CommonMark.
 pub fn base_blocks(body: &str) -> Vec<String> {
+    fenced_blocks(body, "base")
+}
+
+/// The text of each fenced code block whose info string starts with
+/// `lang` (` ```chart `, ` ```dataview `), in order. Blocks inside other
+/// fences are not counted.
+pub fn fenced_blocks(body: &str, lang: &str) -> Vec<String> {
     struct Open {
         fence: String,
         indent: usize,
@@ -307,11 +314,11 @@ pub fn base_blocks(body: &str) -> Vec<String> {
         match &mut open {
             None if is_fence => {
                 let info = trimmed[fence.len()..].trim();
-                let lang = info.split_whitespace().next().unwrap_or("");
+                let this = info.split_whitespace().next().unwrap_or("");
                 open = Some(Open {
                     fence,
                     indent,
-                    text: (lang == "base").then(String::new),
+                    text: (this == lang).then(String::new),
                 });
             }
             None => {}

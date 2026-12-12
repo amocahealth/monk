@@ -444,6 +444,59 @@ fn tool_round_trip_echoes_thinking_and_answers_errors() {
 }
 
 #[test]
+fn data_questions_check_the_schema_then_run_a_view() {
+    if !relate_available() {
+        return;
+    }
+    let (url, seen) = serve(vec![
+        tool_reply("toolu_1", "vault_schema", "{}"),
+        tool_reply(
+            "toolu_2",
+            "run_view",
+            r#"{"kind": "chart", "yaml": "filters: file.inFolder(\"Books\")\nchart: stat\ny: count\n", "note": ""}"#,
+        ),
+        tool_reply(
+            "toolu_3",
+            "run_view",
+            r#"{"kind": "base", "yaml": "filters: nope(", "note": ""}"#,
+        ),
+        text_reply("One book. ```chart\nchart: stat\n```"),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = agent(&url, dir.path(), vec![], Arc::default());
+    let v = Vault::open(dir.path().join("vault")).unwrap();
+    index_vault(&v, &Relate::new("relate", v.root().join(".monk/graph")), 0).unwrap();
+    let mut s = a.start("t").unwrap();
+    let mut screen = Screen::default();
+    a.ask(&mut s, "How many books?", &mut screen).unwrap();
+    assert_eq!(screen.tools, ["vault_schema", "run_view", "run_view"]);
+    let seen = seen.lock().unwrap();
+    let names: Vec<&str> = seen[0].1["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(names.contains(&"vault_schema") && names.contains(&"run_view"));
+    let schema = seen[1].1["messages"][2]["content"][0]["content"]
+        .as_str()
+        .unwrap();
+    assert!(schema.contains("2 note(s)"), "{schema}");
+    assert!(schema.contains("Books 1"), "{schema}");
+    let run = &seen[2].1["messages"][4]["content"][0];
+    assert_ne!(run["is_error"], true, "{run}");
+    let run = run["content"].as_str().unwrap();
+    assert!(run.contains("1 row(s) match"), "{run}");
+    assert!(run.contains("chart stat"), "{run}");
+    let bad = &seen[3].1["messages"][6]["content"][0];
+    assert_eq!(bad["is_error"], true);
+    assert!(
+        bad["content"].as_str().unwrap().contains("does not run"),
+        "{bad}"
+    );
+}
+
+#[test]
 fn refusal_drops_the_turn_and_runs_no_tools() {
     if !relate_available() {
         return;

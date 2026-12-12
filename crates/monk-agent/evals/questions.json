@@ -1,6 +1,6 @@
 {
   "vault": "examples/vault",
-  "about": "Questions over the example vault. A case passes when the answer mentions every term in `mention` (case ignored) and cites at least one note in `cite` (a [[wikilink]] or a path). Run with `monk eval` on a copy of examples/vault.",
+  "about": "Questions over the example vault. A case passes when the answer mentions every term in `mention` (case ignored) and cites at least one note in `cite` (a [[wikilink]] or a path), and called every tool in `tools`. Run with `monk eval` on a copy of examples/vault.",
   "cases": [
     {"id": "dune-author", "question": "Who wrote Dune?", "cite": ["Books/Dune.md", "People/Frank Herbert.md"], "mention": ["Frank Herbert"]},
     {"id": "finished-books", "question": "Which books have I finished?", "cite": ["Books/Dune.md", "Books/The Left Hand of Darkness.md"], "mention": ["Dune", "Left Hand of Darkness"]},
@@ -17,6 +17,9 @@
     {"id": "idea-dec-7", "question": "What idea did I write down on 7 December?", "cite": ["Daily/2026-12-07.md"], "mention": ["suggest links"]},
     {"id": "five-star-scifi", "question": "Which science fiction books did I rate 5?", "cite": ["Books/Dune.md", "Books/The Left Hand of Darkness.md"], "mention": ["Dune", "Left Hand of Darkness"]},
     {"id": "kg-backlinks", "question": "Which notes link to Knowledge Graph?", "cite": ["Concepts/Second Brain.md", "Projects/Monk.md", "Books/Dune.md"], "mention": ["Second Brain", "Dune"]},
-    {"id": "missing-note", "question": "What do my notes say about spaced repetition?", "cite": ["Welcome.md"], "mention": ["not"]}
+    {"id": "missing-note", "question": "What do my notes say about spaced repetition?", "cite": ["Welcome.md"], "mention": ["not"]},
+    {"id": "books-by-status", "question": "How many of my books are done, being read and still to read? Show it as a chart.", "cite": [], "mention": ["```chart"], "tools": ["run_view"]},
+    {"id": "mean-rating", "question": "What is the average rating of the books I rated?", "cite": [], "mention": [], "tools": ["run_view"]},
+    {"id": "books-briefing", "question": "Write a briefing report on the books in my Books folder.", "cite": [], "mention": [], "tools": ["create_report"]}
   ]
 }

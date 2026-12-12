@@ -100,6 +100,13 @@ is a `CITES` edge with `via` absent and `locator` the text after the key
 `Missing`), are rewritten with their note and rebuilt by `monk index`; the
 links in the note stay the only copy that counts.
 
+A report (`type: Report`, [reports.md](reports.md)) is an ordinary note:
+its `sources` are `DERIVED_FROM {via: 'sources'}` edges to the notes it was
+written from. `Report` is a built-in type, so this holds in a vault with no
+`Report.toml`. Reports and charts add no labels or properties to the
+schema; a ` ```chart ` block is read from the note when it is shown, not
+stored in the graph.
+
 ### `ON_DAY`, `HAS_TASK`, `DUE_ON`
 
 `ON_DAY.via` says how the note is on the day: `daily` (it is that day's

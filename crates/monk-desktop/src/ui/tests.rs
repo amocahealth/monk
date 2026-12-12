@@ -92,6 +92,12 @@ fn Harness(
             Some("workspaces") => m.set(Modal::Workspaces),
             Some("themes") => m.set(Modal::Themes),
             Some("import") => m.set(Modal::Import(crate::state::ImportTab::File)),
+            Some("report") => m.set(Modal::NewReport),
+            Some(other) if other.starts_with("infographic:") => {
+                // `infographic:<path>`: that report shown as an infographic.
+                let mut i = ui.infographic;
+                i.set(Some(other["infographic:".len()..].to_owned()));
+            }
             Some(other) if other.starts_with("collapse:") => {
                 // `collapse:<folder>`: that folder closed in the file tree.
                 let mut c = ui.collapsed;
@@ -122,12 +128,37 @@ fn Harness(
             }
             Some(other) => {
                 // `panel:<n>`: show right-panel pane n.
+                // `panel:<n>;answer`: with a finished answer in the chat.
+                let (other, answer) = match other.strip_suffix(";answer") {
+                    Some(o) => (o, true),
+                    None => (other, false),
+                };
                 if let Some(n) = other
                     .strip_prefix("panel:")
                     .and_then(|n| n.parse::<usize>().ok())
                 {
                     let mut p = ui.panel;
                     p.set(crate::state::Panel::ALL[n].0);
+                }
+                if answer {
+                    use monk_app::chat::ChatEvent;
+                    let text = "Two are read [[Dune]], see [[Ghost]].\n\n```chart\nfilters: file.inFolder(\"Books\")\nchart: pie\nx: status\n```\n";
+                    let notes = monk_vault::Vault::open(s.app.root())
+                        .unwrap()
+                        .scan()
+                        .unwrap()
+                        .notes;
+                    let mut chat = ui.chat;
+                    chat.with_mut(|l| {
+                        l.asked("How many books are read?");
+                        l.apply(ChatEvent::Text(text.into()));
+                        l.apply(ChatEvent::Sources(monk_vault::citations::check(
+                            text, &notes,
+                        )));
+                        l.apply(ChatEvent::Answered {
+                            ending: "answered".into(),
+                        });
+                    });
                 }
             }
             None => {}
@@ -644,6 +675,55 @@ fn base_blocks_render_as_tables() {
 }
 
 #[test]
+fn charts_draw_as_clean_images() {
+    let vault = example_vault();
+    fs::write(
+        vault.path().join("Charts.md"),
+        "# Charts\n\n```chart\nfilters: file.inFolder(\"Books\")\nchart: bar\nx: status\ntitle: Books <by> status\n```\n\n\
+         ```base\nfilters: file.inFolder(\"Books\")\nviews:\n  - type: chart\n    name: Pie\n    chart: pie\n    x: status\n```\n",
+    )
+    .unwrap();
+    let html = render(vault.path(), Some("Charts.md"), false);
+    assert_eq!(html.matches("class=\"chart\"").count(), 2, "{html}");
+    assert!(html.contains("src=\"data:image/svg+xml;base64,"));
+    assert!(
+        html.contains("alt=\"Bar chart of count by status."),
+        "alt text"
+    );
+    assert!(html.contains(">Show data<"));
+    assert!(!html.contains("chart: bar"), "the YAML is not shown");
+
+    // What the image holds survives Mermaid's allowlist unchanged in kind.
+    let app = monk_app::App::open(vault.path()).unwrap();
+    let out = app
+        .chart_block(
+            "Charts.md",
+            "filters: file.inFolder(\"Books\")\nx: status\n",
+            None,
+        )
+        .unwrap();
+    let clean = monk_editor::mermaid::clean_svg(&out.svg).unwrap();
+    for kept in [
+        "<rect",
+        "<text",
+        "<style>",
+        "prefers-color-scheme",
+        "<desc>",
+    ] {
+        assert!(clean.contains(kept), "{kept} kept");
+    }
+
+    // A chart Monk cannot read says why instead of drawing something.
+    fs::write(
+        vault.path().join("Bad.md"),
+        "```chart\nchart: radar\nx: a\n```\n",
+    )
+    .unwrap();
+    let html = render(vault.path(), Some("Bad.md"), false);
+    assert!(html.contains("no chart kind"), "{html}");
+}
+
+#[test]
 fn each_base_view_type_draws_its_own_layout() {
     let vault = example_vault();
     let block = |kind: &str, extra: &str| {
@@ -1129,6 +1209,101 @@ fn the_agent_panel_asks_and_offers_the_mcp_queue() {
     .unwrap();
     let html = render_with(vault.path(), None, false, Some(&modal), &recent);
     assert!(html.contains("1 write queued by MCP clients."), "the queue");
+}
+
+#[test]
+fn a_new_report_shows_what_it_will_send_and_a_report_shows_what_changed() {
+    let vault = example_vault();
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let html = render_with(
+        vault.path(),
+        Some("Books/Dune.md"),
+        false,
+        Some("report"),
+        &recent,
+    );
+    assert!(html.contains("New report"), "{html}");
+    assert!(html.contains(">Study guide<"), "every kind is offered");
+    assert!(
+        html.contains("4 notes; the report goes to Reports/Briefing folder Books.md."),
+        "{html}"
+    );
+    assert!(html.contains("What Monk counts in them"));
+    assert!(html.contains(">Write report<"));
+
+    fs::create_dir_all(vault.path().join("Reports")).unwrap();
+    fs::write(
+        vault.path().join("Reports/Old.md"),
+        "---\ntype: Report\nkind: study-guide\ngenerated_at: 2000-01-01T00:00:00\nsources:\n  - \"[[Books/Dune]]\"\n---\n# Old\n",
+    )
+    .unwrap();
+    let html = render(vault.path(), Some("Reports/Old.md"), false);
+    assert!(html.contains("class=\"report-banner stale\""), "{html}");
+    assert!(html.contains(">Study guide<"));
+    assert!(html.contains("1 source changed since this report"));
+    assert!(html.contains(">Regenerate<"));
+    assert!(html.contains(">Infographic<") && html.contains(">PDF<"));
+    assert!(html.contains(">Export HTML<"));
+    assert!(
+        html.contains("aria-pressed=\"true\"") && html.contains("class=\"on\""),
+        "Document is shown first"
+    );
+    assert!(!html.contains("class=\"ig\""));
+    let html = render(vault.path(), Some("Books/Dune.md"), false);
+    assert!(!html.contains("report-banner"), "only reports have one");
+
+    // The switch: the same report as an infographic, in the app.
+    fs::write(
+        vault.path().join("Reports/Old.md"),
+        "---\ntype: Report\nkind: study-guide\ngenerated_at: 2000-01-01T00:00:00\nsources:\n  - \"[[Books/Dune]]\"\n---\n# Old\n\n## Summary\n\nDune is long [[Dune]].\n\n```chart\nchart: bar\nfilters: 'file.inFolder(\"Books\")'\nx: file.name\ny: count\n```\n\n## Key points\n\n- Read it twice [[Dune]].\n",
+    )
+    .unwrap();
+    let html = render_with(
+        vault.path(),
+        Some("Reports/Old.md"),
+        false,
+        Some("infographic:Reports/Old.md"),
+        &recent,
+    );
+    assert!(html.contains("class=\"ig\""), "{html}");
+    assert!(html.contains(">Study guide<"));
+    assert!(html.contains("class=\"ig-summary\"") && html.contains("Dune is long"));
+    assert!(html.contains("class=\"ig-tile\"") && html.contains(">sources<"));
+    assert!(
+        html.contains("class=\"chart\""),
+        "the chart is drawn: {html}"
+    );
+    assert!(html.contains(">Key findings<") && html.contains("Read it twice"));
+    assert!(
+        html.contains("title=\"Open Books/Dune.md\""),
+        "a source opens its note"
+    );
+    assert!(!html.contains("add-block"), "no text blocks while it shows");
+}
+
+#[test]
+fn an_answer_shows_its_sources_and_what_to_do_with_its_blocks() {
+    let vault = example_vault();
+    let agent = crate::state::Panel::ALL
+        .iter()
+        .position(|(p, _)| *p == crate::state::Panel::Agent)
+        .unwrap();
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let modal = format!("panel:{agent};answer");
+    let html = render_with(vault.path(), None, false, Some(&modal), &recent);
+    assert!(html.contains("aria-label=\"Sources\""), "{html}");
+    assert!(
+        html.contains("title=\"Open Books/Dune.md\""),
+        "a chip per source"
+    );
+    assert!(
+        html.contains("\u{26a0} [[Ghost]]"),
+        "a broken citation is flagged"
+    );
+    assert!(html.contains("class=\"chart\""), "the chart renders live");
+    assert!(html.contains(">Insert into note<"));
+    assert!(html.contains(">Save as .base<"));
+    assert!(html.contains(">Save as note<"));
 }
 
 /// The bar over the panes, alone, with the appearance in `recent`'s folder.

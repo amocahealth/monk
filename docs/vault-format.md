@@ -203,6 +203,87 @@ the app shows it.
 - **Calendar**: a view with `date: <property>` (Monk's key; Obsidian skips
   it) puts each note on the day of that property; notes without a date are
   listed apart.
+- **Charts**: a view with `type: chart` (Monk's kind; Obsidian skips it)
+  draws its rows as a chart ([ADR 0031](adr/0031-data-reports.md)). The
+  keys are in the next section.
+
+### Charts
+
+A chart is a base view with `type: chart`, or a ` ```chart ` block in a
+note. The block is a one-view base: its own `filters` and `formulas`, plus
+the chart keys.
+
+````markdown
+```chart
+filters: 'type == "Source"'
+chart: bar
+x: year
+title: Sources by year
+```
+````
+
+| Key | Value |
+|---|---|
+| `chart` | `bar` (default), `stacked`, `line`, `area`, `pie`, `donut`, `scatter`, `stat`, `timeline` |
+| `x` | The property along the axis, or the pie's slices. A list value counts once per item. |
+| `y` | A number property, or `count` (the default) to count notes |
+| `agg` | `count`, `sum` (the default with a `y`), `avg`, `min`, `max` |
+| `series` | A property that splits the bars or lines (at most 8 series) |
+| `bins` | For a date `x`: `day`, `week` (from Monday), `month`, `year`. Empty bins in between are drawn. |
+| `sort` | `x` (along the axis; the default for dates and numbers) or `value` (largest first) |
+| `limit` | Categories at most. Sorted by value, the rest merge into `Other` for counts and sums. |
+| `label` | For `timeline` and `scatter`: the text on each point (default the note's name) |
+| `stats` | For `stat`: a list of tiles, each `label`, `y` and `agg` |
+| `title` | A heading over the chart |
+
+A ` ```chart ` block may instead hold `cypher:` (and `params:`): a
+statement run on the harness graph through a read-only handle, its rows
+charted with the same keys. It needs the graph, so it does not draw in
+Obsidian or on a published page, and a statement that writes is refused.
+
+````markdown
+```chart
+cypher: |
+  MATCH (c:Note {type: 'Claim'})<-[:SUPPORTS]-(e:Note) RETURN c.title AS claim, count(e) AS n
+x: claim
+y: n
+chart: bar
+```
+````
+
+Monk draws charts itself, as SVG with the numbers in a table beside them.
+Pages made by `monk publish` and `monk export` show them as of the day the
+page was made. `monk chart <NOTE>` prints a note's chart as a table, JSON
+or SVG.
+
+### Dataview queries
+
+Monk does not run Dataview queries. `monk import dataview` (or *Convert
+Dataview queries* in the app) rewrites the ones it can into ` ```base `
+blocks, shown first and written only with `--apply`: `TABLE` and `LIST`
+(with `WITHOUT ID` and `AS`), `FROM` tags, folders and links with `and`,
+`or` and `-`, `WHERE`, `SORT`, `GROUP BY`, `LIMIT`, and the common
+functions (`date(today)`, `contains`, `length`, `default`, ...). `TASK`,
+`CALENDAR`, `FLATTEN` and `dataviewjs` blocks are listed and left as they
+are. `--keep-original` keeps each old block in a `%%` comment.
+
+## Reports
+
+A report is a note the agent wrote from other notes and you approved
+([reports.md](reports.md)). Monk writes its frontmatter:
+
+```yaml
+type: Report
+kind: briefing          # study-guide, faq, timeline, data-report, literature-review
+generated_at: 2026-12-12T10:30:00
+generator: monk agent
+scope: "folder: Claims"
+sources:                # DERIVED_FROM edges in the graph
+  - "[[Claims/Sleep consolidates declarative memory]]"
+```
+
+`Report` is a built-in type: a vault needs no `Report.toml` for its
+`sources` to become `DERIVED_FROM` edges or for `monk check` to accept it.
 
 ## Templates
 
@@ -303,6 +384,6 @@ points to a `Missing` node. `monk stats` counts these as `missing_links`.
 
 ## Not yet supported
 
-Dataview queries. In `.base` expressions: `file.backlinks`, regular expressions,
+Running Dataview queries (they can be converted; see above). In `.base` expressions: `file.backlinks`, regular expressions,
 `link()`/`asFile()`/`linksTo()`, `duration()`, `html()`, `image()`,
 `icon()` and `random()`. `replace()` takes plain text, not a pattern. Type definitions do not yet set an icon in the app. See [PLAN.md](../PLAN.md).

@@ -156,3 +156,179 @@ fn export_is_one_self_contained_page() {
     // ADR 0024: the credit is a generator tag, never visible text.
     assert!(page.contains("<meta name=\"generator\" content=\"Monk by AMOCA Inc.\">"));
 }
+
+/// A vault whose published dashboard charts and lists every note with a
+/// `kind`, one of them private.
+fn data_vault() -> (tempfile::TempDir, Vault) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let write = |rel: &str, text: &str| fs::write(root.join(rel), text).unwrap();
+    write(
+        "Dashboard.md",
+        "---\npublish: true\n---\n# Dashboard\n\n\
+         ```chart\nfilters: 'kind != null'\nchart: timeline\nx: date\n```\n\n\
+         ```base\nfilters: 'kind != null'\nviews:\n  - type: table\n    order: [file.name, kind]\n```\n\n\
+         ```chart\ncypher: MATCH (n:Note) RETURN n.title AS t\nx: t\n```\n",
+    );
+    write(
+        "Open.md",
+        "---\npublish: true\nkind: paper\ndate: 2026-01-02\n---\nOpen.\n",
+    );
+    write(
+        "Secret plan.md",
+        "---\nkind: paper\ndate: 2026-02-03\n---\nPrivate.\n",
+    );
+    let vault = Vault::open(root).unwrap();
+    (dir, vault)
+}
+
+#[test]
+fn a_published_page_runs_its_views_over_published_notes_only() {
+    let (_dir, vault) = data_vault();
+    let notes = vault.scan().unwrap().notes;
+    let site = build_site(&vault, &notes, &SiteOptions::default()).unwrap();
+    let page = text(&site, "dashboard.html");
+    assert!(
+        page.contains("<figure class=\"chart\"><img src=\"charts/"),
+        "{page}"
+    );
+    assert!(page.contains("As of "));
+    let chart: Vec<_> = site
+        .files
+        .keys()
+        .filter(|k| k.starts_with("charts/"))
+        .collect();
+    assert_eq!(chart.len(), 1, "the chart is a file of the site");
+    let svg = text(&site, chart[0]);
+    assert!(svg.contains(">Open</text>"), "{svg}");
+    for leak in [&page, &svg] {
+        assert!(
+            !leak.contains("Secret plan"),
+            "an unpublished note never shows"
+        );
+    }
+    // The table view lists the published note.
+    assert!(page.contains("<td>Open</td>"), "{page}");
+    // A Cypher chart is never run for a site: it shows as code.
+    assert!(page.contains("language-chart"), "{page}");
+    assert!(!page.contains("https://"));
+}
+
+#[test]
+fn an_export_draws_its_charts_inside_the_page() {
+    let (_dir, vault) = data_vault();
+    let notes = vault.scan().unwrap().notes;
+    let opts = monk_publish::ExportOptions {
+        graph: None,
+        clock: Some(monk_vault::base::Clock {
+            today: "2026-12-12".into(),
+            now_ms: 0,
+        }),
+    };
+    let page =
+        monk_publish::export_note_with(&vault, &notes, &NoteId::from("Dashboard"), &opts).unwrap();
+    assert!(
+        page.contains("<img src=\"data:image/svg+xml;base64,"),
+        "{page}"
+    );
+    assert!(page.contains("As of 2026-12-12"));
+    // An export is for its owner: every note may show.
+    assert!(page.contains("<td>Secret plan</td>"), "{page}");
+    // Without the graph, a Cypher chart stays code.
+    assert!(page.contains("language-chart"));
+}
+
+#[test]
+fn a_report_becomes_a_one_page_infographic() {
+    let (dir, vault) = data_vault();
+    fs::create_dir_all(dir.path().join("Reports")).unwrap();
+    fs::write(
+        dir.path().join("Reports/Papers <2026>.md"),
+        "---\ntype: Report\nkind: data-report\ngenerated_at: 2026-12-01T10:00:00\n\
+         scope: \"folder: /\"\nsources:\n  - \"[[Open]]\"\n---\n# Papers <2026>\n\n\
+         ## Summary\n\nTwo papers <b>so far</b> [[Open]].\n\n\
+         ```chart\nfilters: 'kind == \"paper\"'\nchart: stat\nstats:\n  - label: Papers\n    y: count\n```\n\n\
+         ```chart\nfilters: 'kind == \"paper\"'\nchart: bar\nx: date\n```\n\n\
+         ## Key findings\n\n- Open is open [[Open]].\n- The plan is private [[Secret plan]].\n\n\
+         ```chart\ncypher: MATCH (n) RETURN n\nx: n\n```\n",
+    )
+    .unwrap();
+    let notes = vault.scan().unwrap().notes;
+    let opts = monk_publish::ExportOptions {
+        graph: None,
+        clock: Some(monk_vault::base::Clock {
+            today: "2026-12-12".into(),
+            now_ms: 0,
+        }),
+    };
+    let id = notes
+        .iter()
+        .find(|n| n.path.starts_with("Reports/"))
+        .unwrap()
+        .id
+        .clone();
+    let page = monk_publish::export_infographic(&vault, &notes, &id, &opts).unwrap();
+    assert!(page.contains("Content-Security-Policy\" content=\"default-src 'none'"));
+    assert!(
+        !page.contains("https://") && !page.contains("http://"),
+        "nothing remote"
+    );
+    assert!(!page.contains("<script"), "no script");
+    assert!(
+        page.contains("<div class=\"ig-kind\">Data report</div>"),
+        "{page}"
+    );
+    assert!(
+        page.contains("<h1>Papers &lt;2026&gt;</h1>"),
+        "the title is escaped"
+    );
+    assert!(page.contains(
+        "Written 2026-12-01 10:00:00 \u{b7} from folder: / \u{b7} figures as of 2026-12-12"
+    ));
+    assert!(
+        page.contains("<section class=\"ig-summary\"><p>Two papers"),
+        "{page}"
+    );
+    assert!(
+        !page.contains("<b>so far</b>"),
+        "raw HTML in a note is not kept as markup"
+    );
+    assert!(
+        page.contains("<span class=\"n\">2</span><span class=\"l\">Papers</span>"),
+        "the stat block is a tile: {page}"
+    );
+    assert_eq!(
+        page.matches("<img src=\"data:image/svg+xml;base64,")
+            .count(),
+        1,
+        "one chart; the Cypher one is left out"
+    );
+    assert!(page.contains("<h2>Key findings</h2>"));
+    assert!(
+        page.contains("<span class=\"unlinked\">Open</span>"),
+        "citations as chips"
+    );
+    assert!(
+        page.contains("<h2>Sources</h2>") && page.contains("<li>Open</li>"),
+        "{page}"
+    );
+
+    // The model the page is written from, which the app draws too.
+    let ig = monk_publish::infographic(&notes, &id, &opts).unwrap();
+    assert_eq!(ig.kind.as_deref(), Some("Data report"));
+    assert_eq!(
+        ig.title, "Papers <2026>",
+        "kept as text, escaped when written"
+    );
+    assert_eq!(ig.tiles.len(), 1);
+    assert_eq!(
+        (ig.tiles[0].value.as_str(), ig.tiles[0].label.as_str()),
+        ("2", "Papers")
+    );
+    assert_eq!(ig.charts.len(), 1, "the Cypher chart needs a graph");
+    assert_eq!(ig.findings.len(), 2);
+    assert_eq!(ig.summary.len(), 1);
+    let sources: Vec<_> = ig.sources.iter().map(|s| s.path.as_str()).collect();
+    assert_eq!(sources[0], "Open.md", "{sources:?}");
+    assert_eq!(ig.today, "2026-12-12");
+}

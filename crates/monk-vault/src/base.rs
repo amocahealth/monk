@@ -17,6 +17,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use yaml_rust2::{Yaml, YamlLoader};
 
+use crate::chart::{self, ChartData, ChartSpec};
 use crate::expr::{self, Ctx, Expr, ExprError};
 
 /// Why a `.base` file could not be read or run.
@@ -72,6 +73,9 @@ pub struct View {
     pub kind: String,
     /// Name; `View N` when the file gives none.
     pub name: String,
+    /// Chart views (`type: chart`, Monk's): what the chart shows
+    /// (docs/adr/0031).
+    pub chart: Option<ChartSpec>,
     /// The view's own filters, on top of the base's.
     #[serde(skip)]
     pub filters: Option<Filter>,
@@ -175,6 +179,8 @@ pub struct BaseResult {
     /// Problems that did not stop the run, such as a formula that failed on
     /// some note; each listed once.
     pub warnings: Vec<String>,
+    /// A chart view: its data, from every row that passed the filters.
+    pub chart: Option<Box<ChartData>>,
 }
 
 /// A computed column summary.
@@ -307,18 +313,32 @@ fn parse_view(v: &Yaml, i: usize) -> Result<View, BaseError> {
         Yaml::Array(a) => Some(a.iter().map(yaml_to_json).collect()),
         _ => None,
     };
+    let kind = v["type"].as_str().unwrap_or("table").to_owned();
+    let chart = if kind == "chart" {
+        let mut spec = ChartSpec::from_yaml(v, true)?;
+        chart::default_label(&mut spec);
+        Some(spec)
+    } else {
+        None
+    };
     Ok(View {
-        kind: v["type"].as_str().unwrap_or("table").to_owned(),
+        // A chart's `limit` counts categories (in its spec), not rows.
+        limit: if chart.is_some() {
+            None
+        } else {
+            v["limit"]
+                .as_i64()
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|&n| n > 0)
+        },
+        chart,
+        kind,
         name: scalar_string(&v["name"]).unwrap_or_else(|| format!("View {}", i + 1)),
         filters: parse_filter(&v["filters"])?,
         order: strings(&v["order"]).iter().map(|k| canonical(k)).collect(),
         sort,
         group_by: sort_of(&v["groupBy"]),
         group_order,
-        limit: v["limit"]
-            .as_i64()
-            .and_then(|n| usize::try_from(n).ok())
-            .filter(|&n| n > 0),
         image: scalar_string(&v["image"]).map(|k| canonical(&k)),
         date: scalar_string(&v["date"]).map(|k| canonical(&k)),
         summaries: match &v["summaries"] {
@@ -453,6 +473,17 @@ impl Base {
         // Columns: the view's order, else the name plus every property in
         // the order the notes first list them.
         let mut keys = v.order.clone();
+        if keys.is_empty()
+            && let Some(spec) = &v.chart
+        {
+            // A chart's data table: the note, then what the chart reads.
+            keys.push("file.name".into());
+            for k in spec.keys() {
+                if !keys.contains(&k) {
+                    keys.push(k);
+                }
+            }
+        }
         if keys.is_empty() {
             keys.push("file.name".into());
             for (note, _) in &rows {
@@ -493,11 +524,13 @@ impl Base {
                 wanted.push(extra.clone());
             }
         }
+        let chart_keys = v.chart.as_ref().map(ChartSpec::keys).unwrap_or_default();
         for k in v
             .sort
             .iter()
             .map(|s| &s.property)
             .chain(v.summaries.iter().map(|s| &s.key))
+            .chain(chart_keys.iter())
         {
             if !wanted.contains(k) {
                 wanted.push(k.clone());
@@ -550,6 +583,21 @@ impl Base {
             out.retain(|r| shown.contains(&group_key(&r.values[&g.property])));
         }
         let total = out.len();
+        let chart = v.chart.as_ref().map(|spec| {
+            let mut data = Box::new(chart::aggregate(spec, &chart::base_rows(&out)));
+            // The base's display names caption the axes.
+            if let Some(x) = &spec.x
+                && let Some(name) = self.display_names.get(x)
+            {
+                data.x_label = name.clone();
+            }
+            if let (Some(y), chart::Agg::Sum) = (&spec.y, spec.agg)
+                && let Some(name) = self.display_names.get(y)
+            {
+                data.y_label = name.clone();
+            }
+            data
+        });
         if let Some(limit) = v.limit {
             out.truncate(limit);
         }
@@ -591,6 +639,7 @@ impl Base {
             days,
             undated,
             warnings,
+            chart,
         })
     }
 

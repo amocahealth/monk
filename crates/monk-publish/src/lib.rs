@@ -10,7 +10,9 @@
 
 pub mod bundle;
 mod html;
+mod infographic;
 mod pdf;
+mod views;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -27,7 +29,18 @@ use serde::Serialize;
 
 use crate::html::{Links, Writer, escape, text_of};
 
+pub use infographic::{Infographic, SourceRef, Tile, export_infographic, infographic};
 pub use pdf::{find_browser, print_pdf};
+
+/// What an export's ` ```base ` and ` ```chart ` blocks may use.
+#[derive(Default)]
+pub struct ExportOptions<'a> {
+    /// The harness graph, read-only, for Cypher charts; without it they
+    /// show as code.
+    pub graph: Option<&'a monk_graph::Relate>,
+    /// Today and now; the current UTC day when `None`.
+    pub clock: Option<monk_vault::base::Clock>,
+}
 
 const STYLE: &str = include_str!("style.css");
 const SEARCH_JS: &str = include_str!("search.js");
@@ -169,6 +182,9 @@ pub fn build_site(vault: &Vault, notes: &[Note], opts: &SiteOptions) -> Result<S
 
     let mut index = Vec::new();
     let mut home_html = None;
+    // Views on a page read the published notes only (docs/adr/0031).
+    let visible: Vec<Note> = published.iter().map(|n| (*n).clone()).collect();
+    let clock = views::now();
     for note in &published {
         let url = urls[&note.id].clone();
         let nodes = render_at(&strip_comments(&note.body), 0);
@@ -181,9 +197,19 @@ pub fn build_site(vault: &Vault, notes: &[Note], opts: &SiteOptions) -> Result<S
             assets: &mut assets,
             hidden: 0,
             inline: false,
+            views: Some(views::Views {
+                notes: &visible,
+                this: note,
+                clock: clock.clone(),
+                graph: None,
+            }),
+            charts: Vec::new(),
         };
         let article = article(note, &nodes, &mut links);
         site.hidden_links += links.hidden;
+        for (path, svg) in std::mem::take(&mut links.charts) {
+            site.files.insert(path, svg.into_bytes());
+        }
 
         let mut extra = String::new();
         if !note.tags.is_empty() {
@@ -374,6 +400,16 @@ impl Site {
 /// One note as a self-contained HTML page: style inside, images as `data:`
 /// URIs, links to other notes as plain text. Ready to share or print.
 pub fn export_note(vault: &Vault, notes: &[Note], id: &NoteId) -> Result<String, PublishError> {
+    export_note_with(vault, notes, id, &ExportOptions::default())
+}
+
+/// [`export_note`], with the graph and day its views use.
+pub fn export_note_with(
+    vault: &Vault,
+    notes: &[Note],
+    id: &NoteId,
+    opts: &ExportOptions<'_>,
+) -> Result<String, PublishError> {
     let note = notes
         .iter()
         .find(|n| &n.id == id)
@@ -391,6 +427,13 @@ pub fn export_note(vault: &Vault, notes: &[Note], id: &NoteId) -> Result<String,
         assets: &mut assets,
         hidden: 0,
         inline: true,
+        views: Some(views::Views {
+            notes,
+            this: note,
+            clock: opts.clock.clone().unwrap_or_else(views::now),
+            graph: opts.graph,
+        }),
+        charts: Vec::new(),
     };
     let nodes = render_at(&strip_comments(&note.body), 0);
     let article = article(note, &nodes, &mut links);
@@ -495,6 +538,16 @@ impl Attachments {
 }
 
 /// Assets in use: vault path -> URL (site) or data URI (export).
+/// A stable short name for generated content (FNV-1a, 64 bits).
+fn short_hash(s: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in s.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
 #[derive(Default)]
 struct AssetTable {
     urls: BTreeMap<String, String>,
@@ -512,6 +565,11 @@ struct SiteLinks<'a> {
     hidden: usize,
     /// Export: images as data URIs, no other files.
     inline: bool,
+    /// What ` ```base ` and ` ```chart ` blocks read; `None` shows them as
+    /// code.
+    views: Option<views::Views<'a>>,
+    /// Chart images a site page made: site path and SVG.
+    charts: Vec<(String, String)>,
 }
 
 impl SiteLinks<'_> {
@@ -527,6 +585,32 @@ impl SiteLinks<'_> {
 }
 
 impl Links for SiteLinks<'_> {
+    fn block(&mut self, lang: &str, code: &str) -> Option<String> {
+        let v = self.views.as_ref()?;
+        let today = v.clock.today.clone();
+        match v.run(lang, code)? {
+            views::Shown::Table(html) => Some(html),
+            views::Shown::Chart(data) => {
+                let svg = views::chart_svg(&data);
+                let src = if self.inline {
+                    format!(
+                        "data:image/svg+xml;base64,{}",
+                        base64::engine::general_purpose::STANDARD.encode(svg.as_bytes())
+                    )
+                } else {
+                    // A file of its own: the site's CSP allows only its files,
+                    // and an image's own stylesheet still applies inside it.
+                    let name = format!("charts/{}.svg", short_hash(&svg));
+                    if !self.charts.iter().any(|(p, _)| *p == name) {
+                        self.charts.push((name.clone(), svg));
+                    }
+                    name
+                };
+                Some(views::chart_figure(&data, &src, &today))
+            }
+        }
+    }
+
     fn page(&mut self, target: &str) -> Option<String> {
         let url = self.note(target).and_then(|id| self.urls.get(&id).cloned());
         if url.is_none() {

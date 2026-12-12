@@ -3820,6 +3820,7 @@ dependencies = [
  "monk-graph",
  "monk-lsp",
  "monk-memory",
+ "monk-publish",
  "monk-research",
  "monk-vault",
  "monk-view",

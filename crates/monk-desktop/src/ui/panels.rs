@@ -437,6 +437,24 @@ pub fn BaseBlock(path: String, yaml: String) -> Element {
     }
 }
 
+/// A ` ```chart ` block in a note (docs/adr/0031): its note is `this`; a
+/// Cypher chart runs on a read-only handle.
+#[component]
+pub fn ChartBlock(path: String, yaml: String) -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let _ = ui.rev.read();
+    let dark = monk_app::charts::dark_of(ui.appearance.read().mode);
+    match s.app.chart_block(&path, &yaml, dark) {
+        Ok(out) => rsx! {
+            div { class: "base-block chart-block",
+                views::ChartFigure { out: views::Drawn(std::rc::Rc::new(out)) }
+            }
+        },
+        Err(e) => rsx! { div { class: "error-box", "chart: {e}" } },
+    }
+}
+
 #[component]
 pub fn FileView() -> Element {
     let ui = use_context::<Ui>();

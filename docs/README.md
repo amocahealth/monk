@@ -39,6 +39,7 @@ the [ADRs](adr/) say why the big decisions went the way they did.
 | [vault-format.md](vault-format.md) | Know which Markdown syntax Monk understands |
 | [agent.md](agent.md) | Use or work on the Claude agent |
 | [memory.md](memory.md) | Promote notes into long-term memory, recall them, back them up to Neo4j |
+| [reports.md](reports.md) | Chart your notes, convert Dataview queries, ask about your data with cited answers, and have the agent write briefings, study guides and other reports with checked citations, as notes or infographics |
 | [research.md](research.md) | Use Monk for research: the research types, citations and the library, BibTeX and Zotero import, lookups, claims and evidence, contradictions, provenance, bridges between fields, queries |
 | [configuration.md](configuration.md) | Configure a vault, long-term memory and its backup, or credentials |
 | [cli.md](cli.md) | Look up every flag of the `monk` command |

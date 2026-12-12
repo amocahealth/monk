@@ -350,6 +350,23 @@ pub(crate) enum Cmd {
         #[arg(short, long, value_enum, default_value_t = BaseFormat::Table)]
         format: BaseFormat,
     },
+    /// Draw a note's ` ```chart ` block (bar, line, pie, stat tiles,
+    /// timeline...) as SVG, or print its numbers.
+    Chart {
+        /// Path of the note, relative to the vault root.
+        note: String,
+        /// Which ` ```chart ` block of the note, from 1 (default: the first).
+        #[arg(long)]
+        block: Option<usize>,
+        #[arg(short, long, value_enum, default_value_t = ChartFormat::Table)]
+        format: ChartFormat,
+        /// Write to this file instead of standard output.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Draw the SVG in dark colours.
+        #[arg(long)]
+        dark: bool,
+    },
     /// Open the desktop app on this vault (the `monk-app` program).
     App,
     /// Search notes with Obsidian's search syntax; prints matching lines.
@@ -421,6 +438,10 @@ pub(crate) enum Cmd {
         /// Open the result.
         #[arg(long)]
         open: bool,
+        /// A one-page infographic instead of the document: title, summary,
+        /// number tiles, charts, key findings and sources (for reports).
+        #[arg(long)]
+        infographic: bool,
         /// Copy the notes (all, or --folder/--tag) and their attachments to
         /// a new folder outside the vault, and check every link still works.
         #[arg(long, value_name = "DIR", conflicts_with_all = ["note", "pdf", "out"])]
@@ -445,8 +466,13 @@ pub(crate) enum Cmd {
         #[arg(value_enum)]
         from: exchange::ImportFrom,
         /// The unzipped export (Notion "Markdown & CSV", a Logseq graph
-        /// folder, AnyType "Markdown"), or the .bib / .json file.
-        path: PathBuf,
+        /// folder, AnyType "Markdown"), or the .bib / .json file. For
+        /// `dataview`: a vault folder to convert (default: the whole vault).
+        path: Option<PathBuf>,
+        /// `dataview`: keep each old query beside its new block, inside a
+        /// `%% %%` comment.
+        #[arg(long)]
+        keep_original: bool,
         /// Vault folder to put it in (default: Notion, Logseq or AnyType).
         /// Logseq journals go to the daily notes folder.
         #[arg(long)]
@@ -499,6 +525,11 @@ pub(crate) enum Cmd {
         /// Show Claude's thinking summaries (dimmed, on stderr).
         #[arg(long)]
         thinking: bool,
+    },
+    /// Reports the agent writes from your notes (Reports/, approved first).
+    Report {
+        #[command(subcommand)]
+        action: ReportCmd,
     },
     /// A conversation with the agent, saved as a session.
     Chat {
@@ -556,6 +587,49 @@ pub(crate) enum Cmd {
         #[arg(long)]
         apply: bool,
     },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ReportCmd {
+    /// Ask the agent for a report over some notes; it waits for your
+    /// approval on the terminal before it is written.
+    New {
+        /// briefing, study-guide, faq, timeline, data-report or
+        /// literature-review.
+        kind: String,
+        /// The notes in a folder (empty: the whole vault).
+        #[arg(long, conflicts_with_all = ["tag", "base", "search", "notes"])]
+        folder: Option<String>,
+        /// The notes with a tag.
+        #[arg(long, conflicts_with_all = ["base", "search", "notes"])]
+        tag: Option<String>,
+        /// The rows of a .base file's view: `Reading.base` or `Reading.base#Board`.
+        #[arg(long, conflicts_with_all = ["search", "notes"])]
+        base: Option<String>,
+        /// The notes a search finds (Obsidian search syntax).
+        #[arg(long, conflicts_with = "notes")]
+        search: Option<String>,
+        /// A note by name or path (repeat for more).
+        #[arg(long = "note")]
+        notes: Vec<String>,
+        /// The report's title (default: its kind and scope).
+        #[arg(long)]
+        title: Option<String>,
+        /// Print the request Monk would send, and send nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Show Claude's thinking summaries (dimmed, on stderr).
+        #[arg(long)]
+        thinking: bool,
+    },
+    /// Check a report: citations that lead nowhere, and sources changed
+    /// since it was written. Exits non-zero if anything is wrong.
+    Check {
+        /// The report: a name or path.
+        note: String,
+    },
+    /// The vault's reports, newest first.
+    List,
 }
 
 #[derive(Subcommand)]
@@ -720,6 +794,15 @@ pub(crate) enum BaseFormat {
     Table,
     Json,
     Csv,
+    /// A chart view as SVG.
+    Svg,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum ChartFormat {
+    Table,
+    Json,
+    Svg,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]

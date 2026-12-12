@@ -11,6 +11,11 @@ pub(crate) trait Links {
     fn page(&mut self, target: &str) -> Option<String>;
     /// URL of an attachment (`![[image.png]]`, `![](img.png)`).
     fn asset(&mut self, target: &str) -> Option<String>;
+    /// HTML for a fenced block a page runs (` ```base `, ` ```chart `), or
+    /// `None` to show it as code.
+    fn block(&mut self, _lang: &str, _code: &str) -> Option<String> {
+        None
+    }
 }
 
 pub(crate) struct Writer<'l, L: Links> {
@@ -72,6 +77,10 @@ impl<'l, L: Links> Writer<'l, L> {
                 }
             },
             Node::Code { lang, code } => {
+                if let Some(html) = lang.as_deref().and_then(|l| self.links.block(l, code)) {
+                    self.out.push_str(&html);
+                    return;
+                }
                 match lang.as_deref().map(class_token).filter(|l| !l.is_empty()) {
                     Some(l) => self
                         .out

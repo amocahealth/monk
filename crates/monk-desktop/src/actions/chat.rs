@@ -34,9 +34,15 @@ fn chat(s: &Session, mut ui: Ui) -> std::rc::Rc<monk_app::chat::ChatHandle> {
 }
 
 /// Ask the agent `question`.
-pub(crate) fn chat_ask(s: &Session, mut ui: Ui, question: &str) {
+pub(crate) fn chat_ask(s: &Session, ui: Ui, question: &str) {
+    chat_ask_as(s, ui, question, question);
+}
+
+/// Ask the agent `question`, shown in the panel as `shown` (a report's
+/// request is long; the panel says what was asked for).
+pub(crate) fn chat_ask_as(s: &Session, mut ui: Ui, shown: &str, question: &str) {
     let h = chat(s, ui);
-    ui.chat.with_mut(|l| l.asked(question));
+    ui.chat.with_mut(|l| l.asked(shown));
     if !h.ask(question) {
         ui.chat.with_mut(|l| {
             l.apply(monk_app::chat::ChatEvent::Failed(
@@ -80,4 +86,63 @@ pub(crate) fn chat_decide(mut ui: Ui, id: u64, answer: monk_app::chat::Answer) {
     };
     ui.chat.with_mut(|l| l.decided(id, &answer));
     h.decide(id, answer);
+}
+
+/// Put a ` ```base ` or ` ```chart ` block from an answer at the end of
+/// the open note, through the editor's save path.
+pub(crate) fn answer_insert(s: &Session, mut ui: Ui, lang: &str, code: &str) {
+    let Some(note) = ui.note() else {
+        return ui.toast("Open a note to insert the block into.", true);
+    };
+    let (at, text) = monk_app::answers::append_block(&note.text, lang, code);
+    super::end_edit(ui);
+    super::apply_change(s, ui, &monk_editor::Change::new(at, at, text));
+    if *ui.source.peek() {
+        // The source textarea is uncontrolled: draw it again with the text.
+        ui.source_gen.with_mut(|g| *g += 1);
+        ui.source_doc.set(None);
+    }
+    ui.toast(format!("Added the {lang} block to {}", note.path), false);
+}
+
+/// Show the `.base` file a block from an answer would become; the plan
+/// dialog writes it.
+pub(crate) fn answer_save_base(s: &Session, ui: Ui, lang: &str, code: &str) {
+    match s.app.plan_save_base(lang, code) {
+        Ok(plan) => super::research::review(ui, plan),
+        Err(e) => ui.error(e.to_string()),
+    }
+}
+
+/// Show the note an answer would become; the plan dialog writes it.
+pub(crate) fn answer_save_note(s: &Session, ui: Ui, question: &str, answer: &str) {
+    match s.app.plan_answer_note(question, answer) {
+        Ok(plan) => super::research::review(ui, plan),
+        Err(e) => ui.error(e.to_string()),
+    }
+}
+
+/// Send a report request to the agent panel, which shows the proposed
+/// report for approval when it is written.
+pub(crate) fn report_ask(s: &Session, mut ui: Ui, shown: &str, question: &str) {
+    if ui.chat.peek().busy {
+        return ui.error("Wait for the agent to finish first.");
+    }
+    ui.modal.set(crate::state::Modal::None);
+    ui.panel.set(Panel::Agent);
+    chat_ask_as(s, ui, shown, question);
+}
+
+/// Write the report at `path` as an infographic (or its PDF) in
+/// `.monk/exports/` and open it.
+pub(crate) fn infographic(s: &Session, ui: Ui, path: &str, pdf: bool) {
+    match s.app.export_infographic(path, pdf) {
+        Ok(file) => {
+            if let Err(e) = crate::open::export(s.app.root(), &file) {
+                return ui.error(e.to_string());
+            }
+            ui.toast(format!("Wrote {}", file.display()), false);
+        }
+        Err(e) => ui.error(e.to_string()),
+    }
 }

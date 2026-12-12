@@ -45,9 +45,17 @@ graph you can query:
 - **Code.** A code editor with tree-sitter highlighting, language servers and
   several cursors, for files in a vault or any folder opened as a project
   ([code editor](docs/code-editor.md)).
-- **AI notebook.** A Claude agent that answers from your notes and cites them.
-  It reads freely, and every change it wants to make is a diff you approve
-  first ([agent](docs/agent.md)).
+- **AI notebook.** A Claude agent that answers from your notes and cites them,
+  each source a chip that opens the passage cited. It reads freely, and
+  every change it wants to make is a diff you approve first
+  ([agent](docs/agent.md)).
+- **Data and reports.** Charts and `.base` tables live in notes, drawn by
+  Monk and evaluated as you look. Ask about your data in plain language and
+  get the numbers as a live block. Reports in the style of NotebookLM
+  (briefings, study guides, FAQs, timelines, data reports, literature
+  reviews) come back as notes you approve, with every citation checked, and
+  show as one-page infographics. Dataview queries convert to `.base` blocks
+  ([reports](docs/reports.md)).
 - **Long-term memory.** Curated notes are promoted into one store shared by
   all your vaults; the same paper or concept merges across vaults through its
   DOI or Wikidata id ([memory](docs/memory.md)).

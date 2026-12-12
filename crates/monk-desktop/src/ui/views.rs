@@ -46,7 +46,69 @@ pub(crate) fn base_body(r: &BaseResult, s: &Session, ui: Ui) -> Element {
         "list" => list(r, s, ui),
         "kanban" | "board" => rsx! { Board { r: Shown(std::rc::Rc::new(r.clone())) } },
         "calendar" => rsx! { Calendar { r: Shown(std::rc::Rc::new(r.clone())) } },
+        "chart" => match &r.chart {
+            Some(data) => {
+                let dark = monk_app::charts::dark_of(ui.appearance.read().mode);
+                let out = monk_app::charts::draw(data, dark);
+                rsx! { ChartFigure { out: Drawn(std::rc::Rc::new(out)) } }
+            }
+            None => table(r, s, ui),
+        },
         _ => table(r, s, ui),
+    }
+}
+
+/// A drawn chart as a component prop: equal only to itself.
+#[derive(Clone)]
+pub(crate) struct Drawn(pub std::rc::Rc<monk_app::charts::ChartOut>);
+
+impl PartialEq for Drawn {
+    fn eq(&self, other: &Drawn) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// A chart (docs/adr/0031): its SVG as an image (a `data:` image runs
+/// nothing; the SVG is rebuilt from the same allowlist as Mermaid's), its
+/// warnings, and the numbers behind it on request.
+#[component]
+pub(crate) fn ChartFigure(out: Drawn) -> Element {
+    let mut show = use_signal(|| false);
+    let out = out.0;
+    let img = match monk_editor::mermaid::clean_svg(&out.svg) {
+        Ok(svg) => {
+            use base64::Engine as _;
+            let data = base64::engine::general_purpose::STANDARD.encode(svg.as_bytes());
+            rsx! { img { class: "chart", src: "data:image/svg+xml;base64,{data}", alt: "{out.alt}" } }
+        }
+        Err(e) => rsx! { div { class: "warning", "chart: {e}" } },
+    };
+    let (head, rows) = out.table.clone();
+    rsx! {
+        figure { class: "chart-figure",
+            {img}
+            for w in out.warnings.iter() {
+                div { class: "muted chart-note", "{w}" }
+            }
+            button {
+                class: "link-button",
+                onclick: move |e| {
+                    e.stop_propagation();
+                    show.toggle();
+                },
+                if show() { "Hide data" } else { "Show data" }
+            }
+            if show() {
+                table { class: "chart-data",
+                    thead { tr { for h in head.iter() { th { "{h}" } } } }
+                    tbody {
+                        for r in rows.iter() {
+                            tr { for c in r.iter() { td { "{c}" } } }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
