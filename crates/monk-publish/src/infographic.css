@@ -1,0 +1,22 @@
+/* monk export --infographic: one page, system faces, no remote files. */
+body.infographic main { max-width: 64rem; }
+.ig-head { border-bottom: 3px solid var(--accent); padding-bottom: .8rem; margin-bottom: 1.2rem; }
+.ig-kind { text-transform: uppercase; letter-spacing: .08em; font-size: .8rem; color: var(--accent); font-weight: 650; }
+.ig-head h1 { margin: .2rem 0 .3rem; font-size: 2.1rem; line-height: 1.2; }
+.ig-meta { color: var(--muted); font-size: .9rem; }
+.ig-summary { font-size: 1.15rem; background: var(--code); border-left: 4px solid var(--accent); padding: .9rem 1.1rem; border-radius: 4px; margin: 0 0 1.4rem; }
+.ig-summary p { margin: 0; }
+.ig-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .8rem; margin: 0 0 1.4rem; }
+.ig-tile { border: 1px solid var(--line); border-radius: 8px; padding: .8rem 1rem; }
+.ig-tile .n { display: block; font-size: 2rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.ig-tile .l { color: var(--muted); font-size: .85rem; }
+.ig-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 1rem; margin: 0 0 1.4rem; }
+.ig-charts figure.chart { margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: .6rem; background: #fff; }
+.ig-section h2 { font-size: 1.2rem; border-bottom: 1px solid var(--line); padding-bottom: .2rem; }
+.ig-findings { list-style: none; padding: 0; display: grid; gap: .6rem; }
+.ig-findings > li { border-left: 3px solid var(--accent); padding: .2rem 0 .2rem .8rem; }
+.ig-findings > li p { margin: 0; }
+.infographic .unlinked { display: inline-block; font-size: .78em; padding: 0 .5em; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); white-space: nowrap; }
+.ig-sources { font-size: .9rem; padding-left: 1.2rem; }
+.ig-sources .k { color: var(--muted); }
+@media print { .ig-charts figure.chart details { display: none; } body.infographic main { padding-top: 0; } }

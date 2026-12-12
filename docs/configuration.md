@@ -44,6 +44,16 @@ max_steps = 25               # model calls per question, tool round trips includ
 query_rows = 200             # rows a graph_query / recall tool call returns at most
 query_timeout_secs = 10      # a graph_query tool call gives up after this long
 
+[mission]                    # `monk mission` (docs/missions.md, ADR 0033)
+max_parallel = 3             # sub-agents at once (`run --parallel` overrides)
+max_tasks = 200              # most tasks a plan may hold
+budget_tokens = 2000000      # a new mission's token budget (input + output + cache writes)
+context_chars = 60000        # characters of memory put in front of each sub-agent
+max_revisions = 1            # review and revision rounds per piece
+max_steps = 40               # model calls per sub-agent run
+model = ""                   # sub-agents' model; empty: [agent] model
+effort = ""                  # sub-agents' effort when a role sets none; empty: [agent] effort
+
 [sglang]                     # the SGLang server the app runs when [agent] provider = "sglang" (Linux GPU; docs/agent.md#sglang)
 python = "python3"           # the Python that has SGLang: a name on PATH or a virtual environment's bin/python
 tool_call_parser = ""        # --tool-call-parser; empty: picked from the model's name (qwen, llama3, deepseekv3, ...)

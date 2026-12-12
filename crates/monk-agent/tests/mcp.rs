@@ -104,6 +104,10 @@ fn legacy_clients_initialize_then_list_and_call() {
     );
     let create = tools.iter().find(|t| t["name"] == "create_note").unwrap();
     assert_eq!(create["annotations"]["readOnlyHint"], false);
+    for name in ["vault_schema", "run_view"] {
+        let t = tools.iter().find(|t| t["name"] == name).unwrap();
+        assert_eq!(t["annotations"]["readOnlyHint"], true, "{name}");
+    }
     assert_eq!(create["inputSchema"]["type"], "object");
     assert!(r[2]["result"].get("resultType").is_none(), "legacy shape");
     let text = r[3]["result"]["content"][0]["text"].as_str().unwrap();

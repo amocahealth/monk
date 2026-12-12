@@ -28,6 +28,7 @@ use monk_agent::pending::{self, Reviewed};
 use monk_agent::{Agent, Client, Display, Ending, Events, Session, Tools};
 use monk_core::Config;
 use monk_graph::Relate;
+use monk_vault::citations::{self, CitationCheck};
 use monk_vault::diff::{Hunk, line_diff};
 use serde_json::Value;
 
@@ -77,6 +78,9 @@ pub enum ChatEvent {
     /// The settings changed: the next question starts a new conversation
     /// with the new server, model or key. The text says so.
     Reset(String),
+    /// The notes and citekeys the answer cites, resolved; a citation that
+    /// leads nowhere is listed, never dropped.
+    Sources(CitationCheck),
 }
 
 /// A proposed write as the panel shows it.
@@ -238,11 +242,13 @@ impl Clone for PanelApprover {
     }
 }
 
-/// Streams the agent's work to the panel.
-struct Relay(Emit);
+/// Streams the agent's work to the panel, and keeps the answer's text
+/// for the citation check.
+struct Relay(Emit, String);
 
 impl Events for Relay {
     fn text(&mut self, text: &str) {
+        self.1.push_str(text);
         (self.0)(ChatEvent::Text(text.to_owned()));
     }
     fn thinking(&mut self, text: &str) {
@@ -403,11 +409,14 @@ impl Worker {
                         }
                     }
                     let Some(s) = session.as_mut() else { continue };
-                    let mut relay = Relay(self.emit.clone());
+                    let mut relay = Relay(self.emit.clone(), String::new());
                     match a.ask(s, &question, &mut relay) {
-                        Ok(turn) => (self.emit)(ChatEvent::Answered {
-                            ending: ending_words(&turn.ending),
-                        }),
+                        Ok(turn) => {
+                            self.cite(&relay.1);
+                            (self.emit)(ChatEvent::Answered {
+                                ending: ending_words(&turn.ending),
+                            })
+                        }
                         Err(e) => (self.emit)(ChatEvent::Failed(self.explain(&e))),
                     }
                 }
@@ -419,11 +428,12 @@ impl Worker {
     /// proposal at a time, before the question ends.
     fn ask_claude_code(&self, c: &mut ClaudeCode, question: &str, next: &Arc<AtomicU64>) {
         let before = pending::list(&self.root).map_or(0, |l| l.len());
-        let mut relay = Relay(self.emit.clone());
+        let mut relay = Relay(self.emit.clone(), String::new());
         let ending = match c.ask(question, &mut relay) {
             Ok(e) => e,
             Err(e) => return (self.emit)(ChatEvent::Failed(e.to_string())),
         };
+        self.cite(&relay.1);
         let after = pending::list(&self.root).map_or(0, |l| l.len());
         if after > before
             && let Err(e) = self.review(next)
@@ -433,6 +443,17 @@ impl Worker {
         (self.emit)(ChatEvent::Answered {
             ending: ending_words(&ending),
         });
+    }
+
+    /// Check what `answer` cites against the vault as it is now.
+    fn cite(&self, answer: &str) {
+        let Ok(scan) = monk_vault::Vault::open(&self.root).and_then(|v| v.scan()) else {
+            return;
+        };
+        let check = citations::check(answer, &scan.notes);
+        if !check.sources.is_empty() || !check.broken.is_empty() {
+            (self.emit)(ChatEvent::Sources(check));
+        }
     }
 
     /// Who answers, from `[agent]`: Claude Code for `claude-code`, and for
@@ -562,6 +583,8 @@ pub enum Entry {
         /// `None` while it runs, then whether it worked.
         ok: Option<bool>,
     },
+    /// The sources an answer cites, as chips; broken ones flagged.
+    Sources(CitationCheck),
     /// Something the app says: an ending other than an answer, a review
     /// result, a failure (`error`).
     Notice {
@@ -607,6 +630,17 @@ impl ChatLog {
             };
             self.note(format!("{verdict}: {} {}", p.tool, p.target), false);
         }
+    }
+
+    /// The question entry `i` (an answer) answers: the last one before it.
+    pub fn question_of(&self, i: usize) -> Option<&str> {
+        self.entries[..i.min(self.entries.len())]
+            .iter()
+            .rev()
+            .find_map(|e| match e {
+                Entry::You(q) => Some(q.as_str()),
+                _ => None,
+            })
     }
 
     fn note(&mut self, text: String, error: bool) {
@@ -662,6 +696,7 @@ impl ChatLog {
                 self.busy = false;
                 self.note(why, true);
             }
+            ChatEvent::Sources(check) => self.entries.push(Entry::Sources(check)),
             ChatEvent::Reviewed(text) => self.note(text, false),
             ChatEvent::Reset(text) => {
                 if !self.entries.is_empty() {
@@ -722,6 +757,30 @@ mod tests {
         assert!(
             matches!(&log.entries[1], Entry::Claude { thinking, .. } if thinking == "Look it up.")
         );
+    }
+
+    #[test]
+    fn an_answer_lists_its_sources_and_flags_broken_ones() {
+        let notes = vec![monk_vault::parse_note(
+            Path::new("Projects/Monk.md"),
+            "# Monk\n\n## Goals\n",
+        )];
+        let answer = "Ship it [[Monk#Goals]], see [[Ghost]].";
+        let mut log = ChatLog::default();
+        log.asked("Goals?");
+        log.apply(ChatEvent::Text(answer.into()));
+        log.apply(ChatEvent::Sources(citations::check(answer, &notes)));
+        log.apply(ChatEvent::Answered {
+            ending: "answered".into(),
+        });
+        let Some(Entry::Sources(c)) = log.entries.last() else {
+            panic!("{:?}", log.entries);
+        };
+        assert_eq!(c.sources[0].path, "Projects/Monk.md");
+        assert_eq!(c.sources[0].anchors, ["Goals"]);
+        assert_eq!(c.broken[0].text, "[[Ghost]]");
+        assert_eq!(log.question_of(1), Some("Goals?"));
+        assert_eq!(log.question_of(0), None);
     }
 
     #[test]

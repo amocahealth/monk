@@ -1,0 +1,4 @@
+name = "novel"
+version = "1.0"
+description = "The story bible of a sample novel, The Lighthouse Archive: parts, chapter outline, characters, places, plot threads and continuity facts"
+requires = ["story-craft@>=1"]

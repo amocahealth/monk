@@ -7,6 +7,7 @@
 //! land; attachments are copied and their links follow.
 
 mod anytype;
+pub mod dataview;
 mod logseq;
 mod notion;
 

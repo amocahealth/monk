@@ -40,6 +40,10 @@ pub(crate) fn print_base(r: &monk_vault::base::BaseResult, format: BaseFormat) -
     };
     let shown = |key: &str| r.columns.iter().any(|c| c.key == key);
     match format {
+        BaseFormat::Svg => match &r.chart {
+            Some(data) => print!("{}", monk_app::charts::draw(data, Some(false)).svg),
+            None => anyhow::bail!("-f svg is for chart views (`type: chart`)"),
+        },
         BaseFormat::Json => println!("{}", serde_json::to_string_pretty(r)?),
         BaseFormat::Csv => {
             let esc = |s: String| {
@@ -156,6 +160,72 @@ pub(crate) fn print_base(r: &monk_vault::base::BaseResult, format: BaseFormat) -
 }
 
 /// A file-name-safe version of a note id: `Projects/My Note` -> `projects-my-note`.
+/// A chart's numbers, SVG or JSON (`monk chart`), to `out` or stdout.
+pub(crate) fn print_chart(
+    out: &monk_app::charts::ChartOut,
+    format: crate::cli::ChartFormat,
+    to: Option<&std::path::Path>,
+) -> Result<()> {
+    use crate::cli::ChartFormat;
+    for w in &out.warnings {
+        eprintln!("warning: {w}");
+    }
+    let text = match format {
+        ChartFormat::Svg => out.svg.clone(),
+        ChartFormat::Json => serde_json::to_string_pretty(&out.data)? + "\n",
+        ChartFormat::Table => {
+            let (head, rows) = &out.table;
+            let widths: Vec<usize> = (0..head.len())
+                .map(|i| {
+                    std::iter::once(&head[i])
+                        .chain(rows.iter().map(|r| &r[i]))
+                        .map(|c| c.chars().count())
+                        .max()
+                        .unwrap_or(0)
+                })
+                .collect();
+            let line = |cells: &[String]| -> String {
+                cells
+                    .iter()
+                    .zip(&widths)
+                    .map(|(c, w)| format!("{c:<w$}"))
+                    .collect::<Vec<_>>()
+                    .join("  ")
+                    .trim_end()
+                    .to_owned()
+            };
+            let mut t = String::new();
+            if let Some(title) = &out.data.title {
+                t.push_str(title);
+                t.push('\n');
+            }
+            t.push_str(&line(head));
+            t.push('\n');
+            t.push_str(
+                &widths
+                    .iter()
+                    .map(|w| "-".repeat(*w))
+                    .collect::<Vec<_>>()
+                    .join("  "),
+            );
+            t.push('\n');
+            for r in rows {
+                t.push_str(&line(r));
+                t.push('\n');
+            }
+            t
+        }
+    };
+    match to {
+        Some(path) => {
+            std::fs::write(path, text)?;
+            eprintln!("wrote {}", path.display());
+        }
+        None => print!("{text}"),
+    }
+    Ok(())
+}
+
 pub(crate) fn slug(id: &str) -> String {
     let s: String = id
         .chars()

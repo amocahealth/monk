@@ -87,6 +87,16 @@ pub const COMMANDS: &[Command] = &[
         "",
     ),
     c("research.types", "Add the research types to this vault", ""),
+    c(
+        "report.new",
+        "New report from notes (the agent writes it)",
+        "",
+    ),
+    c(
+        "dataview.convert",
+        "Convert Dataview queries to base views (review first)",
+        "",
+    ),
     c("pane.research", "Show the research pane", ""),
     c("snippets.reload", "Reload CSS snippets", ""),
     c("view.zoom_in", "Zoom in", "Mod+="),
@@ -132,6 +142,7 @@ pub const VAULT_ONLY: &[&str] = &[
     "research.import",
     "research.lookup",
     "research.types",
+    "dataview.convert",
     "pane.research",
 ];
 

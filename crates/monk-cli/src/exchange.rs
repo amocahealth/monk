@@ -139,6 +139,57 @@ pub(crate) enum ImportFrom {
     Anytype,
     /// A BibTeX, BibLaTeX or CSL-JSON bibliography.
     Bib,
+    /// The vault's own ```dataview blocks, rewritten as ```base blocks.
+    Dataview,
+}
+
+/// `monk import dataview`: show each block's rewrite; write with `--apply`.
+pub(crate) fn import_dataview(
+    root: &Path,
+    relate: &monk_graph::Relate,
+    folder: Option<&str>,
+    keep: bool,
+    apply: bool,
+) -> Result<()> {
+    let vault = Vault::open(root)?;
+    let notes = vault.scan()?.notes;
+    let plan = vault.plan_dataview(&notes, folder, keep)?;
+    for s in &plan.skipped {
+        println!("  - {}:{}: left as it is: {}", s.path, s.line, s.reason);
+    }
+    if plan.patches.is_empty() {
+        println!(
+            "no ```dataview block to convert ({} left as they are)",
+            plan.skipped.len()
+        );
+        return Ok(());
+    }
+    let lines = crate::print::print_patches(&plan.patches);
+    println!(
+        "{} block(s) in {} note(s) become ```base blocks ({lines}); {} left as they are",
+        plan.converted,
+        plan.patches.len(),
+        plan.skipped.len()
+    );
+    if !apply {
+        println!("nothing written; run again with --apply to write them");
+        return Ok(());
+    }
+    let mut written = 0;
+    for patch in &plan.patches {
+        match vault.apply_patch(patch)? {
+            monk_vault::Applied::Written => written += 1,
+            monk_vault::Applied::Skipped(why) => {
+                eprintln!("warning: skipped {}: {why}", patch.path)
+            }
+        }
+    }
+    println!(
+        "rewrote {written} of {} note(s); the old versions are in history",
+        plan.patches.len()
+    );
+    crate::files::reindex(&vault, relate);
+    Ok(())
 }
 
 pub(crate) fn import(
@@ -155,6 +206,9 @@ pub(crate) fn import(
         ImportFrom::Logseq => Source::Logseq,
         ImportFrom::Anytype => Source::AnyType,
         ImportFrom::Bib => return super::research::import_bib(root, relate, src, into, apply),
+        ImportFrom::Dataview => {
+            return import_dataview(root, relate, src.to_str(), false, apply);
+        }
     };
     let into = into.unwrap_or(source.default_folder());
     let vault = Vault::open(root)?;

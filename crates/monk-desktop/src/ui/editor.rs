@@ -49,6 +49,17 @@ pub fn NoteEditor() -> Element {
     let dragging = drag().filter(|d| d.moved);
     let title = base_name(&path).to_owned();
 
+    if ui.infographic.read().as_deref() == Some(path.as_str()) {
+        return rsx! {
+            div { class: "editor",
+                div { class: "note-head",
+                    h1 { class: "note-title", "{title}" }
+                }
+                crate::ui::reports::ReportBanner { path: path.clone() }
+                crate::ui::reports::InfographicView { path: path.clone() }
+            }
+        };
+    }
     if *ui.source.read() {
         return rsx! {
             div { class: "editor",
@@ -88,6 +99,7 @@ pub fn NoteEditor() -> Element {
                 h1 { class: "note-title", "{title}" }
                 button { class: "link-button", title: "Ctrl+E", onclick: move |_| actions::toggle_source(ui), "Source" }
             }
+            crate::ui::reports::ReportBanner { path: path.clone() }
             if show_fm {
                 FrontmatterBox { end: fm_end }
             }

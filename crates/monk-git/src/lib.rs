@@ -23,6 +23,8 @@ use monk_vault::{Applied, EditError, FileOp, Vault};
 const EXCLUDES: &[&str] = &[
     ".trash/",
     ".monk/graph/",
+    // Mission stores (docs/missions.md); like the harness graph, local.
+    ".monk/missions/*/graph/",
     ".monk/history/",
     ".monk/views/",
     ".monk/site/",

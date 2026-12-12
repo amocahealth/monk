@@ -1,0 +1,4 @@
+name = "mission-core"
+version = "1.0"
+description = "The schema of a Monk mission store: missions, roles, tasks, artifacts and the memory agents share"
+data = []

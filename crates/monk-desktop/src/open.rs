@@ -50,6 +50,30 @@ pub(crate) fn external(url: &str) -> io::Result<()> {
     command.arg(url).spawn().map(drop)
 }
 
+/// Open a page Monk exported (`.html` or `.pdf` under the vault's
+/// `.monk/exports/`) in the system's viewer; nothing else.
+pub(crate) fn export(root: &Path, file: &Path) -> io::Result<()> {
+    let exports = root
+        .join(monk_core::MONK_DIR)
+        .join("exports")
+        .canonicalize()?;
+    let file = file.canonicalize()?;
+    let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("");
+    if !file.starts_with(&exports) || !matches!(ext, "html" | "pdf") {
+        return Err(io::Error::other(format!(
+            "not opening {}: only Monk's exports open from here",
+            file.display()
+        )));
+    }
+    #[cfg(target_os = "macos")]
+    let mut command = Command::new("open");
+    #[cfg(windows)]
+    let mut command = Command::new("explorer");
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let mut command = Command::new("xdg-open");
+    command.arg(&file).spawn().map(drop)
+}
+
 /// Whether a link target is a web or mail link rather than a note.
 pub(crate) fn is_external(target: &str) -> bool {
     ["https://", "http://", "mailto:"]
@@ -70,5 +94,17 @@ mod tests {
                 && !is_external("Note")
         );
         assert!(external("file:///etc/passwd").is_err());
+    }
+
+    #[test]
+    fn only_exports_open_as_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let exports = dir.path().join(".monk/exports");
+        std::fs::create_dir_all(&exports).unwrap();
+        std::fs::write(exports.join("x.sh"), "echo").unwrap();
+        std::fs::write(dir.path().join("note.html"), "").unwrap();
+        assert!(export(dir.path(), &exports.join("x.sh")).is_err());
+        assert!(export(dir.path(), &dir.path().join("note.html")).is_err());
+        assert!(export(dir.path(), &exports.join("../../note.html")).is_err());
     }
 }

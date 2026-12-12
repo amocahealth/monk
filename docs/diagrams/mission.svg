@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 580" width="1060" height="580" role="img" aria-labelledby="title desc">
+  <title id="title">A mission, from plan to vault</title>
+  <desc id="desc">Gate 1: monk mission plan runs a planner sub-agent that proposes tasks into the mission store; you read the task tree and approve it with --approve. Then monk mission run, a deterministic scheduler, takes ready tasks in reading order, claims them, retries, keeps to the token budget, and adds reviews and revisions from the template's rules. It runs role sub-agents (for example writer, reviewer, lecturer), up to N at once, each with a fresh session, its role's prompt and tools. Each sub-agent reads the context Monk assembles for its task from the mission store and writes back through mission tools: submit_artifact, record_facts, upsert_entities, raise_issue. The mission store is a Relate store served by the runner, so it has one writer; it holds Task, Artifact, Entity, Fact, Issue and Decision nodes, is seeded by composing packs (.rl files), and exports as a pack with monk mission pack. Gate 2: monk mission deliver turns finished pieces into create_note proposals in .monk/agent/pending; you approve, edit or reject each in monk proposals review, and only then does a note reach the vault.</desc>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
+    .h { font-size: 19px; font-weight: 700; }
+    .s { font-size: 12.5px; fill: #52606d; }
+    .t { font-size: 15px; font-weight: 700; }
+    .d { font-size: 12.5px; fill: #3e4c59; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; font-weight: 600; fill: #1f2933; }
+    .l { font-size: 11.5px; fill: #52606d; font-style: italic; }
+    .card { fill: #ffffff; stroke: #d9e2ec; }
+    .gate { fill: #fff3e0; stroke: #e65100; stroke-width: 1.5; }
+    .code { fill: #f5f7fa; stroke: #52606d; stroke-width: 1.5; }
+    .agent { fill: #fff3e0; stroke: #ef6c00; stroke-width: 1.2; }
+    .store { fill: #e3f2fd; stroke: #1565c0; stroke-width: 1.5; }
+    .pack { fill: #f3e5f5; stroke: #6a1b9a; stroke-width: 1.2; }
+    .vault { fill: #e8f5e9; stroke: #2e7d32; stroke-width: 1.5; }
+    .e { stroke: #7b8794; stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7b8794"/></marker>
+  </defs>
+  <rect class="card" x="0.5" y="0.5" width="1059" height="579" rx="12"/>
+  <text class="h" x="28" y="36">A mission, from plan to vault</text>
+  <text class="s" x="28" y="57">You approve twice: the plan, then each finished piece. In between, sub-agents write only to the mission's own store.</text>
+
+  <!-- edges -->
+  <path class="e" d="M262,140 L296,140"/>
+  <path class="e" d="M262,226 L292,352"/>
+  <text class="l" x="196" y="300">tasks</text>
+  <path class="e" d="M450,220 L450,236"/>
+  <path class="e" d="M410,298 L410,352"/>
+  <text class="l" x="320" y="330">writes: pieces, facts,</text>
+  <text class="l" x="320" y="344">entities, issues</text>
+  <path class="e" d="M500,356 L500,300"/>
+  <text class="l" x="510" y="330">context for</text>
+  <text class="l" x="510" y="344">each task</text>
+  <path class="e" d="M212,480 L236,480"/>
+  <path class="e" d="M664,430 L684,430 L684,135 L700,135"/>
+  <text class="l" x="690" y="300" transform="rotate(-90 690 300)">finished pieces</text>
+  <path class="e" d="M865,182 L865,206"/>
+  <path class="e" d="M865,282 L865,306"/>
+  <path class="e" d="M865,382 L865,406"/>
+
+  <!-- gate 1 -->
+  <rect class="gate" x="28" y="80" width="234" height="160" rx="10"/>
+  <text class="t" x="44" y="106">1. The plan</text>
+  <text class="m" x="44" y="130">monk mission plan</text>
+  <text class="d" x="44" y="150">a planner sub-agent proposes</text>
+  <text class="d" x="44" y="167">tasks, kinds and dependencies</text>
+  <text class="d" x="44" y="190">you read the tree, then</text>
+  <text class="m" x="44" y="210">plan --approve</text>
+  <text class="d" x="44" y="228">run refuses until then</text>
+
+  <!-- scheduler -->
+  <rect class="code" x="300" y="80" width="300" height="140" rx="10"/>
+  <text class="t" x="316" y="106">The scheduler (code, not a model)</text>
+  <text class="m" x="316" y="128">monk mission run</text>
+  <text class="d" x="316" y="148">ready tasks in reading order, claimed</text>
+  <text class="d" x="316" y="166">retries, token budget, --until, resume</text>
+  <text class="d" x="316" y="184">adds reviews and revisions by rule</text>
+  <text class="d" x="316" y="206">role sub-agents, up to N at once, each fresh</text>
+
+  <!-- workers -->
+  <rect class="agent" x="300" y="240" width="92" height="56" rx="8"/>
+  <text class="t" x="314" y="264">writer</text>
+  <text class="d" x="314" y="282">sub-agent</text>
+  <rect class="agent" x="404" y="240" width="92" height="56" rx="8"/>
+  <text class="t" x="416" y="264">reviewer</text>
+  <text class="d" x="416" y="282">sub-agent</text>
+  <rect class="agent" x="508" y="240" width="92" height="56" rx="8"/>
+  <text class="t" x="520" y="264">lecturer</text>
+  <text class="d" x="520" y="282">sub-agent</text>
+
+  <!-- store -->
+  <rect class="store" x="240" y="356" width="424" height="176" rx="10"/>
+  <text class="t" x="258" y="384">The mission store (Relate)</text>
+  <text class="m" x="258" y="404">.monk/missions/&lt;id&gt;/graph</text>
+  <text class="d" x="258" y="428">served by the runner: one writer</text>
+  <text class="d" x="258" y="450">Task, Artifact, Entity, Fact, Issue, Decision,</text>
+  <text class="d" x="258" y="468">and the seed packs' nodes, all keyed</text>
+  <text class="d" x="258" y="494">exports as a pack:</text>
+  <text class="m" x="378" y="494">monk mission pack</text>
+  <text class="d" x="258" y="516">never the vault; monk index never touches it</text>
+
+  <!-- packs -->
+  <rect class="pack" x="28" y="440" width="184" height="80" rx="10"/>
+  <text class="t" x="44" y="466">Seed packs</text>
+  <text class="m" x="44" y="486">--seed math.rl ...</text>
+  <text class="d" x="44" y="506">composed in at new</text>
+
+  <!-- gate 2 -->
+  <rect class="gate" x="700" y="80" width="330" height="102" rx="10"/>
+  <text class="t" x="716" y="106">2. The delivery</text>
+  <text class="m" x="716" y="128">monk mission deliver</text>
+  <text class="d" x="716" y="148">pieces done, reviewed, no open</text>
+  <text class="d" x="716" y="166">major issue</text>
+  <rect class="code" x="700" y="210" width="330" height="72" rx="10"/>
+  <text class="t" x="716" y="236">create_note proposals</text>
+  <text class="m" x="716" y="258">.monk/agent/pending/</text>
+  <rect class="gate" x="700" y="310" width="330" height="72" rx="10"/>
+  <text class="t" x="716" y="336">You review each one</text>
+  <text class="m" x="716" y="358">monk proposals review</text>
+  <rect class="vault" x="700" y="410" width="330" height="72" rx="10"/>
+  <text class="t" x="716" y="436">The vault</text>
+  <text class="d" x="716" y="458">a note per approved piece, written</text>
+  <text class="d" x="716" y="474">through monk-vault's checked path</text>
+</svg>

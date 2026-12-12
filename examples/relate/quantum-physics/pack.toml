@@ -1,0 +1,4 @@
+name = "quantum-physics"
+version = "1.0"
+description = "Introduction to Quantum Mechanics: physics concepts that require the maths in math-foundations by key, and the course that teaches them"
+requires = ["math-foundations@>=1"]

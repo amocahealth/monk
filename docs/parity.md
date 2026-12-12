@@ -107,7 +107,9 @@ Status: **done**, or the phase it is planned for.
 | Editing cells writes back | Bases | ✓ | Cell edit = frontmatter patch; a board drag changes only the group property | done |
 | Inline database in a note | Bases (` ```base `) | inline set | ` ```base ` blocks indexed on the note and run with `this` = the note (`monk base NOTE.md --block N`), drawn in the note in the app | done |
 | Collections (hand-picked, ordered) | none | ✓ | `Collection` notes with `items:` (`LINKS_TO {via, order}`) | done |
-| Dataview-style queries | plugin | none | `.base` for most; raw Cypher via `monk query` for the rest | done / 1.5 |
+| Dataview-style queries | plugin | none | ` ```base ` blocks and `.base` files; `monk import dataview` converts existing queries; raw Cypher via `monk query` or a ` ```chart ` block for the rest | done / 1.5, 7 |
+| Charts from notes | plugins (Charts, Dataview JS) | none | ` ```chart ` blocks and `type: chart` views, drawn by Monk as SVG ([reports.md](reports.md)) | done / 7 |
+| Generated reports with sources (NotebookLM) | no | no | `monk report` / **New report**: briefing, study guide, FAQ, timeline, data report, literature review, citations checked before review; infographic export | done / 7 |
 
 ### Organising and navigating
 
@@ -203,7 +205,7 @@ Status: **done**, or the phase it is planned for.
 
 | Plugin | Monk |
 |---|---|
-| Dataview | Bases and Cypher (`monk query`) |
+| Dataview | Base blocks (`monk import dataview` converts queries), chart blocks, and Cypher (`monk query`) |
 | Templater | Templates with variables and prompts (no arbitrary JS) |
 | Tasks | `Task` nodes, `monk tasks`, task base views |
 | Calendar, Periodic Notes | Daily/weekly/monthly notes, calendar base view |

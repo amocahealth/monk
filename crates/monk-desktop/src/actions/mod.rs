@@ -36,7 +36,10 @@ pub(crate) mod research;
 pub(crate) mod search;
 mod source;
 
-pub(crate) use chat::{chat_ask, chat_decide, chat_new, chat_reload, chat_review};
+pub(crate) use chat::{
+    answer_insert, answer_save_base, answer_save_note, chat_ask, chat_decide, chat_new,
+    chat_reload, chat_review, infographic, report_ask,
+};
 pub(crate) use complete::{accept_completion, complete_at};
 pub(crate) use hover::{hover_link, keep_hover, unhover};
 pub(crate) use source::{caret_report, source_input, source_key, source_mounted, toggle_source};
@@ -599,6 +602,11 @@ pub(crate) fn run_command(s: &Session, mut ui: Ui, id: &str) {
         "research.claims" => research::open_tab(s, ui, crate::state::ResearchTab::Claims),
         "research.bridges" => research::open_tab(s, ui, crate::state::ResearchTab::Bridges),
         "research.import" => ui.modal.set(Modal::Import(crate::state::ImportTab::File)),
+        "report.new" => ui.modal.set(Modal::NewReport),
+        "dataview.convert" => match s.app.plan_dataview(false) {
+            Ok(plan) => research::review(ui, plan),
+            Err(e) => ui.toast(format!("Dataview: {e}"), true),
+        },
         "research.lookup" => ui.modal.set(Modal::Import(crate::state::ImportTab::Lookup)),
         "research.types" => research::add_types(s, ui),
         "tab.close" => with_layout(s, ui, Layout::close_current),

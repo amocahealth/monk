@@ -7,11 +7,13 @@
 //! graph in sync as the single writer while the app runs.
 
 pub mod ai;
+pub mod answers;
 pub mod appearance;
 pub mod assets;
 pub mod bridges;
 pub mod canvas;
 mod capture;
+pub mod charts;
 pub mod chat;
 pub mod code;
 pub mod commands;
@@ -30,6 +32,7 @@ pub mod pdf;
 pub mod project;
 pub mod props;
 pub mod recent;
+pub mod report;
 pub mod research;
 pub mod settings;
 pub mod sglang;

@@ -34,7 +34,7 @@ never write: they queue a proposal that the user reviews in Monk; say so, and do
 claim the change was made.";
 
 /// Tools a client may only propose.
-const WRITES: &[&str] = &["propose_edit", "create_note", "remember"];
+const WRITES: &[&str] = &["propose_edit", "create_note", "create_report", "remember"];
 
 /// `monk mcp`: an MCP server over stdio, serving the agent's tools. Writes are queued for review, never applied.
 pub struct Server {

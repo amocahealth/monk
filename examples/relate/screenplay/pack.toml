@@ -1,0 +1,4 @@
+name = "screenplay"
+version = "1.0"
+description = "A sample short film, Night Ferry: acts, scenes in order, characters, locations and the beats each scene hits"
+requires = ["story-craft@>=1"]

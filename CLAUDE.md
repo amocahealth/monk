@@ -53,6 +53,8 @@ skipped tests as skipped, never as passing:
   `relate` on PATH; `monk-git`'s pull tests skip without `git`;
   `monk-lsp`'s `rust_analyzer.rs` skips without `rust-analyzer`;
 - the Model2Vec test skips unless `MONK_TEST_MODEL_DIR` names a model folder;
+- `monk-mission`'s `run.rs` and `monk-graph`'s `pack.rs` tests skip without
+  `relate`; missions use a mock `/v1/messages`, never the live API;
 - `monk-agent`'s `live.rs` is `#[ignore]`d: it calls the Claude API
   (`cargo test -p monk-agent --test live -- --ignored`);
 - the Neo4j backup test skips unless `MONK_TEST_NEO4J_ENV` names an env file
@@ -66,8 +68,9 @@ Details per crate are in [docs/architecture.md](docs/architecture.md).
 |---|---|
 | `monk-core` | Plain data: `Note`, `Link`, `Config` (`.monk/config.toml`), `paths` (the user's data folder), `ident` (normalised `doi`/`arxiv`/`pmid`/`isbn`/`orcid`/`wikidata`/`mesh` and memory keys), `brand` (AMOCA Inc., `com.amoca.monk`, `user_agent()`; ADR 0024) |
 | `monk-vault` | Scan and parse Markdown, resolve links, watch, `.base` views, history, projects, types and relations (`types.rs`), type packs (`packs.rs`, files in `crates/monk-vault/packs/`). **The only writer of vault files** (`edit.rs`) |
-| `monk-graph` | The `Relate` client (a `relate query` process, or HTTP to `relate serve`; ADR 0014), harness `schema.rs`, `sync_vault`, `index_vault`, `queries`, `map`, `semantic` |
+| `monk-graph` | The `Relate` client (a `relate query` process, or HTTP to `relate serve`; ADR 0014), harness `schema.rs`, `sync_vault`, `index_vault`, `queries`, `map`, `semantic`, composable packs (`pack.rs`; ADR 0032, [docs/packs.md](docs/packs.md)) |
 | `monk-research` | Research logic over the scan, no GUI: citations and citation graph, `.bib`/CSL-JSON import plans, lookups (`Fetch`, cached) and Zotero, discourse (balance, contradictions, provenance), bridges, Wikidata/MeSH ([docs/research.md](docs/research.md)) |
+| `monk-mission` | Long multi-agent missions (ADR 0033): one Relate store per mission (`.monk/missions/<id>/`), templates (`templates/*.toml`), the plan and its approval, the scheduler (`run.rs`), mission tools (a `ToolExtension`), context assembly, delivery as pending proposals ([docs/missions.md](docs/missions.md)) |
 | `monk-memory` | Long-term memory: the memory store (`store.rs`), `promote`, read-only `recall`, Neo4j `backup` and `restore`, snapshots ([docs/memory.md](docs/memory.md)) |
 | `monk-embed` | Note chunks and embeddings: local Model2Vec (fetched only by `monk model fetch`), hashed fallback (ADR 0012) |
 | `monk-agent` | The agent: Messages API client, credentials and keychain, tools, write proposals and approvals (`.monk/agent/approvals.jsonl`), sessions, `monk mcp`, Claude Code as a provider (ADR 0028), evals ([docs/agent.md](docs/agent.md)) |
@@ -114,8 +117,9 @@ Details per crate are in [docs/architecture.md](docs/architecture.md).
   store writes are one transaction each and retried on `conflict`. Run the
   graph tests both ways (`MONK_RELATE_SERVE=1 cargo test -p monk-graph`).
 - **Schema changes go in two places:** `crates/monk-graph/src/schema.rs`
-  (or `monk-memory/src/promote.rs` for long-term memory) and
-  `docs/data-model.md`. Every label that may be promoted needs a uniqueness
+  (or `monk-memory/src/promote.rs` for long-term memory, or
+  `monk-mission/src/schema.cypher` for mission stores, kept equal to
+  `examples/relate/mission-core`) and `docs/data-model.md`. Every label that may be promoted needs a uniqueness
   constraint: it is the merge key of a promotion and of `relate push`.
 - **Long-term memory never deletes a note**, locally or in Neo4j: a note
   that left its vault gets `archived_at`. Bodies are promoted only on
@@ -167,7 +171,7 @@ Details per crate are in [docs/architecture.md](docs/architecture.md).
   the same change. Diagrams in `docs/diagrams/` are SVG with text labels and
   a `<desc>`; keep both true.
 - Hard-to-reverse decisions get an ADR in `docs/adr/` (from `template.md`)
-  and a row in `docs/adr/README.md`. The next free number is **0031**;
+  and a row in `docs/adr/README.md`. The next free number is **0034**;
   0011, 0015, 0016 and 0018–0020 are reserved by plans in `plans/`.
 - Tick items in `PLAN.md` when they land, with what was checked and what
   was not (e.g. "not yet run against a real Neo4j").

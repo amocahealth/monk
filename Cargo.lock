@@ -3820,6 +3820,7 @@ dependencies = [
  "monk-graph",
  "monk-lsp",
  "monk-memory",
+ "monk-publish",
  "monk-research",
  "monk-vault",
  "monk-view",
@@ -3847,6 +3848,7 @@ dependencies = [
  "monk-git",
  "monk-graph",
  "monk-memory",
+ "monk-mission",
  "monk-publish",
  "monk-vault",
  "monk-view",
@@ -3948,6 +3950,7 @@ name = "monk-graph"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "chrono",
  "getrandom 0.3.4",
  "monk-core",
  "monk-embed",
@@ -3957,6 +3960,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]
@@ -3983,6 +3987,24 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "monk-mission"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "chrono",
+ "monk-agent",
+ "monk-core",
+ "monk-embed",
+ "monk-graph",
+ "monk-vault",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]

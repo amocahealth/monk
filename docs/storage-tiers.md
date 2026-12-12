@@ -116,6 +116,21 @@ and [configuration.md](configuration.md).
 Between backups, `monk memory snapshot` keeps a local copy of the store in
 one `.rl` file.
 
+## Mission stores
+
+Each mission ([missions.md](missions.md)) has its own Relate store in
+`<vault>/.monk/missions/<id>/graph`, beside its template, event log and
+sub-agent transcripts. It is the mission's task board and the memory its
+sub-agents share. It is not derived from the vault and `monk index` never
+touches it; it is not long-term memory either. Its pieces reach the vault
+only as proposals you review, and its memory can be exported as a pack
+(`monk mission pack`) and promoted from the notes you accept.
+
+The store is git-ignored like `graph/` (and listed in `.git/info/exclude`
+by `monk git init`), so a mission stays on the machine that ran it. Its
+`template.toml`, `events.jsonl` and `sessions/` are not ignored: they
+travel with the vault like the agent's own sessions.
+
 ## What's in `.monk/`
 
 `monk init` creates `.monk/` with a `config.toml` and a `.gitignore`. Some of

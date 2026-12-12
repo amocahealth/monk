@@ -94,3 +94,33 @@ Show the user the dry run and write only after they agree. Promotion and
 backup never delete a note; archived sources get `archived_at`. A Neo4j on
 another machine is reached only over TLS (`neo4j+s://`, `bolt+s://`,
 `https://`); never pass `--allow-plaintext`.
+
+## Packs and mission stores (ADR 0032, 0033)
+
+A **pack** is a Relate store with a key contract:
+
+- every node except `:Pack` has a unique string `key` (`<kind>:<slug>`);
+- every node has a label with a uniqueness constraint on `key`;
+- one `:Pack {key: 'pack:<name>', …}` node describes the pack.
+
+The code is in `monk-graph/src/pack.rs`. The sources and the queries that
+need several packs are in `examples/relate/` (`docs/packs.md`).
+
+```bash
+monk pack build examples/relate/math-foundations -o /tmp/m.rl
+monk pack check /tmp/m.rl
+monk pack compose /tmp/q.rl /tmp/m.rl -o /tmp/mq.rl          # dry run: order, counts, conflicts
+monk pack compose /tmp/q.rl /tmp/m.rl -o /tmp/mq.rl --apply
+relate query --database /tmp/mq.rl --read-only --mode table "MATCH (n:Pack) RETURN n.name, n.version"
+```
+
+**A mission store** is `<vault>/.monk/missions/<id>/graph`, and it is a
+pack too (`docs/data-model.md#mission-stores`).
+
+- Its schema is `monk-mission/src/schema.cypher`. Keep it equal to
+  `examples/relate/mission-core/schema.cypher`; a test checks this.
+- While `monk mission run` holds the store, it serves it. Read it with
+  `--read-only`; never write to it by hand during a run.
+- Agents find entities through the `Entity` label by key, name or alias.
+  When you add entity-like nodes to a pack, give them that label too.
+

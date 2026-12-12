@@ -34,6 +34,9 @@ pub(crate) struct Cx {
     pub this: Option<String>,
     /// Citekeys to (short label, note path), read on the first citation.
     pub cites: Rc<std::cell::OnceCell<HashMap<String, (String, String)>>>,
+    /// An agent's answer: its base and chart blocks get Insert into note
+    /// and Save as .base.
+    pub answer: bool,
 }
 
 /// Embeds in embeds stop here, so a note that embeds itself ends.
@@ -46,6 +49,36 @@ impl PartialEq for Cx {
             && Rc::ptr_eq(&self.known, &other.known)
             && self.depth == other.depth
             && self.this == other.this
+            && self.answer == other.answer
+    }
+}
+
+/// A base or chart block; in an answer, with what the user can do with it.
+fn answer_block(cx: &Cx, lang: &'static str, code: &str, block: Element) -> Element {
+    if !cx.answer {
+        return block;
+    }
+    let (s, ui) = (cx.s.clone(), cx.ui);
+    let s2 = s.clone();
+    let (c1, c2) = (code.to_owned(), code.to_owned());
+    rsx! {
+        div { class: "answer-block",
+            {block}
+            div { class: "answer-actions",
+                button {
+                    class: "link-button",
+                    title: "Add this block at the end of the open note",
+                    onclick: move |_| actions::answer_insert(&s, ui, lang, &c1),
+                    "Insert into note"
+                }
+                button {
+                    class: "link-button",
+                    title: "Save this view as a .base file (shown before it is written)",
+                    onclick: move |_| actions::answer_save_base(&s2, ui, lang, &c2),
+                    "Save as .base"
+                }
+            }
+        }
     }
 }
 
@@ -80,6 +113,7 @@ impl Cx {
             depth: 0,
             this: None,
             cites: Rc::default(),
+            answer: false,
         }
     }
 
@@ -171,7 +205,20 @@ fn node(n: &Node, cx: &Cx) -> Element {
                 .clone()
                 .or_else(|| cx.ui.note().map(|n| n.path))
                 .unwrap_or_default();
-            rsx! { panels::BaseBlock { path, yaml: code.clone() } }
+            let block = rsx! { panels::BaseBlock { path, yaml: code.clone() } };
+            answer_block(cx, "base", code, block)
+        }
+        Node::Code {
+            lang: Some(lang),
+            code,
+        } if lang == "chart" => {
+            let path = cx
+                .this
+                .clone()
+                .or_else(|| cx.ui.note().map(|n| n.path))
+                .unwrap_or_default();
+            let block = rsx! { panels::ChartBlock { path, yaml: code.clone() } };
+            answer_block(cx, "chart", code, block)
         }
         Node::Code {
             lang: Some(lang),

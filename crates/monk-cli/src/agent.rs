@@ -448,8 +448,11 @@ pub(crate) fn eval(
                 "  cites none of the expected notes".to_owned()
             } else {
                 String::new()
-            }
+            },
         );
+        if !s.unused.is_empty() {
+            println!("      never called: {}", s.unused.join(", "));
+        }
         if !s.passed {
             let short: String = answer.chars().take(300).collect();
             println!("      {}", safe(&short.replace('\n', " ")));

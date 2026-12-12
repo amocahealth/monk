@@ -33,6 +33,17 @@ pub struct Pending {
     pub client: String,
 }
 
+/// A queued call's time (UTC, RFC 3339) as a report writes times: local,
+/// `YYYY-MM-DDTHH:MM:SS`. `None` when it does not parse.
+fn local_time(at: &str) -> Option<String> {
+    let t = chrono::DateTime::parse_from_rfc3339(at).ok()?;
+    Some(
+        t.with_timezone(&chrono::Local)
+            .format("%Y-%m-%dT%H:%M:%S")
+            .to_string(),
+    )
+}
+
 fn dir(root: &Path) -> PathBuf {
     root.join(AGENT_DIR).join("pending")
 }
@@ -120,7 +131,10 @@ pub fn review(
     let mut out = Vec::new();
     for p in list(&root)? {
         tools.refresh();
-        let reviewed = match tools.call(&p.tool, &p.input)? {
+        tools.asked_at = local_time(&p.at);
+        let called = tools.call(&p.tool, &p.input);
+        tools.asked_at = None;
+        let reviewed = match called? {
             Outcome::Propose(proposal) => {
                 let decision = approver.decide(&proposal);
                 Reviewed::Settled(approval::settle(

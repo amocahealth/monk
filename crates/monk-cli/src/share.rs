@@ -437,17 +437,34 @@ pub(crate) fn publish(root: &Path, out: Option<PathBuf>, all: bool, open: bool) 
 
 pub(crate) fn export(
     root: &Path,
+    relate: &monk_graph::Relate,
     name: &str,
     out: Option<PathBuf>,
     pdf: bool,
     open: bool,
+    infographic: bool,
 ) -> Result<()> {
     let vault = Vault::open(root)?;
     let scan = vault.scan()?;
     let note = named_note(&scan.notes, name)?;
-    let html = monk_publish::export_note(&vault, &scan.notes, &note.id)?;
+    // Cypher charts in the note read the graph, read-only.
+    let graph = relate.clone().read_only();
+    let opts = monk_publish::ExportOptions {
+        graph: Some(&graph),
+        clock: None,
+    };
+    let html = if infographic {
+        monk_publish::export_infographic(&vault, &scan.notes, &note.id, &opts)?
+    } else {
+        monk_publish::export_note_with(&vault, &scan.notes, &note.id, &opts)?
+    };
     let exports = root.join(MONK_DIR).join("exports");
-    let ext = if pdf { "pdf" } else { "html" };
+    let ext = match (infographic, pdf) {
+        (true, true) => "infographic.pdf",
+        (true, false) => "infographic.html",
+        (false, true) => "pdf",
+        (false, false) => "html",
+    };
     let dest = out.unwrap_or_else(|| exports.join(format!("{}.{ext}", slug(note.id.as_str()))));
     if let Some(dir) = dest.parent().filter(|d| !d.as_os_str().is_empty()) {
         fs::create_dir_all(dir)?;

@@ -240,6 +240,8 @@ pub(crate) enum Modal {
     Plan,
     /// Import a bibliography, or add a source by its identifier.
     Import(ImportTab),
+    /// Ask the agent for a report over a set of notes.
+    NewReport,
     /// The block menu, at the pointer.
     Menu {
         x: f64,
@@ -533,6 +535,9 @@ pub(crate) struct Ui {
     pub completion: Signal<Option<Completion>>,
     /// Whole-note source mode: one textarea instead of blocks (Ctrl+E).
     pub source: Signal<bool>,
+    /// The report shown as an infographic instead of its text, by path
+    /// (the banner's Document | Infographic switch).
+    pub infographic: Signal<Option<String>>,
     /// Source mode's model (undo history, Vim keys) for the note at the
     /// path beside it; made again when the shown note is another one.
     pub source_doc: Signal<Option<(String, monk_editor::source::Source)>>,
@@ -635,6 +640,7 @@ impl Ui {
             edit: use_signal(|| None),
             completion: use_signal(|| None),
             source: use_signal(|| false),
+            infographic: use_signal(|| None),
             source_doc: use_signal(|| None),
             source_gen: use_signal(|| 0),
             code: use_signal(|| None),

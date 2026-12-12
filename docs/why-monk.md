@@ -13,6 +13,8 @@ Obsidian and AnyType: [parity.md](parity.md).
 | Storage | Markdown files | Notion's cloud | Local library | Google's cloud | **Markdown files**: an existing Obsidian vault works as-is |
 | Structure | Properties, `.base` views | Typed databases | Items and collections | Uploaded sources | **Types, properties and `.base` views** in the frontmatter, readable by Obsidian |
 | References | Through plugins | No | Yes | Uploaded documents | **BibTeX, CSL-JSON, Zotero import, DOI/arXiv/PubMed/ISBN lookup; Pandoc-ready `[@citekey]`** |
+| Queries and charts | Bases; Dataview and chart plugins | Database views and charts | Saved searches | No | **`.base` views and chart blocks drawn by Monk, live in notes; Cypher charts over the graph; `monk import dataview` converts Dataview queries** ([reports](reports.md)) |
+| Reports | Through plugins | AI writing, cloud | No | Briefings, study guides, FAQs, timelines, from uploaded sources | **The same kinds plus data reports and literature reviews, as notes you approve, every citation checked; one-page infographics; a banner when sources change** |
 | Graph | A picture you look at | Relations between pages | Related items | No | **A database you query** (openCypher), with claims, evidence and citations as edges |
 | AI | Through plugins | Built in, cloud | No | Built in, cloud | **A Claude agent with typed tools, through Claude Code (a subscription, the default when signed in), the Claude API, or a local LM Studio, Ollama or SGLang; every file change is a diff you approve** |
 | Long-term memory | No | No | No | No | **Across vaults and years, local; optional Neo4j backup** |

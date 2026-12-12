@@ -31,7 +31,8 @@ exception: it writes only Monk's own state, at once.
 | `monk random [--open]` | A random note |
 | `monk map [NOTE] [-d DEPTH] [-f html\|mermaid\|json] [-o PATH] [--open]` | Interactive mind map and graph views (offline HTML), or a Mermaid mind map / JSON; filter by `--tag`, `--folder` or a saved `--query`; `--cites` for the citation, co-citation or coupling graph |
 | `monk canvas <FILE> [-f html\|json] [-o PATH] [--open]` | What a `.canvas` shows, or the canvas as an offline page |
-| `monk base <FILE> [--view V] [--block N] [-f table\|json\|csv]` | A `.base` database view, or a note's ` ```base ` block, with summaries and groups |
+| `monk base <FILE> [--view V] [--block N] [-f table\|json\|csv\|svg]` | A `.base` database view, or a note's ` ```base ` block, with summaries and groups; `-f svg` draws a chart view |
+| `monk chart <NOTE> [--block N] [-f table\|json\|svg] [-o FILE] [--dark]` | A note's ` ```chart ` block: its numbers, or the chart as SVG ([reports.md](reports.md)) |
 
 ## Write and organise
 
@@ -40,7 +41,7 @@ exception: it writes only Monk's own state, at once.
 | `monk capture [TEXT]` | Put a thought in the inbox (or today's daily note); reads stdin without TEXT |
 | `monk new <TYPE> <TITLE> [--var Q=A] [--apply]` | Create a note from a type: its folder, template (with prompts) and properties; `--zettel` for a timestamped unique note |
 | `monk types` | Note types (defined and in use) and their properties |
-| `monk types packs` / `add <PACK> [--apply]` | Ready-made type packs (`research`: sources, claims, evidence, experiments, data, concepts) |
+| `monk types packs` / `add <PACK> [--apply]` | Ready-made type packs (`research`: sources, claims, evidence, experiments, data, concepts; `reports`: the `Report` type) |
 | `monk check` | Notes whose properties do not match their type; exit status 1 if any |
 | `monk fix-links [--apply]` | Show (then, with `--apply`, write) fixes for links that use a renamed note's old name |
 | `monk mv <NOTE\|PATH> <TO> [--apply]` | Move or rename a note, attachment or folder and fix every link to it |
@@ -82,11 +83,28 @@ More: [agent.md](agent.md).
 | Command | What it does |
 |---|---|
 | `monk ask "<QUESTION>" [--thinking]` | Ask the agent about your notes; answers cite them, and any change waits for your approval |
+| `monk report new <KIND> --folder F\|--tag T\|--base B\|--search Q\|--note N… [--title T] [--dry-run]` | Ask the agent for a briefing, study guide, FAQ, timeline, data report or literature review; it waits for your approval ([reports.md](reports.md)) |
+| `monk report check <NOTE>` / `monk report list` | A report's broken citations and changed sources (exit status 1 if any); the vault's reports |
 | `monk chat [--thinking]` | A conversation with the agent, saved as a session |
 | `monk mcp` | Serve Monk's tools to other agents (Claude Code, ...) over MCP; their writes wait for `monk proposals review` |
 | `monk proposals [review]` | Writes that MCP clients proposed: list them, or approve, edit or reject each |
-| `monk eval [--only ID] [--set FILE]` | Score the agent on a fixed question set (citations and required terms) |
+| `monk eval [--only ID] [--set FILE]` | Score the agent on a fixed question set (citations, required terms, and the tools a case needs) |
 | `monk model fetch` / `status` | Download the local embedding model once (30 MB, checked against pinned digests) |
+
+## Missions and packs
+
+More: [missions.md](missions.md), [packs.md](packs.md).
+
+| Command | What it does |
+|---|---|
+| `monk mission new <TEMPLATE> <GOAL…> [--title T] [--brief B] [--seed X.rl]... [--budget-tokens N]` | Start a long multi-agent job (`book`, `screenplay`, `curriculum`, or the vault's own template), its memory seeded from packs |
+| `monk mission plan <ID> [--approve] [--replan]` | The planner proposes the tasks; you read the tree and approve it |
+| `monk mission run <ID> [--parallel N] [--max-tasks N] [--until TASK]` | Role sub-agents work the approved plan in parallel, with reviews and revisions; stops on the budget; run again to resume |
+| `monk mission status [ID]` / `list` / `templates` / `show <ID> <TASK\|artifact:KEY>` | State and plan; every mission; the templates; a task or piece in full |
+| `monk mission deliver <ID> [--task T] [--again] [--force]` | Finished pieces as `create_note` proposals for `monk proposals review` |
+| `monk mission pack <ID> -o OUT.rl` | The mission's memory as a composable pack |
+| `monk pack build <DIR> [-o OUT.rl]` / `check <PATH>` / `inspect <PATH>...` | Build a Relate pack from Cypher sources; check its key contract; show it and the keys packs share |
+| `monk pack compose <IN.rl>... -o OUT.rl [--prefer first\|last] [--apply]` | Merge packs on their shared keys, in requirement order; a dry run until `--apply` |
 
 ## Long-term memory
 
@@ -105,7 +123,8 @@ More: [memory.md](memory.md).
 |---|---|
 | `monk git init` / `status` / `commit [-m MSG]` / `log [NOTE]` / `restore <NOTE> <REV>` / `pull` / `push` / `sync` | Built-in git, opt-in; pulls are reviewed and written like any Monk edit |
 | `monk conflicts` / `resolve <COPY> --keep original\|copy\|both [--apply]` | Find and settle sync-tool conflict copies |
+| `monk import dataview [--folder F] [--keep-original] [--apply]` | Rewrite ` ```dataview ` blocks as ` ```base ` blocks; what cannot be converted is listed and left alone |
 | `monk import notion\|logseq\|anytype <PATH> [--into FOLDER] [--apply]` | Import another app's export: links, properties, types, journals and attachments follow |
 | `monk publish [-o DIR] [--all] [--open]` | Static site (pages, backlinks, graph, search) from `publish: true` notes |
-| `monk export <NOTE> [--pdf] [-o FILE] [--open]` | One note as a self-contained HTML page, or a PDF |
+| `monk export <NOTE> [--pdf] [-o FILE] [--open] [--infographic]` | One note as a self-contained HTML page, or a PDF; `--infographic` makes a one-page summary of a report |
 | `monk export --bundle DIR \| --json FILE` | All notes (or `--folder`/`--tag`) as a Markdown bundle with attachments, link-checked, or as JSON |

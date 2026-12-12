@@ -7,7 +7,9 @@
 //! history.
 //!
 //! The research pack (docs/adr/0030, docs/research.md) models sources,
-//! claims, evidence, questions, experiments, data and concepts.
+//! claims, evidence, questions, experiments, data and concepts. The
+//! reports pack (docs/reports.md) has only the `Report` type, which the
+//! research pack also carries.
 
 use std::fs;
 
@@ -45,25 +47,33 @@ macro_rules! pack_type {
 }
 
 /// Every pack Monk ships.
-pub static PACKS: &[Pack] = &[Pack {
-    name: "research",
-    description: "Sources, authors, concepts and fields; questions, hypotheses, claims and evidence; experiments, protocols, datasets, results and figures",
-    types: &[
-        pack_type!("research", "Source"),
-        pack_type!("research", "Author"),
-        pack_type!("research", "Concept"),
-        pack_type!("research", "Field"),
-        pack_type!("research", "Question"),
-        pack_type!("research", "Hypothesis"),
-        pack_type!("research", "Claim"),
-        pack_type!("research", "Evidence"),
-        pack_type!("research", "Experiment"),
-        pack_type!("research", "Protocol"),
-        pack_type!("research", "Dataset"),
-        pack_type!("research", "Result"),
-        pack_type!("research", "Figure"),
-    ],
-}];
+pub static PACKS: &[Pack] = &[
+    Pack {
+        name: "research",
+        description: "Sources, authors, concepts and fields; questions, hypotheses, claims and evidence; experiments, protocols, datasets, results and figures",
+        types: &[
+            pack_type!("research", "Source"),
+            pack_type!("research", "Author"),
+            pack_type!("research", "Concept"),
+            pack_type!("research", "Field"),
+            pack_type!("research", "Question"),
+            pack_type!("research", "Hypothesis"),
+            pack_type!("research", "Claim"),
+            pack_type!("research", "Evidence"),
+            pack_type!("research", "Experiment"),
+            pack_type!("research", "Protocol"),
+            pack_type!("research", "Dataset"),
+            pack_type!("research", "Result"),
+            pack_type!("research", "Figure"),
+            pack_type!("research", "Report"),
+        ],
+    },
+    Pack {
+        name: "reports",
+        description: "Reports the agent writes from your notes, each citing the notes it was made from",
+        types: &[pack_type!("reports", "Report")],
+    },
+];
 
 /// The pack called `name`, case ignored.
 pub fn pack(name: &str) -> Option<&'static Pack> {
@@ -194,7 +204,7 @@ impl PackPlan {
 impl Vault {
     /// The vault's templates folder (`[app] templates`, `Templates` when
     /// unset), without leading or trailing slashes.
-    fn templates_folder(&self) -> String {
+    pub fn templates_folder(&self) -> String {
         let config = monk_core::Config::load(self.root()).unwrap_or_default();
         let folder = config
             .app
@@ -281,7 +291,7 @@ mod tests {
     fn the_research_pack_reads_cleanly() {
         let (defs, issues) = research().definitions("Templates");
         assert!(issues.is_empty(), "{issues:?}");
-        assert_eq!(defs.len(), 13);
+        assert_eq!(defs.len(), 14);
         let claim = defs.iter().find(|d| d.name == "Claim").unwrap();
         assert_eq!(claim.folder.as_deref(), Some("Claims"));
         assert_eq!(
@@ -348,14 +358,14 @@ mod tests {
         assert!(!new.contains("confidence"));
 
         let applied = vault.apply_pack(&plan).unwrap();
-        assert_eq!(applied.len(), 25 + 1);
+        assert_eq!(applied.len(), 27 + 1);
         assert!(applied.iter().all(|(_, a)| *a == Applied::Written));
         assert_eq!(
             fs::read_to_string(root.join(".monk/types/Claim.toml")).unwrap(),
             "folder = \"Mine\"\n"
         );
         let schema = vault.schema();
-        assert_eq!(schema.types.len(), 13);
+        assert_eq!(schema.types.len(), 14);
         assert_eq!(
             schema.type_def("Source").unwrap().template.as_deref(),
             Some("Templates/Research/Source.md")

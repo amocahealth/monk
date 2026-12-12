@@ -26,6 +26,7 @@ monk-agent = { path = "crates/monk-agent" }
 monk-embed = { path = "crates/monk-embed", default-features = false }
 monk-lsp = { path = "crates/monk-lsp" }
 monk-research = { path = "crates/monk-research" }
+monk-mission = { path = "crates/monk-mission" }
 
 anyhow = "1"
 blake3 = "1"

@@ -1,0 +1,8 @@
+CREATE CONSTRAINT entity_key IF NOT EXISTS FOR (n:Entity) REQUIRE n.key IS UNIQUE;
+CREATE CONSTRAINT course_key IF NOT EXISTS FOR (n:Course) REQUIRE n.key IS UNIQUE;
+CREATE CONSTRAINT module_key IF NOT EXISTS FOR (n:Module) REQUIRE n.key IS UNIQUE;
+CREATE CONSTRAINT lesson_key IF NOT EXISTS FOR (n:Lesson) REQUIRE n.key IS UNIQUE;
+CREATE CONSTRAINT objective_key IF NOT EXISTS FOR (n:Objective) REQUIRE n.key IS UNIQUE;
+CREATE CONSTRAINT exercise_key IF NOT EXISTS FOR (n:Exercise) REQUIRE n.key IS UNIQUE;
+CREATE INDEX concept_domain IF NOT EXISTS FOR (n:Concept) ON (n.domain);
+CREATE FULLTEXT INDEX entity_text IF NOT EXISTS FOR (n:Entity) ON EACH [n.name, n.description];

@@ -45,12 +45,29 @@ graph you can query:
 - **Code.** A code editor with tree-sitter highlighting, language servers and
   several cursors, for files in a vault or any folder opened as a project
   ([code editor](docs/code-editor.md)).
-- **AI notebook.** A Claude agent that answers from your notes and cites them.
-  It reads freely, and every change it wants to make is a diff you approve
-  first ([agent](docs/agent.md)).
+- **AI notebook.** A Claude agent that answers from your notes and cites them,
+  each source a chip that opens the passage cited. It reads freely, and
+  every change it wants to make is a diff you approve first
+  ([agent](docs/agent.md)).
+- **Data and reports.** Charts and `.base` tables live in notes, drawn by
+  Monk and evaluated as you look. Ask about your data in plain language and
+  get the numbers as a live block. Reports in the style of NotebookLM
+  (briefings, study guides, FAQs, timelines, data reports, literature
+  reviews) come back as notes you approve, with every citation checked, and
+  show as one-page infographics. Dataview queries convert to `.base` blocks
+  ([reports](docs/reports.md)).
 - **Long-term memory.** Curated notes are promoted into one store shared by
   all your vaults; the same paper or concept merges across vaults through its
   DOI or Wikidata id ([memory](docs/memory.md)).
+- **Missions.** Long jobs such as a novel, a screenplay or a university
+  course in mathematics and quantum physics. A planner proposes the tasks
+  and you approve them. Role sub-agents then work in parallel over a shared
+  memory in Relate. Finished pieces come back as notes for you to approve
+  ([missions](docs/missions.md)).
+- **Composable packs.** Domain knowledge as Relate `.rl` files that you
+  build from Cypher and compose on shared keys: a maths concept graph plus a
+  quantum course gives one prerequisite graph
+  ([packs](docs/packs.md), [examples](examples/relate/README.md)).
 
 The relationships that matter:
 
@@ -94,6 +111,9 @@ How Monk compares, feature by feature: [why Monk](docs/why-monk.md).
     Wikidata or MeSH id, so the same paper merges across vaults. Nothing is
     deleted there automatically. It can be backed up to Neo4j (optional, over
     TLS, through `relate push` and `relate pull`).
+  - a **mission store** for each mission: tasks, pieces, characters and
+    concepts, continuity facts, review issues and decisions, seeded from
+    composable **packs** (`.rl` bundles merged on shared keys).
 - **How Monk talks to it:** every query a user or the agent types runs on a
   read-only handle; values always go in as `$parameters`, never pasted into
   the statement; semantic search uses Relate's vector index with a local

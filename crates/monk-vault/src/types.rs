@@ -29,6 +29,19 @@ use crate::Vault;
 use crate::edit::{FileOp, hash_bytes};
 use crate::props::{OWN_FIELDS, infer, typed};
 
+/// Types Monk itself writes, accepted without a definition file: the
+/// agent's reports (docs/reports.md).
+pub const BUILT_IN: &[&str] = &["Report"];
+
+/// The built-in `Report` type: the reports pack's definition.
+static REPORT: std::sync::LazyLock<Option<TypeDef>> = std::sync::LazyLock::new(|| {
+    let text =
+        include_str!("../packs/reports/types/Report.toml").replace("{{templates}}", "Templates");
+    parse_type(&text, "Report", ".monk/types/Report.toml")
+        .ok()
+        .map(|(d, _)| d)
+});
+
 /// Obsidian's vault-wide property types.
 pub const OBSIDIAN_TYPES: &str = ".obsidian/types.json";
 
@@ -394,11 +407,18 @@ pub(crate) fn parse_type(
 }
 
 impl Schema {
-    /// The definition of type `name`, case ignored.
+    /// The definition of type `name`, case ignored: the vault's, else a
+    /// [`BUILT_IN`] one (so a report's `sources` are `DERIVED_FROM` links
+    /// in any vault).
     pub fn type_def(&self, name: &str) -> Option<&TypeDef> {
         self.types
             .iter()
             .find(|t| t.name.eq_ignore_ascii_case(name))
+            .or_else(|| {
+                REPORT
+                    .as_ref()
+                    .filter(|r| r.name.eq_ignore_ascii_case(name.trim()))
+            })
     }
 
     /// The vault-wide type of property `key`, case ignored.
@@ -526,7 +546,9 @@ impl Schema {
         }
         for note in notes {
             let def = note.note_type.as_deref().and_then(|t| self.type_def(t));
-            if let (Some(t), None, false) = (&note.note_type, def, self.types.is_empty()) {
+            if let (Some(t), None, false) = (&note.note_type, def, self.types.is_empty())
+                && !BUILT_IN.iter().any(|b| b.eq_ignore_ascii_case(t.trim()))
+            {
                 out.push(CheckIssue {
                     path: note.path.clone(),
                     key: Some("type".into()),
@@ -728,8 +750,17 @@ genres = { type = "list" }
         s.apply(&mut bad);
         let mut other = parse_note(Path::new("X.md"), "---\ntype: Movie\n---\n");
         s.apply(&mut other);
+        // A report needs no definition: Monk writes them, and knows what
+        // their `sources` mean.
+        let mut report = parse_note(
+            Path::new("Reports/R.md"),
+            "---\ntype: report\nsources: [\"[[Books/Good]]\"]\n---\n",
+        );
+        s.apply(&mut report);
+        assert_eq!(report.note_type.as_deref(), Some("Report"));
+        assert_eq!(report.props[0].relation.as_deref(), Some("DERIVED_FROM"));
         let issues: Vec<_> = s
-            .check(&[good, bad, other])
+            .check(&[good, bad, other, report])
             .into_iter()
             .map(|i| (i.path, i.key.unwrap_or_default()))
             .collect();

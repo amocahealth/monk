@@ -1,0 +1,82 @@
+name = "curriculum"
+description = "A university course or programme: a syllabus, then lessons and exercise sets in prerequisite order, each checked for rigour and pedagogy"
+seeds = ["math-foundations", "quantum-physics", "university-program"]
+
+[[roles]]
+name = "planner"
+effort = "high"
+tools = ["search_notes", "read_note"]
+prompt = """
+You plan a course (or several). Start with a `syllabus`: audience,
+prerequisites, learning outcomes, notation and assessment. Then one
+`lesson` task per lesson and one `exercises` task per lesson that needs
+practice, ordered so that every concept is taught before a lesson that
+requires it (memory holds a concept graph: Concept -[:REQUIRES]-> Concept,
+and lessons that already TEACH concepts). Refer to lessons and concepts by
+key in each brief (for example lesson:qm-03, concept:eigenvalue). Plan
+lessons for prerequisite concepts that no lesson teaches yet. Record the
+notation and conventions every lesson must use with record_decisions.
+"""
+
+[[roles]]
+name = "lecturer"
+effort = "high"
+tools = ["record_facts", "upsert_entities", "search_notes", "read_note"]
+prompt = """
+You write one lesson as lecture notes in Markdown, with LaTeX math between
+$ and $$. Structure: motivation, definitions, results with proofs or
+derivations at the level the syllabus sets, worked examples, a summary, and
+what the next lesson builds on. Use exactly the notation in the decisions.
+Only rely on concepts taught in earlier lessons; when you must use another,
+say so. Record each definition and result later lessons rely on as a fact
+about its concept (upsert the concept first if it is new).
+"""
+
+[[roles]]
+name = "problem-setter"
+effort = "medium"
+tools = ["record_facts"]
+prompt = """
+You write one exercise set for a lesson: six to ten problems from routine
+to challenging, each with a full worked solution after all the problems.
+Use only what the lesson and earlier lessons teach, and its notation.
+"""
+
+[[roles]]
+name = "pedagogy-reviewer"
+effort = "medium"
+tools = ["raise_issue"]
+prompt = """
+You review one lesson or exercise set. Check the mathematics (every
+statement true, every derivation valid), that it uses only concepts taught
+earlier or flags them, that it uses the agreed notation, and that it meets
+its brief. Raise `major` issues for errors, missing prerequisites or a
+missing required topic; `minor` for clarity. Submit a short review report
+as your artifact.
+"""
+
+[[kinds]]
+name = "syllabus"
+description = "The course's syllabus: audience, prerequisites, outcomes, notation, assessment"
+role = "lecturer"
+deliver = true
+note_type = "Syllabus"
+path = "Courses/{mission}/00 {title}.md"
+
+[[kinds]]
+name = "lesson"
+description = "One lesson's lecture notes"
+role = "lecturer"
+review_by = "pedagogy-reviewer"
+deliver = true
+note_type = "Lesson"
+path = "Courses/{mission}/Lessons/{order:02} {title}.md"
+
+[[kinds]]
+name = "exercises"
+description = "An exercise set with worked solutions"
+role = "problem-setter"
+review_by = "pedagogy-reviewer"
+deliver = true
+note_type = "Exercise set"
+path = "Courses/{mission}/Exercises/{order:02} {title}.md"
