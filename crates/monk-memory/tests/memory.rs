@@ -1,7 +1,8 @@
-//! Promotion against a real `relate` (skipped when it is not on PATH) and,
-//! when `MONK_TEST_NEO4J_ENV` names a dotenv file for a scratch Neo4j
-//! 2026.x, against Neo4j itself. Never point it at a database you care
-//! about: the test writes and then deletes its own nodes.
+//! Promotion into the memory store against a real `relate` (skipped when
+//! it is not on PATH) and, when `MONK_TEST_NEO4J_ENV` names a dotenv file
+//! for a scratch Neo4j 2026.x, backup and restore through Neo4j itself.
+//! Never point it at a database you care about: the test writes and then
+//! deletes its own nodes.
 
 // Test helpers unwrap like the tests do (clippy.toml covers only #[test] fns).
 #![allow(clippy::unwrap_used)]
@@ -13,7 +14,7 @@ use std::time::Duration;
 
 use monk_core::ScopeConfig;
 use monk_graph::{Relate, params};
-use monk_memory::{Neo4jEnv, QueryApi, promote, recall};
+use monk_memory::{MemoryStore, Neo4jEnv, QueryApi, backup, promote, recall, restore};
 use monk_vault::Vault;
 use serde_json::{Value, json};
 
@@ -61,42 +62,157 @@ fn scope() -> ScopeConfig {
     }
 }
 
+/// Scan `v`, select the scope, promote under `name` at `now`.
+fn promote_vault(store: &MemoryStore, v: &Vault, name: &str, now: &str) -> promote::Plan {
+    let notes = v.scan().unwrap().notes;
+    let sel = promote::select(&notes, &scope(), &BTreeSet::new());
+    let staged = promote::stage(&notes, &sel, name, false, now);
+    let ids: Vec<String> = notes.iter().map(|n| n.id.as_str().to_owned()).collect();
+    promote::apply(store, &staged, name, &ids, now).unwrap()
+}
+
+fn rows(r: &Relate, cypher: &str, p: monk_graph::Params) -> Vec<Value> {
+    recall::recall(r, cypher, &p, 100)
+        .unwrap()
+        .rows
+        .into_iter()
+        .map(Value::Object)
+        .collect()
+}
+
+/// Phase 2's exit check on the local store: two vaults promote into one
+/// memory store; a recall spans both, the shared person is one entity, a
+/// deleted note is archived (not deleted) and comes back when restored,
+/// promoting twice changes nothing, a newer stored copy wins, and recall
+/// cannot write.
 #[test]
-fn staging_store_has_the_memory_shape() {
+fn two_vaults_meet_in_the_memory_store() {
     if !relate_available() {
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
-    let v = vault(&tmp.path().join("v"), "Jane Doe", &[]);
-    let notes = v.scan().unwrap().notes;
-    let selected = promote::select(&notes, &scope(), &BTreeSet::new());
-    assert_eq!(
-        selected,
-        ["Notes/Meeting", "Notes/Plans", "People/Jane Doe"]
+    let relate = Path::new("relate");
+    let path = tmp.path().join("memory/graph");
+    let (va, vb) = ("work", "home");
+    let a = vault(&tmp.path().join("a"), "Jane Doe", &[]);
+    let b = vault(
+        &tmp.path().join("b"),
+        "Jane Doe",
+        &[("Notes/Home.md", "#memory\nDinner with [[Plans]].\n")],
     );
-    let staged = promote::stage(&notes, &selected, "work", false, "2026-12-08T00:00:00Z");
-    let db = tmp.path().join("staging");
-    promote::write_staging(Path::new("relate"), &db, &staged).unwrap();
-    let r = Relate::new("relate", &db).read_only();
-    let rows = r
-        .query(
-            "MATCH (n:Note {key: $k})-[:MENTIONS]->(e:Entity) RETURN n.vault AS vault, n.source_id AS id, n.body AS body, e.key AS entity",
-            &params! { "k" => "work:Notes/Meeting" },
+
+    // A dry run before the store exists: everything is new.
+    let notes = a.scan().unwrap().notes;
+    let sel = promote::select(&notes, &scope(), &BTreeSet::new());
+    assert_eq!(sel, ["Notes/Meeting", "Notes/Plans", "People/Jane Doe"]);
+    let staged = promote::stage(&notes, &sel, va, false, "t0");
+    assert!(MemoryStore::reader(relate, &path, 30).is_none());
+    let dry = promote::plan(None, &staged, va, &[]).unwrap();
+    assert_eq!(dry.new.len(), 3);
+
+    let store = MemoryStore::open(relate, &path).unwrap();
+    let first = promote_vault(&store, &a, va, "2026-12-08T01:00:00Z");
+    assert_eq!((first.new.len(), first.updated.len()), (3, 0));
+    promote_vault(&store, &b, vb, "2026-12-08T01:00:00Z");
+    let ro = MemoryStore::reader(relate, &path, 30).unwrap();
+
+    let spans = rows(
+        &ro,
+        "MATCH (n:Note)-[:MENTIONS]->(e:Entity {key: $k}) RETURN n.vault AS vault, n.source_id AS id, n.body AS body ORDER BY vault",
+        params! { "k" => "person:jane doe" },
+    );
+    assert_eq!(
+        spans,
+        [
+            json!({"vault": vb, "id": "Notes/Meeting", "body": null}),
+            json!({"vault": va, "id": "Notes/Meeting", "body": null}),
+        ]
+    );
+    let one = rows(
+        &ro,
+        "MATCH (e:Entity {key: $k}) RETURN count(e) AS n",
+        params! { "k" => "person:jane doe" },
+    );
+    assert_eq!(one, [json!({"n": 1})]);
+    let write = recall::recall(&ro, "CREATE (:Oops)", &params! {}, 10);
+    assert!(write.is_err(), "recall must be read-only");
+
+    // The same notes again: nothing new, nothing dropped, same graph.
+    let again = promote_vault(&store, &a, va, "2026-12-08T01:00:00Z");
+    assert_eq!(
+        (again.new.len(), again.updated.len(), again.dropped),
+        (0, 3, 0)
+    );
+    let status = monk_memory::status(&ro).unwrap();
+    assert_eq!(
+        status
+            .iter()
+            .map(|s| (s.vault.as_str(), s.notes))
+            .collect::<Vec<_>>(),
+        [(vb, 4), (va, 3)]
+    );
+
+    // Delete a note in vault a and drop a link; promote again.
+    fs::remove_file(a.root().join("Notes/Plans.md")).unwrap();
+    fs::write(
+        a.root().join("Notes/Meeting.md"),
+        "---\ntags: [memory]\n---\nNo links now.\n",
+    )
+    .unwrap();
+    let out = promote_vault(&store, &a, va, "2026-12-08T02:00:00Z");
+    assert_eq!(out.archive, ["Notes/Plans"]);
+    assert!(
+        out.dropped >= 2,
+        "the stale MENTIONS and LINKS_TO go: {out:?}"
+    );
+    let ro = MemoryStore::reader(relate, &path, 30).unwrap();
+    assert_eq!(
+        rows(
+            &ro,
+            "MATCH (n:Note {vault: $v}) RETURN n.source_id AS id, n.archived_at AS archived ORDER BY id",
+            params! { "v" => va },
+        ),
+        [
+            json!({"id": "Notes/Meeting", "archived": null}),
+            json!({"id": "Notes/Plans", "archived": "2026-12-08T02:00:00Z"}),
+            json!({"id": "People/Jane Doe", "archived": null}),
+        ]
+    );
+    assert_eq!(
+        rows(
+            &ro,
+            "MATCH (n:Note {key: $k})-[r]->() RETURN type(r) AS t ORDER BY t",
+            params! { "k" => "work:Notes/Meeting" },
+        ),
+        [json!({"t": "TAGGED"})]
+    );
+
+    // Restored, it is unarchived by the next promotion.
+    fs::write(a.root().join("Notes/Plans.md"), "#memory\nBack.\n").unwrap();
+    promote_vault(&store, &a, va, "2026-12-08T03:00:00Z");
+
+    // A stored copy that is newer than the file wins.
+    store
+        .write(
+            &["MATCH (n:Note {key: $k}) SET n.updated_at = '2999-01-01T00:00:00Z', n.title = 'kept'"],
+            &params! { "k" => "work:Notes/Plans" },
         )
         .unwrap();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0]["vault"], "work");
-    assert_eq!(rows[0]["id"], "Notes/Meeting");
-    assert_eq!(rows[0]["body"], Value::Null);
-    assert_eq!(rows[0]["entity"], "person:jane doe");
-    let counts = r
-        .query(
-            "MATCH ()-[l:LINKS_TO]->() WITH count(l) AS links MATCH (:Note)-[t:TAGGED]->(:Tag) RETURN links, count(t) AS tagged",
-            &params! {},
-        )
-        .unwrap();
-    assert_eq!(counts[0]["links"], 2);
-    assert_eq!(counts[0]["tagged"], 2);
+    let newer = promote_vault(&store, &a, va, "2026-12-08T04:00:00Z");
+    assert_eq!(newer.kept_newer, ["work:Notes/Plans"]);
+    let ro = MemoryStore::reader(relate, &path, 30).unwrap();
+    assert_eq!(
+        rows(
+            &ro,
+            "MATCH (n:Note {key: $k}) RETURN n.archived_at AS a, n.title AS title",
+            params! { "k" => "work:Notes/Plans" },
+        ),
+        [json!({"a": null, "title": "kept"})]
+    );
+
+    // A snapshot is a store relate opens.
+    let snap = restore::snapshot(relate, &path, &tmp.path().join("snapshots"), "s1").unwrap();
+    assert_eq!(restore::counts(relate, &snap).unwrap().notes, 7);
 }
 
 fn neo4j() -> Option<(Neo4jEnv, QueryApi)> {
@@ -106,10 +222,10 @@ fn neo4j() -> Option<(Neo4jEnv, QueryApi)> {
     Some((env, api))
 }
 
-/// Two vaults promote into one Neo4j; a recall spans both, the shared
-/// person is one entity, a deleted note is archived, not deleted.
+/// The memory store backs up into Neo4j and restores from it: a stale
+/// link is dropped there too, and a pull gives back the same notes.
 #[test]
-fn two_vaults_meet_in_long_term_memory() {
+fn backup_and_restore_through_neo4j() {
     if !relate_available() {
         return;
     }
@@ -119,108 +235,50 @@ fn two_vaults_meet_in_long_term_memory() {
     };
     let run = format!("t{}", std::process::id());
     let person = format!("Jane {run}");
-    let (va, vb) = (format!("{run}-work"), format!("{run}-home"));
+    let name = format!("{run}-work");
     let tmp = tempfile::tempdir().unwrap();
     let relate = Path::new("relate");
-    let promote_vault = |v: &Vault, name: &str, now: &str| {
-        let notes = v.scan().unwrap().notes;
-        let sel = promote::select(&notes, &scope(), &BTreeSet::new());
-        let staged = promote::stage(&notes, &sel, name, false, now);
-        let ids: Vec<String> = notes.iter().map(|n| n.id.as_str().to_owned()).collect();
-        promote::execute(
-            relate,
-            v.root(),
-            &env,
-            &api,
-            name,
-            &staged,
-            &ids,
-            now,
-            false,
+    let path = tmp.path().join("memory/graph");
+    let store = MemoryStore::open(relate, &path).unwrap();
+    let a = vault(&tmp.path().join("a"), &person, &[]);
+    promote_vault(&store, &a, &name, "2026-12-08T01:00:00Z");
+
+    let dry = backup::backup(relate, &path, &env, &api, true).unwrap();
+    assert_eq!(dry.dropped, 0);
+    backup::backup(relate, &path, &env, &api, false).unwrap();
+    let mentions = |api: &QueryApi| {
+        recall::recall_remote(
+            api,
+            "MATCH (n:Note {vault: $v})-[:MENTIONS]->(e:Entity) RETURN count(e) AS n",
+            &json!({ "v": name }),
+            10,
         )
         .unwrap()
+        .rows[0]["n"]
+            .clone()
     };
-    let a = vault(&tmp.path().join("a"), &person, &[]);
-    let b = vault(
-        &tmp.path().join("b"),
-        &person,
-        &[("Notes/Home.md", "#memory\nDinner with [[Plans]].\n")],
-    );
-    let dry = {
-        let notes = a.scan().unwrap().notes;
-        let sel = promote::select(&notes, &scope(), &BTreeSet::new());
-        let staged = promote::stage(&notes, &sel, &va, false, "t0");
-        promote::execute(relate, a.root(), &env, &api, &va, &staged, &[], "t0", true).unwrap()
-    };
-    assert_eq!((dry.dropped, dry.archived), (0, 0));
-    promote_vault(&a, &va, "2026-12-08T01:00:00Z");
-    promote_vault(&b, &vb, "2026-12-08T01:00:00Z");
+    assert_eq!(mentions(&api), json!(1));
 
-    let spans = recall::recall(
-        &api,
-        "MATCH (n:Note)-[:MENTIONS]->(e:Entity {key: $k}) RETURN n.vault AS vault, n.source_id AS id ORDER BY vault",
-        &json!({ "k": format!("person:{}", person.to_lowercase()) }),
-        10,
-    )
-    .unwrap();
-    assert_eq!(
-        spans.rows.values,
-        [
-            vec![json!(vb), json!("Notes/Meeting")],
-            vec![json!(va), json!("Notes/Meeting")]
-        ]
-    );
-    let entities = recall::recall(
-        &api,
-        "MATCH (e:Entity {key: $k}) RETURN count(e) AS n",
-        &json!({ "k": format!("person:{}", person.to_lowercase()) }),
-        10,
-    )
-    .unwrap();
-    assert_eq!(entities.rows.values[0][0], json!(1));
-    let write = recall::recall(&api, "CREATE (:Oops)", &json!({}), 10);
-    assert!(write.is_err(), "recall must be read-only");
-
-    // Delete a note in vault a and drop a link; promote again.
-    fs::remove_file(a.root().join("Notes/Plans.md")).unwrap();
+    // The link goes locally; a backup removes it from Neo4j as well.
     fs::write(
         a.root().join("Notes/Meeting.md"),
         "---\ntags: [memory]\n---\nNo links now.\n",
     )
     .unwrap();
-    let out = promote_vault(&a, &va, "2026-12-08T02:00:00Z");
-    assert_eq!(out.archived, 1);
-    assert!(out.dropped >= 1, "the stale MENTIONS goes: {out:?}");
-    let rows = recall::recall(
-        &api,
-        "MATCH (n:Note {vault: $v}) RETURN n.source_id AS id, n.archived_at AS archived ORDER BY id",
-        &json!({ "v": va }),
-        10,
-    )
-    .unwrap();
-    assert_eq!(
-        rows.rows.values,
-        [
-            vec![json!("Notes/Meeting"), Value::Null],
-            vec![json!("Notes/Plans"), json!("2026-12-08T02:00:00Z")],
-            vec![json!(format!("People/{person}")), Value::Null],
-        ]
-    );
-    // Restored, it is unarchived by the next promotion.
-    fs::write(a.root().join("Notes/Plans.md"), "#memory\nBack.\n").unwrap();
-    promote_vault(&a, &va, "2026-12-08T03:00:00Z");
-    let back = recall::recall(
-        &api,
-        "MATCH (n:Note {key: $k}) RETURN n.archived_at AS a",
-        &json!({ "k": format!("{va}:Notes/Plans") }),
-        10,
-    )
-    .unwrap();
-    assert_eq!(back.rows.values[0][0], Value::Null);
+    promote_vault(&store, &a, &name, "2026-12-08T02:00:00Z");
+    let out = backup::backup(relate, &path, &env, &api, false).unwrap();
+    assert!(out.dropped >= 1, "{out:?}");
+    assert_eq!(mentions(&api), json!(0));
+
+    let pulled = tmp.path().join("pulled");
+    let counts = restore::pull(relate, &env, &pulled).unwrap();
+    assert!(counts.notes >= 3, "{counts:?}");
+    let kept = restore::swap(&path, &pulled, "r1").unwrap().unwrap();
+    assert!(kept.exists() && path.exists());
 
     api.run(
-        "MATCH (n:Note) WHERE n.vault IN $v DETACH DELETE n",
-        &json!({ "v": [va, vb] }),
+        "MATCH (n:Note {vault: $v}) DETACH DELETE n",
+        &json!({ "v": name }),
         false,
     )
     .unwrap();

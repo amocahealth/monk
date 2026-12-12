@@ -1,7 +1,7 @@
 //! Draw `monk_editor::render` trees. Every string from a note goes into a
 //! text node; nothing is ever inserted as HTML.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use base64::Engine as _;
@@ -32,6 +32,8 @@ pub(crate) struct Cx {
     pub depth: usize,
     /// The note being drawn when it is not the open one (an embed).
     pub this: Option<String>,
+    /// Citekeys to (short label, note path), read on the first citation.
+    pub cites: Rc<std::cell::OnceCell<HashMap<String, (String, String)>>>,
 }
 
 /// Embeds in embeds stop here, so a note that embeds itself ends.
@@ -77,7 +79,23 @@ impl Cx {
             known: Rc::new(known),
             depth: 0,
             this: None,
+            cites: Rc::default(),
         }
+    }
+
+    /// The short label ("Walker 2017") and path of the source cited as `key`.
+    fn cited(&self, key: &str) -> Option<(String, String)> {
+        self.cites
+            .get_or_init(|| {
+                self.s
+                    .app
+                    .citekeys()
+                    .into_iter()
+                    .map(|k| (k.key.to_lowercase(), (k.short, k.path)))
+                    .collect()
+            })
+            .get(&key.to_lowercase())
+            .cloned()
     }
 
     fn exists(&self, target: &str) -> bool {
@@ -314,6 +332,7 @@ fn inline(i: &Inline, cx: &Cx) -> Element {
             None => link_span("mdlink image-link", url, rsx! { "🖼 {alt}" }, cx),
         },
         Inline::FootnoteRef(r) => rsx! { sup { class: "footnote-ref", "[{r}]" } },
+        Inline::Cite(items) => cite_chip(items, cx),
         Inline::SoftBreak => rsx! { " " },
         Inline::HardBreak => rsx! { br {} },
     }
@@ -402,6 +421,48 @@ fn embedded(link: &LinkRef, cx: &Cx) -> Option<Element> {
             })
         }
         _ => None,
+    }
+}
+
+/// A citation group as a chip: "(see Walker 2017, p. 4; Stickgold 2005)".
+/// Each resolved key opens its source; an unknown key is marked.
+fn cite_chip(items: &[monk_editor::render::CiteItem], cx: &Cx) -> Element {
+    let parts = items.iter().enumerate().map(|(n, item)| {
+        let sep = if n == 0 { "" } else { "; " };
+        let found = cx.cited(&item.key);
+        let label = match &found {
+            Some((short, _)) if item.suppress_author => short
+                .rsplit_once(' ')
+                .map_or(short.clone(), |(_, year)| year.to_owned()),
+            Some((short, _)) => short.clone(),
+            None => format!("@{}", item.key),
+        };
+        let before = item.prefix.as_deref().map(|p| format!("{p} ")).unwrap_or_default();
+        let after = item.locator.as_deref().map(|l| format!(", {l}")).unwrap_or_default();
+        let body = match found {
+            Some((_, path)) => {
+                let (s, ui) = (cx.s.clone(), cx.ui);
+                rsx! {
+                    span {
+                        class: "cite-key",
+                        role: "link",
+                        title: "@{item.key}",
+                        onclick: move |e| {
+                            e.stop_propagation();
+                            actions::open_link(&s, ui, &path);
+                        },
+                        "{label}"
+                    }
+                }
+            }
+            None => rsx! {
+                span { class: "cite-key cite-missing", title: "No source has this citekey", "{label}" }
+            },
+        };
+        rsx! { "{sep}{before}" {body} "{after}" }
+    });
+    rsx! {
+        span { class: "cite", "(" {parts} ")" }
     }
 }
 

@@ -132,6 +132,12 @@ pub fn Settings(start: Section) -> Element {
                         Section::Appearance => rsx! { AppearancePage {} },
                         Section::Code => rsx! { CodePage {} },
                         Section::About => rsx! { About {} },
+                        Section::General => rsx! {
+                            for f in on_page {
+                                SettingRow { key: "{f.setting.key}", field: f.clone(), edits }
+                            }
+                            ResearchTypes {}
+                        },
                         _ => rsx! {
                             for f in on_page {
                                 SettingRow { key: "{f.setting.key}", field: f.clone(), edits }
@@ -165,6 +171,25 @@ pub fn Settings(start: Section) -> Element {
                     "Review changes"
                 }
             }
+            }
+        }
+    }
+}
+
+/// Settings > General: the research type pack (docs/research.md).
+#[component]
+fn ResearchTypes() -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let has = s.app.has_research_types();
+    rsx! {
+        div { class: "setting-group",
+            div { class: "setting-group-title", "Research" }
+            if has {
+                p { class: "muted", "This vault has the research types: sources, claims, evidence, questions, hypotheses, concepts and fields. The Library, Claims and evidence, and Bridges tabs are in the sidebar." }
+            } else {
+                p { class: "muted", "Add types for sources, claims, evidence, questions, hypotheses, concepts and fields, with their templates. Only new files are written, after you review them; the notes stay plain Markdown." }
+                div { button { onclick: move |_| actions::research::add_types(&s, ui), "Add the research types..." } }
             }
         }
     }

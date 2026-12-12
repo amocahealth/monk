@@ -12,11 +12,17 @@ copyright line; `monk --help` ends with the copyright line. HTTP requests
 Monk makes (the Claude API, model downloads, Neo4j, `relate serve`) send
 `User-Agent: Monk/<version> (AMOCA Inc.)`.
 
-## `monk init [PATH]`
+## `monk init [PATH] [--preset PACK]`
 
 Makes `PATH` (default `.`) a vault. It creates `.monk/config.toml` and
 `.monk/.gitignore`. If the folder has no Markdown at the top level, it also adds
 a `Welcome.md`. Running it again does nothing. Existing notes are never touched.
+
+`--preset research` also adds a type pack (see `monk types packs`) to the new
+vault, as `monk types add` would: it creates the pack's type definitions and
+templates and adds its property types to `.obsidian/types.json`, never
+changing a key already there. On a folder that is already a vault it only
+points at `monk types add`, which shows what it writes first.
 
 ## `monk index [--full]`
 
@@ -410,6 +416,81 @@ to where the pages land, and attachments are copied with their links.
 The importers were built from each app's documented export and tested on
 small hand-made exports; check a large import with the dry run first.
 
+## `monk import bib <FILE> [--into FOLDER] [--apply]`
+
+Reads a BibTeX, BibLaTeX or CSL-JSON file (as Zotero, Mendeley, JabRef and
+Paperpile export them) into `Source` notes, in the `Source` type's folder
+(default `Sources`, or `FOLDER`), and an `Author` note for each author the
+vault has no note for. Shows each file with its diff and a summary
+(`8 new, 1 updated, 15 new authors`); writes only with `--apply`, then
+re-indexes.
+
+A work the vault already has (same citekey, DOI, arXiv id, PubMed id or
+ISBN) only gets the properties it leaves empty, and its abstract if it has
+none; a value that differs is kept and reported as a `note:`. Importing the
+same file twice changes nothing. An entry that cannot be read is reported
+by line (`line 19: ...`) and the rest are imported. A missing citekey is
+made from the first author, year and first title word (`walker2017sleep`).
+No network. See [research.md](research.md).
+
+## `monk cite <ID> [--apply]`
+
+Adds the work a DOI, arXiv id, PubMed id or ISBN names (a link to one
+works too) as a `Source` note, or fills the one the vault has. Network:
+only the identifier is sent, to doi.org (DOIs, and arXiv through its
+DataCite DOI), NCBI or Open Library, with Monk's user agent; the answer is
+kept in `.monk/cache/lookup/`, so asking again stays offline. Shows the
+note; writes only with `--apply`.
+
+## `monk contradictions [--all] [-f text|json]`
+
+Lists contradictions among claims and evidence, most severe first: a note
+that both supports and opposes one target; a hypothesis whose `status` goes
+against its evidence; evidence against a claim newer than all its support;
+a claim both supported and opposed. Evidence weighs by `strength` (weak or
+unrated 1, moderate 2, strong 3). Contradictions dismissed in the app
+(`.monk/research/dismissed.toml`) are left out unless `--all`. JSON rows:
+`{kind, target, why, severity, for, against, notes, key, dismissed}`.
+
+## `monk provenance <NOTE> [-f text|json]`
+
+Where a claim (or any note) comes from: its balance and flags, then a tree
+of the evidence for and against it, what that was derived from, the
+experiments that produced it and the protocols and datasets they used, down
+to the sources. A note reached twice is expanded once (`, above` the second
+time).
+
+```text
+Sleep consolidates declarative memory (Claim)
+  for 6, against 0, net +6
+  supports Sleep after learning improves recall (Evidence)
+    derived from Overnight recall result (Result)
+      derived from Overnight recall dataset (Dataset)
+      ...
+```
+
+## `monk bridges [--min X] [-f text|json]` / `--link N [--apply]` / `--dismiss N`
+
+Suggests bridges between fields: concepts, claims and hypotheses whose text
+is alike (at least `--min`, default 0.6) but which are in different fields,
+or three or more links apart in one; and notes that carry the same Wikidata
+or MeSH id but are not `same_as`. Each line names both notes, their fields,
+the similarity and the distance, then the closest passage from each. Notes
+are compared with the `[embed]` model on this computer (the hashed model
+gives lower similarities: try `--min 0.3`). `--link N` shows the
+`same_as: [[...]]` write for suggestion N and writes it with `--apply`;
+`--dismiss N` stops suggesting it.
+
+## `monk concepts` / `monk concepts lookup <NOTE> [--pick N [--apply]]`
+
+`monk concepts` lists every concept and field with its fields (or the
+field its links put it in), Wikidata and MeSH ids and `same_as` links.
+
+`lookup` searches Wikidata (`wbsearchentities`, then each item's MeSH id,
+P486) and MeSH for the note's title. Network: only the title is sent;
+answers are cached in `.monk/cache/lookup/`. `--pick N` shows the write
+that sets `wikidata` and `mesh` from candidate N; `--apply` writes it.
+
 ## `monk canvas <FILE> [-f text|html|json] [-o PATH] [--open]`
 
 A JSON Canvas (`.canvas`): its cards, the notes and files on it (with
@@ -467,6 +548,8 @@ Prints the path of a random note; `--open` opens it with the system's
 default app.
 
 ## `monk map [NOTE] [-d DEPTH] [--tags] [--tag T] [--folder F] [--query NAME] [-f html|mermaid|json] [-o PATH] [--open]`
+
+(With `--cites`, the citation graph: see below.)
 
 Draws your notes as a **mind map** and as a **graph**. With `NOTE`, the map
 covers everything within `--depth` links of that note (default 2, max 5),
@@ -526,6 +609,17 @@ it where you want it.
 edges: [{from, to, kind}], truncated}`. Node keys are the note id, `?name` for
 missing notes and `#name` for tags.
 
+### `monk map --cites [cites|co-citation|coupling] [--min-weight N]`
+
+The citation graph instead, read from the vault (no graph store needed):
+`cites` draws each note and the sources it cites (`[@key]` citations and
+`cites`/`sources` properties); `co-citation` joins sources cited by the
+same note, weighted by how many notes do; `coupling` joins notes that cite
+the same sources. `--min-weight` leaves out lighter pairs. Sources are
+labelled `Walker 2017`; a citekey no note has is a missing node. Formats
+and `--out` as above; HTML goes to `.monk/views/cites.html` (or
+`co-citation.html`, `coupling.html`).
+
 ## `monk capture [TEXT]`
 
 Put a thought into the vault in one step. With `[app] capture = "note"` (the
@@ -545,7 +639,9 @@ created Inbox/Read about CRDTs.md
 
 List note types: the ones defined in `.monk/types/` and the ones notes use
 (`type: Book`), with how many notes have each and the properties a
-definition expects. Notes in the templates folder are not counted.
+definition expects, with the relation a link property carries
+(`supports  link, multiple, SUPPORTS`). Notes in the templates folder are
+not counted.
 
 ```
 $ monk types
@@ -557,6 +653,26 @@ Book (4 notes)  folder Books, template Templates/Book.md
 Collection (1 note)
   items  link, multiple, required
 ```
+
+## `monk types packs` / `monk types add <PACK> [--apply]`
+
+`packs` lists the type packs Monk ships. `add` adds one to the vault: a type
+definition per type in `.monk/types/`, a template per type in
+`<templates>/<Pack>/` (`Templates/Research/` by default), and the property
+types they declare in `.obsidian/types.json`. It only creates: a definition
+or template the vault already has is kept (`keep`) and its own property
+types win. Without `--apply` it lists what it would create and shows the
+`types.json` diff; adding a pack twice does nothing.
+
+```
+$ monk types add research --apply
+create .monk/types/Source.toml
+create Templates/Research/Source.md
+...
+added 27 file(s); new types: Source, Author, Concept, Field, Question, ...
+```
+
+The research pack is described in [research.md](research.md).
 
 ## `monk new <TYPE> <TITLE> [--var NAME=VALUE]... [--apply]` / `monk new --zettel [TITLE]`
 
@@ -781,31 +897,55 @@ monk query "MATCH (n:Note) WHERE NOT EXISTS { (n)--() } RETURN n.id AS orphan"
 
 ## `monk promote [SCOPE] [--tag T] [--folder F] [--id ID] [--query NAME] [--with-body] [--apply]`
 
-Copies notes into long-term memory (Neo4j), keyed `<vault>:<note id>`, with
-their tags, typed-note entities and links ([memory.md](memory.md)). `SCOPE`
-names a `[memory.scopes]` entry; the flags add to it, and a note matching
-any of them goes (`--folder /` is every note). Without `--apply` it lists
-the notes and prints `relate push`'s plan; with it, it pushes, removes links
-the notes no longer have, and marks promoted notes that left the vault
-`archived_at`. Bodies go only with `--with-body` or `bodies = true`. Needs
-`[neo4j] enabled` and Neo4j 2026.x.
+Copies notes into long-term memory, the memory store shared by your vaults
+(`<data dir>/memory/graph`), keyed `<vault>:<note id>`, with their tags,
+typed-note entities and links ([memory.md](memory.md)). `SCOPE` names a
+`[memory.scopes]` entry; the flags add to it, and a note matching any of
+them goes (`--folder /` is every note). Without `--apply` it lists the notes
+and says how many are new, updated or kept (the stored copy is newer), how
+many stale links would go and which notes would be archived; with it, it
+writes all of that in one transaction. Bodies go only with `--with-body` or
+`bodies = true`. Needs no Neo4j.
 
-## `monk recall <CYPHER> [-p NAME=VALUE]... [-l N]`
+## `monk recall <CYPHER> [-p NAME=VALUE]... [-l N] [--neo4j]`
 
-Runs a query against long-term memory in a read session (Neo4j refuses
-writes) and prints rows as JSON lines, at most `-l` rows (default
+Runs a query against long-term memory, opened read-only (a write is
+refused), and prints rows as JSON lines, at most `-l` rows (default
 `[memory] row_limit`). `-p` values are read as JSON when they parse.
+`--neo4j` asks the Neo4j backup instead, in a read session.
 
-## `monk memory status`
+## `monk memory status | path | snapshot`
 
-Where Neo4j is, this vault's name in memory, and per vault how many notes
-are promoted, how many archived, and when it last promoted.
+`status`: where the memory store is, this vault's name in memory, per vault
+how many notes are promoted, how many archived and when it last promoted,
+and when the store was last backed up. `path`: the store's folder.
+`snapshot`: a copy of the store in one file,
+`<data dir>/memory/snapshots/<time>.rl` (`relate clone`).
+
+## `monk memory backup [--apply]`
+
+Copies the memory store into the Neo4j backup (`[neo4j] enabled`, the env
+file in [configuration.md](configuration.md#neo4j-env-file); Neo4j 2026.x).
+Without `--apply` it prints `relate push`'s plan; with it, it pushes (notes
+replaced, newer wins; entities and tags gain properties), removes the
+relationships the pushed notes no longer have, and records the time. A
+server on another machine must use TLS (`neo4j+s://`, `bolt+s://`,
+`https://`).
+
+## `monk memory restore --from-neo4j [--apply]`
+
+Pulls long-term memory from the Neo4j backup (`relate pull`) into a new
+store beside the memory store and prints what each holds. With `--apply`
+the pulled store replaces the memory store, which is kept as
+`graph.before-restore-<time>`. Also how memory promoted into Neo4j before
+[ADR 0029](adr/0029-relate-first-memory-neo4j-backup.md) moves into the
+memory store.
 
 ## `monk ask <QUESTION> [--thinking]` / `monk chat [--thinking]`
 
 The agent ([agent.md](agent.md)): Claude reads the vault with its tools
-(search, read, links, read-only Cypher, and long-term memory when Neo4j is
-enabled) and answers with `[[wikilink]]` citations, streamed. A change it
+(search, read, links, read-only Cypher, and long-term memory once something
+is promoted) and answers with `[[wikilink]]` citations, streamed. A change it
 wants (an edit as a diff, a new note, something to remember) is shown on the
 terminal and waits for `a`pprove, `e`dit (in `$EDITOR`) or `r`eject with an
 optional reason that goes back to Claude. Without a terminal (piped input),
@@ -831,7 +971,7 @@ the keychain.
 
 Serves the agent's tools to other agents over the Model Context Protocol on
 stdin/stdout: `search_notes`, `semantic_search` (when a model is set up),
-`read_note`, `note_links`, `graph_query`, `recall` (when Neo4j is on), and
+`read_note`, `note_links`, `graph_query`, `recall` (once something is promoted), and
 the write tools `propose_edit`, `create_note` and `remember`. It speaks MCP
 2026-07-28 (stateless, `server/discover`) and, after `initialize`, 2025-11-25
 and earlier. Each call re-indexes what changed first. No Claude key is
@@ -890,8 +1030,10 @@ Run it before and after changing the prompt, the tools or `[agent] model`.
 
 ## `monk doctor`
 
-Checks the vault, the `relate` binary and its version, that Neo4j answers
-with the configured credentials (if enabled), the embedding model
+Checks the vault, the `relate` binary and its version, the memory store
+(where it is, how many notes from how many vaults), that the Neo4j backup
+answers with the configured credentials over an allowed transport and when
+it last ran (if set up), the embedding model
 (information only), and the agent's server (the Claude API or a local
 server, its address and model) and where its credentials come from
 (information only: the agent is optional). Exits non-zero if any check

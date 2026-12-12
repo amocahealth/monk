@@ -13,6 +13,10 @@ pub(crate) enum Cmd {
     Init {
         #[arg(default_value = ".")]
         path: PathBuf,
+        /// Also add a type pack to the new vault (see `monk types packs`),
+        /// e.g. `research`.
+        #[arg(long, value_name = "PACK")]
+        preset: Option<String>,
     },
     /// Scan the vault and bring the harness graph up to date.
     Index {
@@ -147,6 +151,63 @@ pub(crate) enum Cmd {
         #[arg(long)]
         open: bool,
     },
+    /// Add a work by its DOI, arXiv id, PubMed id or ISBN (or a link to
+    /// one): looks it up (doi.org, NCBI, Open Library; only the identifier
+    /// is sent, the answer kept in .monk/cache/lookup/) and shows the
+    /// Source note it makes. Writes only with --apply.
+    Cite {
+        /// The identifier, e.g. 10.1038/nature14539 or arXiv:1706.03762.
+        id: String,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Contradictions among claims and evidence: a note that supports and
+    /// opposes the same claim, a claim both supported and opposed, a
+    /// hypothesis whose status goes against its evidence, newer evidence
+    /// against older support. Most severe first; dismissed ones (in the
+    /// app) are left out unless --all.
+    Contradictions {
+        /// Also those dismissed in the app.
+        #[arg(long)]
+        all: bool,
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
+    },
+    /// Where a claim comes from: the evidence for and against it, what that
+    /// was derived from, the experiments, protocols and datasets behind
+    /// it, down to the sources. Also its balance and flags.
+    Provenance {
+        /// The claim (or any note): title, file name or path.
+        note: String,
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
+    },
+    /// Bridges between fields: concepts and claims that say much the same
+    /// thing in different fields (or far apart in one), and concepts that
+    /// share a Wikidata or MeSH id. Compares notes with the [embed] model,
+    /// on this computer. With --apply N, links suggestion N as same_as
+    /// (shown first; written only with --apply).
+    Bridges {
+        /// Lowest similarity, 0 to 1.
+        #[arg(long, default_value_t = 0.6)]
+        min: f32,
+        /// Link suggestion N (from the list) as same_as.
+        #[arg(long, value_name = "N")]
+        link: Option<usize>,
+        /// With --link: write it.
+        #[arg(long)]
+        apply: bool,
+        /// Dismiss suggestion N: it is not suggested again.
+        #[arg(long, value_name = "N")]
+        dismiss: Option<usize>,
+        #[arg(short, long, value_enum, default_value = "text")]
+        format: types::ReportFormat,
+    },
+    /// Concepts: their fields, Wikidata and MeSH ids, and same_as links.
+    Concepts {
+        #[command(subcommand)]
+        cmd: Option<ConceptsCmd>,
+    },
     /// Draw a mind map / graph of a note's neighbourhood or the whole vault.
     Map {
         /// Note to center on (id, title or file name). Omit for the most
@@ -181,6 +242,15 @@ pub(crate) enum Cmd {
         /// Open the HTML map in the default browser.
         #[arg(long)]
         open: bool,
+        /// Draw the citation graph instead: who cites what (`cites`),
+        /// sources cited together (`co-citation`), or notes that cite the
+        /// same sources (`coupling`). Works from the vault, without the
+        /// graph store; the note and filters are not used.
+        #[arg(long, value_enum, num_args = 0..=1, default_missing_value = "cites")]
+        cites: Option<CiteMode>,
+        /// With --cites: leave out pairs linked fewer times than this.
+        #[arg(long, default_value_t = 1)]
+        min_weight: usize,
     },
     /// Put a thought into the vault: a new note in the inbox, or a line in
     /// today's daily note (`[app] capture` in the config). Reads stdin when
@@ -188,8 +258,11 @@ pub(crate) enum Cmd {
     Capture { text: Vec<String> },
     /// List note types: those defined in `.monk/types/` and those notes
     /// use (`type: Book`), with how many notes have each and what
-    /// properties a definition expects.
+    /// properties a definition expects. `packs` and `add` offer ready-made
+    /// sets of types.
     Types {
+        #[command(subcommand)]
+        action: Option<TypesCmd>,
         #[arg(short, long, value_enum, default_value = "text")]
         format: types::ReportFormat,
     },
@@ -362,13 +435,15 @@ pub(crate) enum Cmd {
         tag: Option<String>,
     },
     /// Import another app's export into the vault: links become
-    /// [[wikilinks]], attachments are copied. Shows every file; creates
-    /// them only with --apply, and never over an existing file.
+    /// [[wikilinks]], attachments are copied. `bib` reads a BibTeX,
+    /// BibLaTeX or CSL-JSON file into Source and Author notes; a work the
+    /// vault has only gets the properties it leaves empty. Shows every
+    /// file; writes only with --apply, and never over a changed file.
     Import {
         #[arg(value_enum)]
         from: exchange::ImportFrom,
         /// The unzipped export (Notion "Markdown & CSV", a Logseq graph
-        /// folder, AnyType "Markdown").
+        /// folder, AnyType "Markdown"), or the .bib / .json file.
         path: PathBuf,
         /// Vault folder to put it in (default: Notion, Logseq or AnyType).
         /// Logseq journals go to the daily notes folder.
@@ -377,8 +452,9 @@ pub(crate) enum Cmd {
         #[arg(long)]
         apply: bool,
     },
-    /// Copy curated notes into long-term memory (Neo4j), keyed by vault
-    /// and note id. Shows what would go; pushes only with --apply.
+    /// Copy curated notes into long-term memory (a local store shared by
+    /// your vaults), keyed by vault and note id. Shows what would change;
+    /// writes only with --apply.
     Promote {
         /// A scope from [memory.scopes] in .monk/config.toml.
         scope: Option<String>,
@@ -401,7 +477,7 @@ pub(crate) enum Cmd {
         apply: bool,
     },
     /// Run a read-only Cypher query against long-term memory, print JSON
-    /// rows. Neo4j refuses writes in it.
+    /// rows. The store is opened read-only, so it refuses writes.
     Recall {
         cypher: String,
         /// A parameter, `name=value`; the value is read as JSON if it can be.
@@ -410,6 +486,9 @@ pub(crate) enum Cmd {
         /// Rows at most (default: [memory] row_limit).
         #[arg(short, long)]
         limit: Option<usize>,
+        /// Ask the Neo4j backup instead of the local store.
+        #[arg(long)]
+        neo4j: bool,
     },
     /// Ask the agent one question about your notes. It reads freely; any
     /// change it proposes waits for your approval on the terminal.
@@ -492,9 +571,64 @@ pub(crate) enum ModelCmd {
 }
 
 #[derive(Subcommand)]
+pub(crate) enum TypesCmd {
+    /// The type packs Monk can add to a vault.
+    Packs,
+    /// Add a pack's type definitions (`.monk/types/`) and templates
+    /// (`<templates>/<Pack>/`), and its property types to
+    /// `.obsidian/types.json`. Only creates: a file the vault already has
+    /// is kept. Shows what it would write; writes only with --apply.
+    Add {
+        /// The pack, e.g. `research`.
+        pack: String,
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ConceptsCmd {
+    /// Every concept and field with its ids (the default).
+    List,
+    /// Look a concept up in Wikidata and MeSH by its title (network: only
+    /// the title is sent; answers kept in .monk/cache/lookup/). With
+    /// --pick N, plans setting its wikidata and mesh from candidate N;
+    /// written only with --apply.
+    Lookup {
+        /// The concept: title, file name or path.
+        note: String,
+        #[arg(long, value_name = "N")]
+        pick: Option<usize>,
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
+#[derive(Subcommand)]
 pub(crate) enum MemoryCmd {
-    /// Whether Neo4j answers, and what each vault has promoted.
+    /// What each vault has promoted, and the last backup.
     Status,
+    /// Print where the memory store is.
+    Path,
+    /// Copy the memory store to the Neo4j backup ([neo4j] in the config;
+    /// TLS for a server on another machine). Shows relate push's plan;
+    /// writes only with --apply.
+    Backup {
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Pull long-term memory back from the Neo4j backup. Shows what it
+    /// holds; replaces the memory store only with --apply, keeping the old
+    /// one beside it.
+    Restore {
+        /// Pull from the Neo4j backup (the only source for now).
+        #[arg(long, required = true)]
+        from_neo4j: bool,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Copy the memory store into a single `.rl` file under `snapshots/`.
+    Snapshot,
 }
 
 #[derive(Subcommand)]
@@ -584,6 +718,24 @@ pub(crate) enum BaseFormat {
     Table,
     Json,
     Csv,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum CiteMode {
+    Cites,
+    CoCitation,
+    Coupling,
+}
+
+impl CiteMode {
+    pub(crate) fn mode(self) -> monk_app::research::model::citegraph::Mode {
+        use monk_app::research::model::citegraph::Mode;
+        match self {
+            CiteMode::Cites => Mode::Cites,
+            CiteMode::CoCitation => Mode::CoCitation,
+            CiteMode::Coupling => Mode::Coupling,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]

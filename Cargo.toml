@@ -25,6 +25,7 @@ monk-memory = { path = "crates/monk-memory" }
 monk-agent = { path = "crates/monk-agent" }
 monk-embed = { path = "crates/monk-embed", default-features = false }
 monk-lsp = { path = "crates/monk-lsp" }
+monk-research = { path = "crates/monk-research" }
 
 anyhow = "1"
 blake3 = "1"

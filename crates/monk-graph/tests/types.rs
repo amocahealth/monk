@@ -151,3 +151,64 @@ fn types_properties_and_ordered_links() {
     );
     assert!(rows(&relate, "MATCH (t:Type) RETURN t.name AS name").is_empty());
 }
+
+#[test]
+fn research_relations_become_typed_edges() {
+    if !relate_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let v = dir.path().join("vault");
+    write(
+        &v,
+        &[
+            (
+                ".monk/types/Evidence.toml",
+                "[properties]\nsupports = { type = \"link\", multiple = true, relation = \"SUPPORTS\" }\nopposes = { type = \"link\", multiple = true, relation = \"OPPOSES\" }\n",
+            ),
+            ("Claim.md", "# Claim\n"),
+            ("Other.md", "# Other\n"),
+            ("Source.md", "---\ncitekey: doe2020\n---\n# Source\n"),
+            (
+                "Replay.md",
+                "---\ntype: Evidence\nsupports:\n  - \"[[Claim]]\"\nopposes:\n  - \"[[Other]]\"\nsee: \"[[Claim]]\"\n---\nAs shown [@doe2020, p. 4], and [@nobody].\n",
+            ),
+        ],
+    );
+    let relate = Relate::new("relate", dir.path().join("graph"));
+    sync(&relate, &v);
+    let edges = |q: &str| rows(&relate, q);
+    let typed = edges(
+        "MATCH (a:Note {id: 'Replay'})-[r]->(b:Note)
+         WHERE type(r) <> 'LINKS_TO'
+         RETURN type(r) AS rel, b.id AS to, r.via AS via, r.locator AS locator
+         ORDER BY rel",
+    );
+    assert_eq!(
+        typed,
+        vec![
+            json!({"rel": "CITES", "to": "Source", "via": null, "locator": "p. 4"}),
+            json!({"rel": "OPPOSES", "to": "Other", "via": "opposes", "locator": null}),
+            json!({"rel": "SUPPORTS", "to": "Claim", "via": "supports", "locator": null}),
+        ],
+        "`see` declares no relation, and an unknown citekey makes no edge"
+    );
+
+    // Edited: the old typed edges go with the old text.
+    write(
+        &v,
+        &[(
+            "Replay.md",
+            "---\ntype: Evidence\nopposes:\n  - \"[[Claim]]\"\n---\nNothing cited.\n",
+        )],
+    );
+    sync(&relate, &v);
+    let typed = edges(
+        "MATCH (a:Note {id: 'Replay'})-[r]->(b:Note) WHERE type(r) <> 'LINKS_TO'
+         RETURN type(r) AS rel, b.id AS to",
+    );
+    assert_eq!(typed, vec![json!({"rel": "OPPOSES", "to": "Claim"})]);
+    // A second sync of the same vault changes nothing.
+    let again = sync(&relate, &v);
+    assert_eq!(again.updated + again.added, 0);
+}

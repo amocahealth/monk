@@ -15,7 +15,7 @@ free** and **writing needs your approval**.
 - **Tidy**: find orphans, duplicate notes and inconsistent tags, and propose
   merges.
 - **Remember**: write entities and observations into working memory, and
-  propose promoting durable knowledge to Neo4j.
+  propose promoting durable knowledge to long-term memory.
 
 ## A turn, step by step
 
@@ -164,7 +164,7 @@ executed.
 | `read_note(id)` | The file on disk (not the graph), so the agent always sees the current text |
 | `note_links(id)` | `queries::links` |
 | `graph_query(cypher, params_json)` | `Relate::read_only()`, with `[agent] query_timeout_secs` and `query_rows` |
-| `recall(cypher, params_json)` | Neo4j, read-only, when `[neo4j] enabled` ([memory.md](memory.md)) |
+| `recall(cypher, params_json)` | Long-term memory (the memory store shared by your vaults), read-only, once something is promoted ([memory.md](memory.md)) |
 | `semantic_search(text, limit)` | The vector index over `Chunk.embedding` ([ADR 0012](adr/0012-embedding-provider.md)); offered when an embedder is set up |
 
 ### Write (each needs approval)

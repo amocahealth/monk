@@ -1,0 +1,21 @@
+# Something you read or cite: a paper, preprint, book, chapter, talk,
+# dataset or web page. `[@citekey]` in any note cites it (docs/research.md).
+folder = "Sources"
+template = "Templates/Research/Source.md"
+icon = "book-open"
+
+[properties]
+kind = { type = "text", required = true }  # paper, preprint, book, chapter, talk, dataset, web
+authors = { type = "link", multiple = true }
+year = "number"
+venue = "text"
+citekey = "text"
+doi = "text"
+arxiv = "text"
+pmid = "text"
+isbn = "text"
+url = "text"
+status = "text"                            # to-read, reading, read
+read_on = "date"
+fields = { type = "link", multiple = true, relation = "IN_FIELD" }
+cites = { type = "link", multiple = true, relation = "CITES" }

@@ -1,0 +1,13 @@
+# An observation, figure, table or passage that bears on a claim or a
+# hypothesis, for it or against it.
+folder = "Evidence"
+template = "{{templates}}/Research/Evidence.md"
+icon = "scale"
+
+[properties]
+strength = "text"                            # weak, moderate, strong
+supports = { type = "link", multiple = true, relation = "SUPPORTS" }
+opposes = { type = "link", multiple = true, relation = "OPPOSES" }
+sources = { type = "link", multiple = true, relation = "CITES" }
+derived_from = { type = "link", multiple = true, relation = "DERIVED_FROM" }
+page = "text"

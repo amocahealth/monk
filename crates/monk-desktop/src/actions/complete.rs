@@ -3,7 +3,7 @@
 use chrono::Local;
 use dioxus::prelude::*;
 use monk_editor::path::base_name;
-use monk_editor::slash::{self, complete_link, insert_snippet};
+use monk_editor::slash::{self, complete_cite, complete_link, insert_snippet};
 use monk_editor::{Change, byte_to_utf16, fuzzy::fuzzy_filter};
 
 use crate::bridge;
@@ -57,6 +57,22 @@ pub(crate) fn complete_at(s: &Session, mut ui: Ui, cursor: usize) {
         })
         .collect();
         Some((CompletionKind::Link { open }, items))
+    } else if let Some((open, query)) = slash::cite_trigger(text, cursor) {
+        let keys = s.app.citekeys();
+        let items = fuzzy_filter(
+            query,
+            &keys,
+            |k| vec![k.key.as_str(), k.short.as_str(), k.title.as_str()],
+            20,
+        )
+        .into_iter()
+        .map(|k| CompletionItem {
+            label: k.key.clone(),
+            detail: format!("{} \u{00b7} {}", k.short, k.title),
+            action: CompletionAction::Cite(k.key.clone()),
+        })
+        .collect();
+        Some((CompletionKind::Cite { open }, items))
     } else if let Some((start, query)) = slash::tag_trigger(text, cursor)
         && !query.is_empty()
     {
@@ -108,6 +124,7 @@ pub(crate) fn accept_completion(s: &Session, mut ui: Ui, index: usize) {
         CompletionKind::Slash(_) => slash::is_slash_char,
         CompletionKind::Link { .. } => slash::is_link_char,
         CompletionKind::Tag { .. } => slash::is_tag_char,
+        CompletionKind::Cite { .. } => slash::is_cite_char,
     };
     let end = slash::word_end(&note.text, c.cursor, limit, part);
     let (change, cursor) = match (&c.kind, &item.action) {
@@ -124,6 +141,9 @@ pub(crate) fn accept_completion(s: &Session, mut ui: Ui, index: usize) {
         }
         (CompletionKind::Link { open }, CompletionAction::Link(target)) => {
             complete_link(&note.text, *open, end, target)
+        }
+        (CompletionKind::Cite { open }, CompletionAction::Cite(key)) => {
+            complete_cite(&note.text, *open, end, key)
         }
         (CompletionKind::Tag { start }, CompletionAction::Tag(tag)) => {
             (Change::new(*start, end, tag.clone()), start + tag.len())

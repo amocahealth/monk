@@ -311,7 +311,7 @@ impl Workspace {
     }
 }
 
-fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<(), AppError> {
+pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<(), AppError> {
     let io = |e: std::io::Error| AppError::Invalid(format!("{}: {e}", path.display()));
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(io)?;

@@ -1,15 +1,22 @@
 # Storage tiers
 
-Monk keeps knowledge in three places. Each has a different job and a different
-owner.
+Monk keeps knowledge in four places. Each has a different job and a
+different owner. Everything but the last runs on this machine, embedded,
+with no server: the vault is Markdown, and the rest is Relate.
 
-![Three tiers: the vault (yours, forever, the source), the Relate harness graph (Monk's, rebuilt from the vault and from the agent's logs), and Neo4j long-term memory (yours through Monk, curated, across vaults).](diagrams/storage-tiers.svg)
+![Storage tiers: the vault (yours, forever, the source), the Relate harness graph (Monk's, rebuilt from the vault and from the agent's logs), the Relate memory store (yours through Monk, curated, across vaults) and an optional Neo4j backup of it.](diagrams/storage-tiers.svg)
 
 | Tier | Where | Owner | Lifetime | Rebuildable? |
 |---|---|---|---|---|
 | **Vault** | `*.md` files | You | Forever | It *is* the source |
 | **Harness graph** | `<vault>/.monk/graph` (Relate, embedded) | Monk | As long as the vault | Vault-derived part: yes. Working memory: from its logs in `.monk/agent/` |
-| **Long-term memory** | Neo4j server (local) | You, through Monk | Years, across vaults | No: it is curated |
+| **Long-term memory** | `<data dir>/memory/graph` (Relate, embedded), shared by your vaults | You, through Monk | Years, across vaults | No: it is curated. Snapshots and the backup protect it |
+| **Backup** (optional) | A Neo4j server, usually remote, over TLS | You | As long as you keep it | It is a copy of long-term memory |
+
+The order matters: a feature that needs Neo4j to work is a bug. Neo4j is
+reached only to back up (`relate push`), to restore (`relate pull`) and
+when you ask it (`monk recall --neo4j`)
+([ADR 0029](adr/0029-relate-first-memory-neo4j-backup.md)).
 
 ## Harness graph: Relate
 
@@ -50,25 +57,28 @@ Operational notes:
   [ADR 0013](adr/0013-working-memory-storage.md) keeps working memory in the
   graph, with JSON-lines logs in `.monk/agent/` as its durable record.
 
-## Long-term memory: Neo4j
+## Long-term memory: the memory store
 
 The harness graph belongs to one vault and holds a lot of short-lived data.
 Long-term memory is where knowledge goes once it has proven worth keeping:
 
-- the people, projects, organizations and concepts you return to over years;
-- facts with their provenance (which note, which session, when);
-- connections across vaults (work and personal), which no single vault can
-  hold.
+- the people, projects, papers and concepts you return to over years;
+- facts with their provenance (which note, which vault, when);
+- connections across vaults (work and personal, one field and another),
+  which no single vault can hold.
+
+It is a Relate store in your data folder, not in a vault, so every vault
+promotes into the same one ([memory.md](memory.md)). The same reasons that
+make Relate fit the harness graph make it fit here: no server, openCypher,
+transactions, constraints, full-text search, read-only snapshots.
 
 ### Promotion
 
-`monk promote` copies the notes a scope selects into Neo4j
-([memory.md](memory.md)). It builds them in Neo4j's shape in a scratch Relate
-store, then merges that into Neo4j with `relate push`, on uniqueness
-constraints:
+`monk promote` writes the notes a scope selects into the memory store, in
+one transaction, merged on uniqueness constraints:
 
 ```bash
-monk promote --tag evergreen            # the notes, and relate push's plan
+monk promote --tag evergreen            # what would change
 monk promote --tag evergreen --apply
 ```
 
@@ -76,7 +86,7 @@ Rules:
 
 1. **Opt-in and scoped.** Nothing is promoted by default. A scope is tags,
    folders, ids or saved queries, named in `[memory.scopes]` or given as flags.
-2. **Idempotent.** Pushing the same thing twice produces the same remote state.
+2. **Idempotent.** Promoting the same thing twice gives the same store.
 3. **Never deletes a note.** When a promoted note leaves the vault, its
    long-term node gets `archived_at` instead.
 4. **Provenance on every note.** Each carries `vault`, `source_id`,
@@ -87,16 +97,24 @@ Rules:
 
 ### Recall
 
-`monk recall` (and the agent's `recall` tool) queries Neo4j in a read session
-for context the current vault doesn't have, such as "what did I conclude
-about X last year?". Results carry their provenance.
+`monk recall` (and the agent's `recall` tool) queries the memory store
+read-only for context the current vault doesn't have, such as "what did I
+conclude about X last year?". Results carry their provenance.
 
-### Running Neo4j locally
+## Backup: Neo4j (optional)
 
-`docker compose up -d` starts Neo4j 2026.10 bound to `127.0.0.1` only
-(2026.x is needed for `relate push`, see [memory.md](memory.md)). The
-credentials live in `.env` and `<vault>/.monk/neo4j.env`, and both are
-git-ignored. See [configuration.md](configuration.md).
+`monk memory backup` copies the memory store into a Neo4j server with
+`relate push`; `monk memory restore --from-neo4j` copies it back with
+`relate pull`, beside the current store until you apply it. A server on
+another machine is reached over TLS only, and the credentials live in
+`<data dir>/memory/neo4j.env` (or a vault's `.monk/neo4j.env`), never in
+`config.toml`. Neo4j Browser and Bloom work on the backup.
+`docker compose up -d` starts a local Neo4j 2026.10 on `127.0.0.1` for
+trying it out and for the tests. See [memory.md](memory.md#back-up-to-neo4j-optional)
+and [configuration.md](configuration.md).
+
+Between backups, `monk memory snapshot` keeps a local copy of the store in
+one `.rl` file.
 
 ## What's in `.monk/`
 
@@ -113,7 +131,7 @@ Two things in the local half need care:
   notes ([ADR 0008](adr/0008-history-snapshots.md)). Deleting it loses old
   versions, never current notes.
 - **`neo4j.env` and `graph.serve.json` hold secrets.** The first has the
-  Neo4j password, the second the password of a running `relate serve`
+  Neo4j backup's password, the second the password of a running `relate serve`
   (written with mode `0600`). Both are git-ignored; keep them that way.
 
 Everything else local is derived or disposable: `graph/` is rebuilt by

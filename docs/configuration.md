@@ -13,13 +13,14 @@ relate_bin = "relate"        # name on PATH (else the copy a package bundles in 
 path = ".monk/graph"         # Relate store directory
 serve = true                 # the app and `monk watch` keep the store open in `relate serve` (ADR 0014)
 
-[neo4j]
-enabled = false              # long-term memory (docs/memory.md)
-env_file = ".monk/neo4j.env" # NEO4J_URI / NEO4J_USERNAME / NEO4J_PASSWORD / NEO4J_DATABASE
+[neo4j]                      # the optional backup of long-term memory (docs/memory.md, ADR 0029)
+enabled = false              # a Neo4j backup is set up: `monk memory backup|restore`, `monk recall --neo4j`
+env_file = ".monk/neo4j.env" # NEO4J_URI / ... ; when it does not exist: <data dir>/memory/neo4j.env
 
-[memory]                     # `monk promote` / `monk recall` (docs/memory.md)
+[memory]                     # `monk promote` / `monk recall` / `monk memory` (docs/memory.md)
 vault = ""                   # this vault's name in memory; empty: the folder's name
-allow_remote = false         # refuse a Neo4j that is not on this machine
+store = ""                   # the memory store; empty: <data dir>/memory/graph; relative: from <data dir>/memory
+allow_remote = true          # the Neo4j backup may be on another machine (over TLS only); false: this machine only
 bodies = false               # promote note bodies (else titles, tags, properties, links)
 row_limit = 1000             # recall returns at most this many rows
 timeout_secs = 30            # a recall gives up after this long
@@ -179,30 +180,38 @@ store's cached list is `themes/community.json` ([themes.md](themes.md)).
 | `MONK_VAULT` | CLI | Vault root, the same as `--vault` |
 | `ANTHROPIC_API_KEY` | agent | Claude API key |
 | `ANTHROPIC_AUTH_TOKEN` | agent | Bearer token instead of a key |
-| `NEO4J_PASSWORD` | `docker compose` | Password for the local Neo4j container |
+| `MONK_DATA_DIR` | CLI, app | The user's data folder (project state, long-term memory), instead of `$XDG_DATA_HOME/monk` or the platform's |
+| `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`, `NEO4J_DATABASE`, `NEO4J_HTTP_URI` | memory backup | Override the Neo4j env file, key by key |
+| `NEO4J_PASSWORD` | `docker compose` | Password for the local Neo4j container (tests, trying out the backup) |
 
 ## Secrets
 
 - `.monk/neo4j.env` and `.env` are git-ignored: `monk init` writes
-  `.monk/.gitignore`, and the repo `.gitignore` covers `*.env`.
+  `.monk/.gitignore`, and the repo `.gitignore` covers `*.env`. The shared
+  `<data dir>/memory/neo4j.env` is outside every vault.
 - Neo4j credentials never go in `config.toml`. That file is meant to be
   committed with the vault.
 - Start from [`.env.example`](../.env.example).
 
 ## Neo4j env file
 
-The format `relate push --to` reads, and Monk reads too:
+The Neo4j backup's address and credentials, in the format `relate push` and
+`relate pull` read. Monk reads the vault's `[neo4j] env_file` when it
+exists, else `<data dir>/memory/neo4j.env`, which every vault shares:
 
 ```dotenv
-NEO4J_URI=bolt://127.0.0.1:7687
+NEO4J_URI=neo4j+s://memory.example.org   # TLS for a server on another machine
 NEO4J_USERNAME=neo4j
 NEO4J_PASSWORD=...
 NEO4J_DATABASE=neo4j
-# NEO4J_HTTP_URI=http://127.0.0.1:7474   # only when the Query API is not on 7474
+# NEO4J_HTTP_URI=https://memory.example.org:7473   # only when the Query API is not on the default port
 ```
 
 The process environment overrides the file, key by key. Monk talks to
 Neo4j's HTTP Query API: `bolt://host:7687` maps to `http://host:7474`,
-`bolt+s://` to `https://host:7473`; for other ports set `NEO4J_HTTP_URI`.
+`bolt+s://` and `neo4j+s://` to `https://host:7473`; for other ports set
+`NEO4J_HTTP_URI`.
 
-Keep Neo4j on loopback. `docker-compose.yml` binds `127.0.0.1` only.
+A server on another machine is reached only over TLS (`neo4j+s://`,
+`bolt+s://`, `https://`); plaintext works on this machine only.
+`docker-compose.yml` binds a local test server to `127.0.0.1` only.

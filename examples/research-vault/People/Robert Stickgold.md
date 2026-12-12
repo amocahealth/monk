@@ -1,0 +1,4 @@
+---
+type: Author
+---
+# Robert Stickgold

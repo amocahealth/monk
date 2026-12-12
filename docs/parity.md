@@ -47,7 +47,7 @@ each row below names the phase it lands in.
 | Set (live query) | An Obsidian `.base` file (filters, sort, views), or a ` ```base ` block in a note | Evaluated in Rust over the vault scan (ADR 0007); a block's YAML is kept on its `Note` (`base_blocks`) |
 | Collection (hand-picked list) | A note of type `Collection` whose `items:` lists `[[links]]`, shown with a base view | `LINKS_TO {via: 'items'}` in order |
 | Template | A note in the templates folder; per-type default in the type definition | none |
-| Space | A vault (the app switches between vaults) | One harness graph per vault; Neo4j spans vaults |
+| Space | A vault (the app switches between vaults) | One harness graph per vault; long-term memory (a Relate store) spans vaults |
 | Date object | Any `YYYY-MM-DD` daily note, date property or date link | `(:Date)` node that everything dated points to |
 | Bookmark object (web page) | A note of type `Bookmark` with `url:`, created by the clipper | `(:Note)` with `url` |
 | File / media object | The attachment file itself | `(:File)` node, `LINKS_TO {kind: 'embed'}` or `{kind: 'link'}` edges |
@@ -118,7 +118,7 @@ Status: **done**, or the phase it is planned for.
 | Quick switcher, command palette, custom hotkeys | ✓ | ✓ | Quick switcher (Ctrl/Cmd+O), command palette (Ctrl/Cmd+P), keys in `[app.hotkeys]` with conflicts reported | done |
 | Tabs, split panes, stacked tabs, workspaces | ✓ | partly | App: tabs, split right or down, stacked tabs, named workspaces; the layout is saved in `.monk/workspace.json` | done |
 | Bookmarks / favourites, pinned items, widgets | ✓ | ✓ | `.monk/bookmarks.toml`; sidebar widgets for bookmarks, pinned bases and recent notes | done |
-| Multiple vaults / spaces | ✓ | ✓ | Vault switcher; Neo4j links across vaults (`monk promote`, `monk recall`) | done / 4 |
+| Multiple vaults / spaces | ✓ | ✓ | Vault switcher; long-term memory links across vaults (`monk promote`, `monk recall`) | done / 4 |
 | Trash with restore | ✓ (`.trash/`) | ✓ (bin) | `monk rm` moves to `.trash/`; `monk trash list/restore` | done |
 
 ### Capture and periodic notes
@@ -194,7 +194,7 @@ Status: **done**, or the phase it is planned for.
 |---|---|
 | A Claude agent that reads freely and writes only through approved patches | 3 |
 | Cypher over your vault (`monk query`) | done |
-| Long-term memory across vaults and years (Neo4j) | done |
+| Long-term memory across vaults and years (local Relate store, Neo4j backup) | done |
 | Working memory attached to notes, surviving renames | done (identity) / 3 |
 
 ## Native versions of popular Obsidian plugins

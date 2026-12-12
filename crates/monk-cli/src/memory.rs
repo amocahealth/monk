@@ -1,5 +1,6 @@
-//! `monk promote`, `monk recall`, `monk memory status`: long-term memory
-//! in Neo4j (docs/memory.md).
+//! `monk promote`, `monk recall`, `monk memory`: long-term memory in the
+//! memory store, a Relate store shared by the user's vaults, and its
+//! optional Neo4j backup (docs/memory.md, docs/adr/0029).
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -8,7 +9,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use monk_core::{Config, ScopeConfig};
 use monk_graph::{Relate, map};
-use monk_memory::{Neo4jEnv, QueryApi, promote, recall};
+use monk_memory::{MemoryStore, Neo4jEnv, QueryApi, backup, promote, recall, restore};
 use monk_vault::Vault;
 use serde_json::{Map, Value};
 
@@ -22,18 +23,41 @@ pub(crate) struct ScopeArgs {
     pub with_body: bool,
 }
 
-/// Neo4j's env and a Query API client, refusing a remote server unless
-/// `[memory] allow_remote`.
+/// The Neo4j backup's env and a Query API client. Refuses when no backup
+/// is set up, and a server Monk must not reach (plaintext off this
+/// machine, or remote when `[memory] allow_remote` is off).
 fn connect(root: &Path, cfg: &Config, timeout: Duration) -> Result<(Neo4jEnv, QueryApi)> {
     if !cfg.neo4j.enabled {
         bail!(
-            "long-term memory is off: set [neo4j] enabled = true in .monk/config.toml (see docs/memory.md)"
+            "no Neo4j backup is set up: set [neo4j] enabled = true and put the server in {} (see docs/memory.md)",
+            cfg.neo4j_env_path(root).display()
         );
     }
     let env = Neo4jEnv::load(&cfg.neo4j_env_path(root))?;
-    env.check_local(cfg.memory.allow_remote)?;
+    env.check_transport(cfg.memory.allow_remote)?;
     let api = QueryApi::new(&env, timeout)?;
     Ok((env, api))
+}
+
+/// A read-only handle on the memory store, or why there is none.
+fn reader(cfg: &Config) -> Result<Relate> {
+    let path = cfg.memory_store_path();
+    MemoryStore::reader(&cfg.graph.relate_bin, &path, cfg.memory.timeout_secs).with_context(|| {
+        format!(
+            "long-term memory is empty: nothing promoted yet ({} does not exist)",
+            path.display()
+        )
+    })
+}
+
+/// Now, as an ISO-8601 UTC time.
+fn now() -> String {
+    chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// Now, for file names: `20261212T080000Z`.
+fn stamp() -> String {
+    chrono::Utc::now().format("%Y%m%dT%H%M%SZ").to_string()
 }
 
 /// This vault's name in long-term memory.
@@ -107,11 +131,13 @@ pub(crate) fn promote_cmd(
         return Ok(());
     }
     let name = vault_name(root, &cfg);
-    let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let now = now();
     let staged = promote::stage(&notes, &selected, &name, bodies, &now);
+    let path = cfg.memory_store_path();
     println!(
-        "promote {} note(s) from vault {name:?} ({}):",
+        "promote {} note(s) from vault {name:?} into {} ({}):",
         selected.len(),
+        path.display(),
         if bodies {
             "with bodies"
         } else {
@@ -129,30 +155,40 @@ pub(crate) fn promote_cmd(
         staged.mentions.len()
     );
 
-    let (env, api) = connect(root, &cfg, Duration::from_secs(cfg.memory.timeout_secs))?;
     let ids: Vec<String> = notes.iter().map(|n| n.id.as_str().to_owned()).collect();
-    let out = promote::execute(
-        &cfg.graph.relate_bin,
-        root,
-        &env,
-        &api,
-        &name,
-        &staged,
-        &ids,
-        &now,
-        !apply,
-    )?;
+    let bin = &cfg.graph.relate_bin;
     if !apply {
-        println!("relate push plan: {}", summarize(&out.report));
+        let ro = MemoryStore::reader(bin, &path, cfg.memory.timeout_secs);
+        let plan = promote::plan(ro.as_ref(), &staged, &name, &ids)?;
+        println!("{}", describe(&plan, false));
         println!("dry run: nothing written. Run again with --apply to promote.");
         return Ok(());
     }
-    println!("pushed: {}", summarize(&out.report));
-    println!(
-        "{} stale link(s) removed, {} note(s) no longer in the vault archived",
-        out.dropped, out.archived
-    );
+    let store = MemoryStore::open(bin, &path)?;
+    let plan = promote::apply(&store, &staged, &name, &ids, &now)?;
+    println!("{}", describe(&plan, true));
+    if cfg.neo4j.enabled {
+        println!("`monk memory backup` copies it to the Neo4j backup.");
+    }
     Ok(())
+}
+
+/// One line on what a promotion does or did.
+fn describe(plan: &promote::Plan, done: bool) -> String {
+    let mut out = format!(
+        "{} new, {} updated, {} kept (the stored copy is newer); {} stale link(s) {}, {} note(s) no longer in the vault {}",
+        plan.new.len(),
+        plan.updated.len(),
+        plan.kept_newer.len(),
+        plan.dropped,
+        if done { "removed" } else { "to remove" },
+        plan.archive.len(),
+        if done { "archived" } else { "to archive" },
+    );
+    for id in &plan.archive {
+        out.push_str(&format!("\n  archive {id}"));
+    }
+    out
 }
 
 /// relate push's JSON report, one line per label and relationship type:
@@ -192,6 +228,7 @@ pub(crate) fn recall_cmd(
     cypher: &str,
     params: &[String],
     limit: Option<usize>,
+    neo4j: bool,
 ) -> Result<()> {
     let cfg = Config::load(root)?;
     let mut p = Map::new();
@@ -202,18 +239,15 @@ pub(crate) fn recall_cmd(
         let v = serde_json::from_str(v).unwrap_or_else(|_| Value::String(v.to_owned()));
         p.insert(k.trim().to_owned(), v);
     }
-    let (_, api) = connect(root, &cfg, Duration::from_secs(cfg.memory.timeout_secs))?;
     let limit = limit.unwrap_or(cfg.memory.row_limit);
-    let out = recall::recall(&api, cypher, &Value::Object(p), limit)?;
-    for row in &out.rows.values {
-        let obj: Map<String, Value> = out
-            .rows
-            .fields
-            .iter()
-            .cloned()
-            .zip(row.iter().cloned())
-            .collect();
-        println!("{}", serde_json::to_string(&obj)?);
+    let out = if neo4j {
+        let (_, api) = connect(root, &cfg, Duration::from_secs(cfg.memory.timeout_secs))?;
+        recall::recall_remote(&api, cypher, &Value::Object(p), limit)?
+    } else {
+        recall::recall(&reader(&cfg)?, cypher, &p, limit)?
+    };
+    for row in &out.rows {
+        println!("{}", serde_json::to_string(row)?);
     }
     if out.truncated {
         eprintln!("(stopped at {limit} rows; raise with --limit or [memory] row_limit)");
@@ -223,42 +257,172 @@ pub(crate) fn recall_cmd(
 
 pub(crate) fn status_cmd(root: &Path) -> Result<()> {
     let cfg = Config::load(root)?;
-    let (env, api) = connect(root, &cfg, Duration::from_secs(10))?;
-    api.health()?;
+    let path = cfg.memory_store_path();
     println!(
-        "Neo4j at {} (database {}), this vault is {:?}",
-        env.query_api_origin()?,
-        env.database,
+        "memory store {}, this vault is {:?}",
+        path.display(),
         vault_name(root, &cfg)
     );
-    let rows = promote::status(&api)?;
-    if rows.values.is_empty() {
-        println!("nothing promoted yet");
+    match MemoryStore::reader(&cfg.graph.relate_bin, &path, cfg.memory.timeout_secs) {
+        None => println!("nothing promoted yet"),
+        Some(ro) => {
+            let rows = monk_memory::status(&ro)?;
+            if rows.is_empty() {
+                println!("nothing promoted yet");
+            }
+            for r in &rows {
+                println!(
+                    "  {}: {} note(s), {} archived, last promoted {}",
+                    r.vault, r.notes, r.archived, r.last_promoted
+                );
+            }
+        }
     }
-    for r in &rows.values {
-        let s = |i: usize| {
-            r.get(i).map_or(String::new(), |v| {
-                v.as_str().map_or(v.to_string(), str::to_owned)
-            })
-        };
-        println!(
-            "  {}: {} note(s), {} archived, last promoted {}",
-            s(0),
-            s(1),
-            s(2),
-            s(3)
-        );
+    if cfg.neo4j.enabled {
+        match backup::last(&path) {
+            Some(b) => println!(
+                "last backup {} to {} (database {})",
+                b["at"].as_str().unwrap_or("?"),
+                b["origin"].as_str().unwrap_or("?"),
+                b["database"].as_str().unwrap_or("?"),
+            ),
+            None => println!("not backed up yet: `monk memory backup --apply`"),
+        }
+    } else {
+        println!("no Neo4j backup set up (optional, see docs/memory.md)");
     }
     Ok(())
 }
 
-/// `monk doctor`'s Neo4j line: reachable, and the credentials work.
+pub(crate) fn path_cmd(root: &Path) -> Result<()> {
+    let cfg = Config::load(root)?;
+    println!("{}", cfg.memory_store_path().display());
+    Ok(())
+}
+
+pub(crate) fn backup_cmd(root: &Path, apply: bool) -> Result<()> {
+    let cfg = Config::load(root)?;
+    let path = cfg.memory_store_path();
+    if !path.exists() {
+        bail!("long-term memory is empty: nothing to back up (promote notes first)");
+    }
+    let (env, api) = connect(root, &cfg, Duration::from_secs(cfg.memory.timeout_secs))?;
+    let origin = env.query_api_origin()?;
+    println!(
+        "back up {} to Neo4j at {origin} (database {})",
+        path.display(),
+        env.database
+    );
+    let out = backup::backup(&cfg.graph.relate_bin, &path, &env, &api, !apply)?;
+    if !apply {
+        println!("relate push plan: {}", summarize(&out.report));
+        println!("dry run: nothing written. Run again with --apply to back up.");
+        return Ok(());
+    }
+    println!("pushed: {}", summarize(&out.report));
+    println!("{} stale link(s) removed from Neo4j", out.dropped);
+    backup::record(&path, &origin, &env.database, &now())?;
+    Ok(())
+}
+
+pub(crate) fn restore_cmd(root: &Path, apply: bool) -> Result<()> {
+    let cfg = Config::load(root)?;
+    let path = cfg.memory_store_path();
+    let (env, api) = connect(root, &cfg, Duration::from_secs(cfg.memory.timeout_secs))?;
+    api.health()?;
+    let bin = &cfg.graph.relate_bin;
+    let parent = path
+        .parent()
+        .context("the memory store's path has no parent folder")?;
+    std::fs::create_dir_all(parent)?;
+    let scratch = tempfile::Builder::new()
+        .prefix("restore-")
+        .tempdir_in(parent)?;
+    let pulled = scratch.path().join("graph");
+    println!(
+        "pull long-term memory from Neo4j at {} (database {})",
+        env.query_api_origin()?,
+        env.database
+    );
+    let got = restore::pull(bin, &env, &pulled)?;
+    println!(
+        "Neo4j holds {} note(s), {} entit(ies), {} tag(s), {} relationship(s)",
+        got.notes, got.entities, got.tags, got.relationships
+    );
+    if path.exists() {
+        let have = restore::counts(bin, &path)?;
+        println!(
+            "the memory store holds {} note(s), {} entit(ies), {} tag(s), {} relationship(s)",
+            have.notes, have.entities, have.tags, have.relationships
+        );
+    }
+    if !apply {
+        println!(
+            "dry run: the memory store is unchanged. Run again with --apply to replace it (it is kept beside it)."
+        );
+        return Ok(());
+    }
+    match restore::swap(&path, &pulled, &stamp())? {
+        Some(kept) => println!("restored; the previous store is kept at {}", kept.display()),
+        None => println!("restored into {}", path.display()),
+    }
+    Ok(())
+}
+
+pub(crate) fn snapshot_cmd(root: &Path) -> Result<()> {
+    let cfg = Config::load(root)?;
+    let path = cfg.memory_store_path();
+    if !path.exists() {
+        bail!("long-term memory is empty: nothing to snapshot");
+    }
+    let dir = path
+        .parent()
+        .map(|p| p.join("snapshots"))
+        .context("the memory store's path has no parent folder")?;
+    let file = restore::snapshot(&cfg.graph.relate_bin, &path, &dir, &stamp())?;
+    println!("{}", file.display());
+    Ok(())
+}
+
+/// `monk doctor`'s memory line: where the store is and what it holds.
+pub(crate) fn doctor_memory(cfg: &Config) -> (bool, String) {
+    let path = cfg.memory_store_path();
+    match MemoryStore::reader(&cfg.graph.relate_bin, &path, 10) {
+        None => (
+            true,
+            format!("{} (empty: nothing promoted yet)", path.display()),
+        ),
+        Some(ro) => match monk_memory::status(&ro) {
+            Ok(rows) => {
+                let notes: u64 = rows.iter().map(|r| r.notes).sum();
+                (
+                    true,
+                    format!(
+                        "{}: {notes} note(s) from {} vault(s)",
+                        path.display(),
+                        rows.len()
+                    ),
+                )
+            }
+            Err(e) => (false, format!("{}: {e}", path.display())),
+        },
+    }
+}
+
+/// `monk doctor`'s Neo4j backup line: reachable over an allowed transport,
+/// and the credentials work.
 pub(crate) fn doctor_line(root: &Path, cfg: &Config) -> (bool, String) {
     match connect(root, cfg, Duration::from_secs(5)) {
         Ok((env, api)) => {
             let origin = env.query_api_origin().unwrap_or_default();
+            let last = backup::last(&cfg.memory_store_path())
+                .and_then(|b| b["at"].as_str().map(str::to_owned))
+                .map_or_else(
+                    || "never backed up".to_owned(),
+                    |at| format!("last backup {at}"),
+                );
             match api.health() {
-                Ok(()) => (true, format!("{origin} answers")),
+                Ok(()) => (true, format!("{origin} answers; {last}")),
                 Err(e) => (false, e.to_string()),
             }
         }

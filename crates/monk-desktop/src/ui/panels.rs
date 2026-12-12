@@ -47,6 +47,11 @@ pub fn Sidebar() -> Element {
     .filter(|(_, _, id)| !project || monk_app::commands::in_project(id))
     .collect();
     let kind = if project { "project" } else { "vault" };
+    // The research views, once the vault has the research types.
+    let research = !project && {
+        let _ = ui.rev.read();
+        s.app.has_research_types()
+    };
     let vault_key = key("vault.switch");
     let hide_key = key("sidebar.toggle");
     rsx! {
@@ -94,6 +99,30 @@ pub fn Sidebar() -> Element {
                     Capture { key: "{k}", focus: k > 0, on_done: move |()| captured += 1 }
                 }
                 panes::Widgets {}
+            }
+            if research {
+                div { class: "section-title", "Research" }
+                nav { class: "side-nav", "aria-label": "Research",
+                    for (icon, label, id) in [
+                        ("library", "Library", "research.library"),
+                        ("scale", "Claims and evidence", "research.claims"),
+                        ("bridge", "Bridges", "research.bridges"),
+                    ] {
+                        {
+                            let s = s.clone();
+                            rsx! {
+                                button {
+                                    key: "{id}",
+                                    class: "nav-row",
+                                    title: "{label}",
+                                    onclick: move |_| actions::run_command(&s, ui, id),
+                                    Icon { name: icon }
+                                    span { class: "nav-label", "{label}" }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             div { class: "section-title", "Files" }
             nav { class: "files", "aria-label": if project { "Files in the project" } else { "Files in the vault" },
@@ -216,6 +245,7 @@ pub fn RightPanel() -> Element {
                 Panel::History => rsx! { panes::History {} },
                 Panel::Search if project || ui.grep.read().title.is_some() => rsx! { crate::ui::search::ProjectSearch {} },
                 Panel::Problems => rsx! { crate::ui::code::Problems {} },
+                Panel::Research => rsx! { crate::ui::research::ResearchPane {} },
                 Panel::Search => rsx! { Search { s: s.clone() } },
                 Panel::Agent => rsx! { crate::ui::agent::AgentPanel {} },
             }

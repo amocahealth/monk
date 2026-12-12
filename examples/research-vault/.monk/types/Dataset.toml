@@ -1,0 +1,14 @@
+# Data you collected or use: where it lives, its licence, and a hash of the
+# version a result was computed from.
+folder = "Datasets"
+template = "Templates/Research/Dataset.md"
+icon = "database"
+
+[properties]
+url = "text"
+doi = "text"
+license = "text"
+format = "text"
+hash = "text"
+derived_from = { type = "link", multiple = true, relation = "DERIVED_FROM" }
+sources = { type = "link", multiple = true, relation = "CITES" }

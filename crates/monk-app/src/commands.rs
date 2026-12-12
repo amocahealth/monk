@@ -73,6 +73,21 @@ pub const COMMANDS: &[Command] = &[
     c("tabs.stack", "Stack or unstack this pane's tabs", ""),
     c("workspace.manage", "Save or load a workspace", ""),
     c("graph.open", "Open the graph view", "Mod+G"),
+    c("research.library", "Open the library of sources", ""),
+    c("research.claims", "Open claims and evidence", ""),
+    c("research.bridges", "Open bridges between fields", ""),
+    c(
+        "research.import",
+        "Import a bibliography (BibTeX, CSL-JSON, Zotero)",
+        "",
+    ),
+    c(
+        "research.lookup",
+        "Add a source by DOI, arXiv, PubMed or ISBN",
+        "",
+    ),
+    c("research.types", "Add the research types to this vault", ""),
+    c("pane.research", "Show the research pane", ""),
     c("snippets.reload", "Reload CSS snippets", ""),
     c("view.zoom_in", "Zoom in", "Mod+="),
     c("view.zoom_out", "Zoom out", "Mod+-"),
@@ -111,6 +126,13 @@ pub const VAULT_ONLY: &[&str] = &[
     "note.random",
     "graph.open",
     "agent.open",
+    "research.library",
+    "research.claims",
+    "research.bridges",
+    "research.import",
+    "research.lookup",
+    "research.types",
+    "pane.research",
 ];
 
 /// Whether command `id` works in a project.

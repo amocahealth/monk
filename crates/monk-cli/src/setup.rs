@@ -24,12 +24,36 @@ pub(crate) fn open_vault(flag: Option<PathBuf>) -> Result<(PathBuf, Config)> {
     Ok((root, cfg))
 }
 
-pub(crate) fn init(path: &Path) -> Result<()> {
+pub(crate) fn init(path: &Path, preset: Option<&str>) -> Result<()> {
+    let pack = preset.map(crate::types::find_pack).transpose()?;
     if monk_app::init_vault(path)?.already {
         println!("{} is already a Monk vault", path.display());
+        if let Some(pack) = pack {
+            println!(
+                "add the {} types with `monk types add {}` (it shows what it writes first)",
+                pack.name, pack.name
+            );
+        }
         return Ok(());
     }
     println!("initialized Monk vault at {}", path.display());
+    if let Some(pack) = pack {
+        // A new vault: the pack only creates files and adds property types
+        // to `.obsidian/types.json`, never changing a key already there.
+        let vault = monk_vault::Vault::open(path)?;
+        let plan = vault.plan_pack(pack)?;
+        for (file, applied) in vault.apply_pack(&plan)? {
+            match applied {
+                monk_vault::Applied::Written => println!("  created {file}"),
+                monk_vault::Applied::Skipped(why) => println!("  kept {file}: {why}"),
+            }
+        }
+        println!(
+            "added the {} types: {} (see `monk types`)",
+            pack.name,
+            pack.type_names().join(", ")
+        );
+    }
     println!("next: `monk index` (needs `relate` on PATH), then `monk stats`");
     Ok(())
 }
@@ -69,12 +93,16 @@ pub(crate) fn doctor(flag: Option<PathBuf>) -> Result<()> {
         Err(e) => check(false, "relate", e.to_string()),
     }
 
+    let (ok, detail) = memory::doctor_memory(&cfg);
+    check(ok, "memory", detail);
     match &root {
         Some(root) if cfg.neo4j.enabled => {
             let (ok, detail) = memory::doctor_line(root, &cfg);
-            check(ok, "neo4j", detail);
+            check(ok, "neo4j backup", detail);
         }
-        _ => println!("[skip] neo4j: disabled (set neo4j.enabled = true in .monk/config.toml)"),
+        _ => println!(
+            "[skip] neo4j backup: not set up (optional; [neo4j] enabled = true, see docs/memory.md)"
+        ),
     }
 
     if let Some(root) = &root {

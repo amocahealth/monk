@@ -1,6 +1,6 @@
 ---
 name: monk-graph
-description: Query or change Monk's graphs — the per-vault Relate harness graph (.monk/graph) and the Neo4j long-term memory. Covers the schema, safe query patterns, adding labels/constraints, and promotion with relate push. Use for: query my vault graph, add a label, change the graph schema, find orphans/missing notes, promote to Neo4j.
+description: Query or change Monk's graphs — the per-vault Relate harness graph (.monk/graph), the Relate memory store shared by vaults (long-term memory), and its optional Neo4j backup. Covers the schema, safe query patterns, adding labels/constraints, promotion and backup. Use for: query my vault graph, add a label, change the graph schema, find orphans/missing notes, promote to long-term memory, back up to Neo4j.
 ---
 
 # Working with Monk's graphs
@@ -17,7 +17,9 @@ covers Monk's conventions on top of it.
 | Schema (prose) | `docs/data-model.md` — keep identical to the code |
 | Sync | `crates/monk-graph/src/sync.rs` |
 | Read queries | `crates/monk-graph/src/queries.rs` |
-| Neo4j creds | `<vault>/.monk/neo4j.env` (git-ignored) |
+| Memory store (long-term memory) | `<data dir>/memory/graph` (`monk memory path`; Relate, shared by vaults) |
+| Memory code | `crates/monk-memory/src/` (`store.rs`, `promote.rs`, `backup.rs`, `restore.rs`) |
+| Neo4j backup creds | `<data dir>/memory/neo4j.env` or `<vault>/.monk/neo4j.env` (git-ignored) |
 
 ## Schema at a glance
 
@@ -63,23 +65,32 @@ CALL db.index.fulltext.queryNodes('note_text', $text) YIELD node, score RETURN n
 ## Adding a label or relationship
 
 1. Add the constraint/index to `STATEMENTS` in `schema.rs` with
-   `IF NOT EXISTS`. A label that may ever reach Neo4j **needs a uniqueness
-   constraint** — `relate push` merges on it.
+   `IF NOT EXISTS`. A label that may ever be promoted **needs a uniqueness
+   constraint**: promotion merges on it, and so does `relate push` to the
+   Neo4j backup.
 2. Document it in `docs/data-model.md` (table of properties + meaning).
 3. If sync produces it, extend `sync.rs` inside the existing transaction and
    assert it in `crates/monk-graph/tests/relate_sync.rs`.
 4. If it is working memory, make sure `sync_vault` cannot delete it (its
    deletes are scoped to vault-derived labels).
 
-## Promotion to Neo4j (phase 2)
+## Long-term memory and its Neo4j backup (ADR 0029)
 
-Always plan first, then push a scoped query, never the whole store:
+Relate first: long-term memory is the memory store, and Neo4j is only an
+optional backup. Nothing may need Neo4j to work.
 
 ```bash
-relate push --to <vault>/.monk/neo4j.env --database <vault>/.monk/graph \
-  --query "MATCH (n:Note)-[r:LINKS_TO]->(m:Note) WHERE 'evergreen' IN n.tags RETURN n, r, m" --dry-run
+monk promote --tag evergreen              # dry run: new / updated / kept / stale links / to archive
+monk promote --tag evergreen --apply      # one transaction into the memory store
+monk recall 'MATCH (n:Note) RETURN n.vault AS vault, count(*) AS n'   # read-only
+relate query "MATCH (e:Entity) RETURN e.key LIMIT 20" \
+  --database "$(monk memory path)" --read-only --mode table
+monk memory backup                        # relate push's plan into Neo4j
+monk memory backup --apply
+monk memory snapshot                      # relate clone into snapshots/<time>.rl
 ```
 
-Show the user the dry-run report and push only after they agree. `relate push`
-never deletes remotely; archived sources are flagged, not removed. Never
-expose Neo4j beyond `127.0.0.1`.
+Show the user the dry run and write only after they agree. Promotion and
+backup never delete a note; archived sources get `archived_at`. A Neo4j on
+another machine is reached only over TLS (`neo4j+s://`, `bolt+s://`,
+`https://`); never pass `--allow-plaintext`.

@@ -1,10 +1,11 @@
 //! `monk promote`: copy curated notes into long-term memory.
 //!
-//! The notes a scope selects are written to a fresh *staging* Relate store
-//! in Neo4j's shape, which `relate push` then merges into Neo4j on the
-//! staging store's uniqueness constraints. Nothing is ever deleted there:
+//! The notes a scope selects are staged as rows ([`stage`]) and merged into
+//! the memory store ([`MemoryStore`], a Relate store shared by the user's
+//! vaults) in one transaction ([`apply`]). Nothing is ever deleted there:
 //! a note that has left the vault is marked `archived_at`, and the links a
-//! promoted note no longer has are the only thing removed.
+//! promoted note no longer has are the only thing removed. `monk memory
+//! backup` mirrors the store into Neo4j ([`crate::backup`]).
 //!
 //! ```text
 //! (:Note {key: "<vault>:<id>", vault, source_id, path, title, type, tags,
@@ -22,18 +23,16 @@
 //! promoted from two vaults is one node that both vaults' notes point to.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::Path;
-use std::process::Command;
 
 use monk_core::{Note, ScopeConfig};
 use monk_graph::{Relate, params};
 use monk_vault::{Resolver, Target};
 use serde_json::{Map, Value, json};
 
-use crate::{MemoryError, Neo4jEnv, QueryApi};
+use crate::{MemoryError, MemoryStore};
 
-/// The constraints long-term memory needs, in the staging store and in
-/// Neo4j. They are `relate push`'s merge keys.
+/// The constraints long-term memory needs, in the memory store and in the
+/// Neo4j backup. They are its merge keys, and `relate push`'s.
 pub const CONSTRAINTS: &[&str] = &[
     "CREATE CONSTRAINT monk_note_key IF NOT EXISTS FOR (n:Note) REQUIRE n.key IS UNIQUE",
     "CREATE CONSTRAINT monk_entity_key IF NOT EXISTS FOR (e:Entity) REQUIRE e.key IS UNIQUE",
@@ -124,9 +123,11 @@ pub fn note_key(vault: &str, id: &str) -> String {
 }
 
 /// A typed note's entity: `(key, kind, name)`. The key is the note's
-/// `entity_key` property when it has one, else `<type>:<title>`, both
-/// lower-cased with runs of spaces collapsed, so the same thing written in
-/// two vaults meets in one node.
+/// `entity_key` property when it has one, else its first identifier in
+/// the order `doi`, `arxiv`, `pmid`, `isbn`, `orcid`, `wikidata`, `mesh`
+/// (normalised: `doi:10.1038/nature04286`; ADR 0030), else
+/// `<type>:<title>`; lower-cased with runs of spaces collapsed, so the
+/// same paper, person or concept written in two vaults meets in one node.
 pub fn entity_of(note: &Note) -> Option<(String, String, String)> {
     let kind = note.note_type.as_deref()?.trim();
     if kind.is_empty() {
@@ -145,13 +146,28 @@ pub fn entity_of(note: &Note) -> Option<(String, String, String)> {
         .and_then(|p| p.value.as_str())
         .map(norm)
         .filter(|k| !k.is_empty());
-    let key = explicit.unwrap_or_else(|| format!("{}:{}", norm(kind), norm(&note.title)));
+    let ident = || {
+        monk_core::ident::IdKind::ALL.iter().find_map(|kind| {
+            note.props
+                .iter()
+                .find(|p| p.key.eq_ignore_ascii_case(kind.as_str()))
+                .and_then(|p| match &p.value {
+                    serde_json::Value::String(s) => Some(s.clone()),
+                    serde_json::Value::Number(n) => Some(n.to_string()),
+                    _ => None,
+                })
+                .and_then(|raw| kind.key(&raw))
+        })
+    };
+    let key = explicit
+        .or_else(ident)
+        .unwrap_or_else(|| format!("{}:{}", norm(kind), norm(&note.title)));
     Some((key, kind.to_owned(), note.title.clone()))
 }
 
 /// Build the rows a promotion writes. `now` is the run's timestamp
-/// (`promoted_at`, also every relationship's, so links the notes no longer
-/// have can be told apart after the push).
+/// (`promoted_at`, also every relationship's, so a backup can tell links
+/// the notes no longer have from the ones they do).
 pub fn stage(notes: &[Note], selected: &[String], vault: &str, bodies: bool, now: &str) -> Staged {
     let by_id: HashMap<&str, &Note> = notes.iter().map(|n| (n.id.as_str(), n)).collect();
     let chosen: BTreeSet<&str> = selected.iter().map(String::as_str).collect();
@@ -237,217 +253,176 @@ pub fn stage(notes: &[Note], selected: &[String], vault: &str, bodies: bool, now
     st
 }
 
-const STAGE: &[&str] = &[
-    "UNWIND $notes AS r CREATE (n:Note) SET n = r",
-    "UNWIND $entities AS r CREATE (e:Entity) SET e = r",
-    "UNWIND $tags AS t CREATE (:Tag {name: t})",
+/// What a promotion will do, or did: computed from the store before it
+/// writes.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Plan {
+    /// Keys of notes not yet in memory.
+    pub new: Vec<String>,
+    /// Keys of notes in memory whose stored copy is not newer: rewritten.
+    pub updated: Vec<String>,
+    /// Keys of notes whose stored copy is strictly newer (`updated_at`):
+    /// left as they are.
+    pub kept_newer: Vec<String>,
+    /// Relationships of the rewritten notes that they no longer have.
+    pub dropped: u64,
+    /// Ids of this vault's promoted notes that have left it: archived.
+    pub archive: Vec<String>,
+}
+
+/// The relationship types a promoted note has.
+const RELS: &str = "LINKS_TO|ABOUT|MENTIONS|TAGGED";
+
+/// Work out what promoting `staged` into the store behind `relate` would
+/// do. `None` is a store that does not exist yet: everything is new.
+/// `vault_ids` are every note id the vault has now.
+pub fn plan(
+    relate: Option<&Relate>,
+    staged: &Staged,
+    vault: &str,
+    vault_ids: &[String],
+) -> Result<Plan, MemoryError> {
+    let keys = staged.keys();
+    let Some(relate) = relate else {
+        return Ok(Plan {
+            new: keys,
+            ..Plan::default()
+        });
+    };
+    let stored: HashMap<String, String> = relate
+        .query(
+            "MATCH (n:Note) WHERE n.key IN $keys RETURN n.key AS key, n.updated_at AS updated_at",
+            &params! { "keys" => keys },
+        )?
+        .into_iter()
+        .filter_map(|r| {
+            let key = r.get("key")?.as_str()?.to_owned();
+            let at = r
+                .get("updated_at")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            Some((key, at))
+        })
+        .collect();
+    let mut plan = Plan::default();
+    for row in &staged.notes {
+        let key = row["key"].as_str().unwrap_or_default().to_owned();
+        let at = row["updated_at"].as_str().unwrap_or_default();
+        match stored.get(&key) {
+            None => plan.new.push(key),
+            Some(old) if old.as_str() > at => plan.kept_newer.push(key),
+            Some(_) => plan.updated.push(key),
+        }
+    }
+    let wanted = wanted_rels(staged);
+    let had = relate.query(
+        &format!(
+            "MATCH (n:Note)-[r:{RELS}]->(m) WHERE n.key IN $keys \
+             RETURN n.key AS from, type(r) AS type, coalesce(m.key, m.name) AS to"
+        ),
+        &params! { "keys" => plan.updated },
+    )?;
+    plan.dropped = had
+        .iter()
+        .filter(|r| {
+            let s = |k: &str| {
+                r.get(k)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            !wanted.contains(&(s("from"), s("type"), s("to")))
+        })
+        .count() as u64;
+    plan.archive = relate
+        .query(
+            "MATCH (n:Note {vault: $vault}) WHERE n.archived_at IS NULL AND NOT n.source_id IN $ids \
+             RETURN n.source_id AS id ORDER BY id",
+            &params! { "vault" => vault, "ids" => vault_ids },
+        )?
+        .iter()
+        .filter_map(|r| r.get("id").and_then(Value::as_str).map(str::to_owned))
+        .collect();
+    Ok(plan)
+}
+
+/// Every `(from, type, to)` relationship `staged` writes.
+fn wanted_rels(staged: &Staged) -> BTreeSet<(String, String, String)> {
+    let s = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_owned();
+    let mut out = BTreeSet::new();
+    for (rows, ty, from, to) in [
+        (&staged.links, "LINKS_TO", "from", "to"),
+        (&staged.abouts, "ABOUT", "note", "entity"),
+        (&staged.mentions, "MENTIONS", "note", "entity"),
+        (&staged.tagged, "TAGGED", "note", "tag"),
+    ] {
+        for r in rows {
+            out.insert((s(r, from), ty.to_owned(), s(r, to)));
+        }
+    }
+    out
+}
+
+const APPLY: &[&str] = &[
+    // Notes are replaced whole (a body no longer promoted goes), unless the
+    // stored copy is strictly newer.
+    "UNWIND $notes AS r MERGE (n:Note {key: r.key}) \
+     WITH n, r WHERE n.updated_at IS NULL OR n.updated_at <= r.updated_at SET n = r",
+    // Entities and tags are shared by vaults: they only gain properties.
+    "UNWIND $entities AS r MERGE (e:Entity {key: r.key}) SET e += r",
+    "UNWIND $tags AS t MERGE (:Tag {name: t})",
+    // The rewritten notes' relationships are written afresh.
+    "MATCH (n:Note)-[r:LINKS_TO|ABOUT|MENTIONS|TAGGED]->() WHERE n.key IN $keys DELETE r",
     "UNWIND $links AS r MATCH (a:Note {key: r.from}), (b:Note {key: r.to}) CREATE (a)-[:LINKS_TO {promoted_at: r.at}]->(b)",
     "UNWIND $abouts AS r MATCH (a:Note {key: r.note}), (e:Entity {key: r.entity}) CREATE (a)-[:ABOUT {promoted_at: r.at}]->(e)",
     "UNWIND $mentions AS r MATCH (a:Note {key: r.note}), (e:Entity {key: r.entity}) CREATE (a)-[:MENTIONS {promoted_at: r.at}]->(e)",
     "UNWIND $tagged AS r MATCH (a:Note {key: r.note}), (t:Tag {name: r.tag}) CREATE (a)-[:TAGGED {promoted_at: r.at}]->(t)",
+    // Promoted again: back from the archive. Gone from the vault: archived,
+    // never deleted.
+    "MATCH (n:Note) WHERE n.key IN $all AND n.archived_at IS NOT NULL REMOVE n.archived_at",
+    "MATCH (n:Note {vault: $vault}) WHERE n.archived_at IS NULL AND NOT n.source_id IN $ids \
+     SET n.archived_at = $now",
 ];
 
-/// Write `staged` into an empty Relate store at `db`.
-pub fn write_staging(relate_bin: &Path, db: &Path, staged: &Staged) -> Result<(), MemoryError> {
-    let relate = Relate::new(relate_bin, db);
-    relate.transaction(CONSTRAINTS, &params! {})?;
-    relate.transaction(
-        STAGE,
+/// Promote `staged` into the memory store, in one transaction: new and
+/// older notes are written, notes whose stored copy is newer are kept,
+/// the vault's notes that left it (not in `vault_ids`) are archived.
+/// Returns what it did.
+pub fn apply(
+    store: &MemoryStore,
+    staged: &Staged,
+    vault: &str,
+    vault_ids: &[String],
+    now: &str,
+) -> Result<Plan, MemoryError> {
+    let plan = plan(Some(store.relate()), staged, vault, vault_ids)?;
+    let kept: BTreeSet<&str> = plan.kept_newer.iter().map(String::as_str).collect();
+    let rewritten = |rows: &[Value], from: &str| -> Vec<Value> {
+        rows.iter()
+            .filter(|r| !kept.contains(r[from].as_str().unwrap_or_default()))
+            .cloned()
+            .collect()
+    };
+    let keys: Vec<&String> = plan.new.iter().chain(&plan.updated).collect();
+    store.write(
+        APPLY,
         &params! {
-            "notes" => staged.notes,
+            "notes" => rewritten(&staged.notes, "key"),
             "entities" => staged.entities,
             "tags" => staged.tags,
-            "links" => staged.links,
-            "abouts" => staged.abouts,
-            "mentions" => staged.mentions,
-            "tagged" => staged.tagged,
+            "keys" => keys,
+            "links" => rewritten(&staged.links, "from"),
+            "abouts" => rewritten(&staged.abouts, "note"),
+            "mentions" => rewritten(&staged.mentions, "note"),
+            "tagged" => rewritten(&staged.tagged, "note"),
+            "all" => staged.keys(),
+            "vault" => vault,
+            "ids" => vault_ids,
+            "now" => now,
         },
     )?;
-    Ok(())
-}
-
-/// Run `relate push` from the staging store into Neo4j. Notes are replaced
-/// whole (a body no longer promoted goes); entities and tags only gain
-/// properties, since other vaults share them. Returns relate's JSON report.
-pub fn push(
-    relate_bin: &Path,
-    db: &Path,
-    env: &Neo4jEnv,
-    dry_run: bool,
-) -> Result<Value, MemoryError> {
-    let origin = env.query_api_origin()?;
-    let relate_bin = &monk_graph::program(relate_bin);
-    let mut cmd = Command::new(relate_bin);
-    monk_core::process::no_console(&mut cmd)
-        .arg("push")
-        .arg("--to")
-        .arg(&origin)
-        .arg("--database")
-        .arg(db)
-        .args([
-            "--updated-at",
-            "updated_at",
-            "--nodes-update",
-            "Note=replace",
-            "--json",
-        ])
-        .env("NEO4J_USERNAME", &env.username)
-        .env("NEO4J_PASSWORD", &env.password)
-        .env("NEO4J_DATABASE", &env.database)
-        .env_remove("NEO4J_URI");
-    if dry_run {
-        cmd.arg("--dry-run");
-    }
-    let out = cmd.output().map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound {
-            MemoryError::Graph(monk_graph::GraphError::NotInstalled(
-                relate_bin.to_path_buf(),
-            ))
-        } else {
-            MemoryError::Push(e.to_string())
-        }
-    })?;
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let report: Option<Value> = stdout
-        .lines()
-        .rev()
-        .find(|l| l.trim_start().starts_with('{'))
-        .and_then(|l| serde_json::from_str(l).ok())
-        .or_else(|| serde_json::from_str(&stdout).ok());
-    if !out.status.success() {
-        let why = report
-            .as_ref()
-            .and_then(|r| r.get("error"))
-            .map(|e| match e.get("message").and_then(Value::as_str) {
-                Some(m) => m.to_owned(),
-                None => e.to_string(),
-            })
-            .unwrap_or_else(|| {
-                let err = String::from_utf8_lossy(&out.stderr);
-                let err = err.trim();
-                if err.is_empty() {
-                    stdout.trim().to_owned()
-                } else {
-                    err.to_owned()
-                }
-            });
-        return Err(MemoryError::Push(why));
-    }
-    Ok(report.unwrap_or(Value::Null))
-}
-
-/// What a promotion did.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Outcome {
-    /// `relate push`'s report (its plan, for a dry run).
-    pub report: Value,
-    /// Relationships of the pushed notes that they no longer have.
-    pub dropped: u64,
-    /// Notes of this vault that have left it, marked `archived_at` now.
-    pub archived: u64,
-}
-
-/// Stage `staged` in a scratch store under `<vault>/.monk/`, push it, and
-/// (unless `dry_run`) reconcile. `vault_ids` are every note id the vault
-/// has now; a promoted note not among them is archived.
-#[allow(clippy::too_many_arguments)]
-pub fn execute(
-    relate_bin: &Path,
-    vault_root: &Path,
-    env: &Neo4jEnv,
-    api: &QueryApi,
-    vault: &str,
-    staged: &Staged,
-    vault_ids: &[String],
-    now: &str,
-    dry_run: bool,
-) -> Result<Outcome, MemoryError> {
-    let monk_dir = vault_root.join(monk_core::MONK_DIR);
-    let scratch = tempfile::Builder::new()
-        .prefix("memory-staging-")
-        .tempdir_in(&monk_dir)
-        .map_err(|source| MemoryError::Io {
-            path: monk_dir.clone(),
-            source,
-        })?;
-    let db = scratch.path().join("store");
-    write_staging(relate_bin, &db, staged)?;
-    if dry_run {
-        let report = push(relate_bin, &db, env, true)?;
-        return Ok(Outcome {
-            report,
-            dropped: 0,
-            archived: 0,
-        });
-    }
-    ensure_schema(api)?;
-    let report = push(relate_bin, &db, env, false)?;
-    let (dropped, archived) = reconcile(api, vault, &staged.keys(), vault_ids, now)?;
-    Ok(Outcome {
-        report,
-        dropped,
-        archived,
-    })
-}
-
-/// Make Neo4j ready for promotions: the constraints `relate push` merges on.
-pub fn ensure_schema(api: &QueryApi) -> Result<(), MemoryError> {
-    for c in CONSTRAINTS {
-        api.run(c, &json!({}), false)?;
-    }
-    Ok(())
-}
-
-/// After a push: drop the relationships of the pushed notes that this run
-/// did not write (links removed from the note), mark the vault's notes
-/// that left it as archived, and unmark the ones pushed again. Returns
-/// `(links dropped, notes archived)`.
-pub fn reconcile(
-    api: &QueryApi,
-    vault: &str,
-    pushed: &[String],
-    vault_ids: &[String],
-    now: &str,
-) -> Result<(u64, u64), MemoryError> {
-    let count = |rows: crate::Rows| {
-        rows.values
-            .first()
-            .and_then(|r| r.first())
-            .and_then(Value::as_u64)
-            .unwrap_or(0)
-    };
-    let dropped = count(api.run(
-        "MATCH (n:Note)-[r:LINKS_TO|ABOUT|MENTIONS|TAGGED]->() \
-         WHERE n.key IN $keys AND coalesce(r.promoted_at, '') <> $now \
-         DELETE r RETURN count(r) AS n",
-        &json!({ "keys": pushed, "now": now }),
-        false,
-    )?);
-    api.run(
-        "MATCH (n:Note) WHERE n.key IN $keys AND n.archived_at IS NOT NULL REMOVE n.archived_at",
-        &json!({ "keys": pushed }),
-        false,
-    )?;
-    let archived = count(api.run(
-        "MATCH (n:Note {vault: $vault}) \
-         WHERE n.archived_at IS NULL AND NOT n.source_id IN $ids \
-         SET n.archived_at = $now RETURN count(n) AS n",
-        &json!({ "vault": vault, "ids": vault_ids, "now": now }),
-        false,
-    )?);
-    Ok((dropped, archived))
-}
-
-/// `monk memory status`: what long-term memory holds, per vault.
-pub fn status(api: &QueryApi) -> Result<crate::Rows, MemoryError> {
-    api.run(
-        "MATCH (n:Note) WHERE n.vault IS NOT NULL \
-         RETURN n.vault AS vault, count(n) AS notes, count(n.archived_at) AS archived, \
-                max(n.promoted_at) AS last_promoted \
-         ORDER BY vault",
-        &json!({}),
-        true,
-    )
+    Ok(plan)
 }
 
 #[cfg(test)]
@@ -572,6 +547,42 @@ mod tests {
     }
 
     #[test]
+    fn identifiers_key_entities_across_vaults() {
+        let mut a = note("Sources/Sleep", &[], Some("Source"), &[]);
+        a.props.push(monk_core::Property {
+            key: "doi".into(),
+            ty: monk_core::PropType::Text,
+            source: monk_core::TypeSource::Type,
+            value: json!("https://doi.org/10.1038/NATURE04286"),
+            valid: true,
+            relation: None,
+        });
+        // Another vault, another title, the same DOI.
+        let mut b = note("Papers/Stickgold 2005", &[], Some("Paper"), &[]);
+        b.props.push(monk_core::Property {
+            key: "DOI".into(),
+            ty: monk_core::PropType::Text,
+            source: monk_core::TypeSource::Inferred,
+            value: json!("10.1038/nature04286"),
+            valid: true,
+            relation: None,
+        });
+        assert_eq!(entity_of(&a).unwrap().0, "doi:10.1038/nature04286");
+        assert_eq!(entity_of(&a).unwrap().0, entity_of(&b).unwrap().0);
+        // A malformed id is not a key: the title is.
+        let mut c = note("Concepts/Sleep", &[], Some("Concept"), &[]);
+        c.props.push(monk_core::Property {
+            key: "wikidata".into(),
+            ty: monk_core::PropType::Text,
+            source: monk_core::TypeSource::Type,
+            value: json!("sleep"),
+            valid: true,
+            relation: None,
+        });
+        assert_eq!(entity_of(&c).unwrap().0, "concept:sleep");
+    }
+
+    #[test]
     fn entity_key_property_wins() {
         let mut jane = note("People/Jane Doe", &[], Some("Person"), &[]);
         jane.props.push(monk_core::Property {
@@ -580,6 +591,7 @@ mod tests {
             source: monk_core::TypeSource::Inferred,
             value: json!("Person:J.  Doe"),
             valid: true,
+            relation: None,
         });
         assert_eq!(entity_of(&jane).unwrap().0, "person:j. doe");
     }

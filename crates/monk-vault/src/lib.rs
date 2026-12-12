@@ -7,6 +7,7 @@
 pub mod attachments;
 pub mod base;
 pub mod canvas;
+pub mod cite;
 pub mod compose;
 pub mod conflicts;
 pub mod content;
@@ -19,6 +20,7 @@ pub mod frontmatter;
 pub mod history;
 pub mod import;
 pub mod mentions;
+pub mod packs;
 mod parse;
 pub mod periodic;
 pub mod project;
@@ -42,8 +44,10 @@ pub use files::{MovePlan, TrashEntry};
 pub use fix::{FixPlan, FixSkip};
 pub use parse::{base_blocks, parse_note, percent_decode, percent_encode_path};
 pub use project::MAX_PROJECT_FILES;
-pub use resolve::{FileIndex, ResolvedLink, Resolver, Target, is_attachment, link_key, name_keys};
-pub use types::{CheckIssue, OBSIDIAN_TYPES, PropDef, Schema, TypeDef};
+pub use resolve::{
+    FileIndex, ResolvedLink, Resolver, Target, citekey, is_attachment, link_key, name_keys,
+};
+pub use types::{CheckIssue, OBSIDIAN_TYPES, PropDef, Relation, Schema, TypeDef};
 pub use watch::{Batch, Debounce, VaultWatcher, WatchError};
 
 /// Directories never scanned: Monk's own state, other apps' state, VCS.

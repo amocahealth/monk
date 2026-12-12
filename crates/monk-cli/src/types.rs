@@ -7,8 +7,9 @@ use anyhow::{Result, bail};
 use clap::ValueEnum;
 use monk_core::{Config, Note};
 use monk_graph::Relate;
-use monk_vault::Vault;
+use monk_vault::packs::{self, Pack, PackFileState};
 use monk_vault::types::type_counts;
+use monk_vault::{Applied, Vault};
 use serde_json::json;
 
 use super::{print_hunks, reindex};
@@ -96,12 +97,75 @@ pub(crate) fn types(root: &Path, format: ReportFormat) -> Result<()> {
             if p.required {
                 ty.push_str(", required");
             }
+            if let Some(r) = p.relation {
+                ty.push_str(&format!(", {r}"));
+            }
             println!("  {:width$}  {ty}", p.name);
         }
     }
     for issue in &schema.issues {
         eprintln!("warning: {}: {}", issue.path, issue.problem);
     }
+    Ok(())
+}
+
+/// The pack called `name`, or the names there are.
+pub(crate) fn find_pack(name: &str) -> Result<&'static Pack> {
+    match packs::pack(name) {
+        Some(p) => Ok(p),
+        None => {
+            let names: Vec<&str> = packs::PACKS.iter().map(|p| p.name).collect();
+            bail!("no type pack {name:?}; there is: {}", names.join(", "))
+        }
+    }
+}
+
+pub(crate) fn packs() {
+    for p in packs::PACKS {
+        println!("{}: {}", p.name, p.description);
+        println!("  {}", p.type_names().join(", "));
+    }
+}
+
+pub(crate) fn add_pack(root: &Path, relate: &Relate, name: &str, apply: bool) -> Result<()> {
+    let pack = find_pack(name)?;
+    let vault = Vault::open(root)?;
+    let plan = vault.plan_pack(pack)?;
+    let mut present = 0;
+    for f in &plan.files {
+        match f.state {
+            PackFileState::Create => println!("create {}", f.path),
+            PackFileState::Kept => println!("keep   {} (the vault's own differs)", f.path),
+            PackFileState::Present => present += 1,
+        }
+    }
+    if present > 0 {
+        println!("{present} file(s) already there");
+    }
+    if let Some((_, old, new)) = &plan.types_json {
+        println!("{}", monk_vault::OBSIDIAN_TYPES);
+        print_hunks(&monk_vault::diff::line_diff(old, new));
+    }
+    if plan.is_empty() {
+        println!("the {} pack is already in this vault", pack.name);
+        return Ok(());
+    }
+    if !apply {
+        println!("run again with --apply to add it");
+        return Ok(());
+    }
+    let mut written = 0;
+    for (file, applied) in vault.apply_pack(&plan)? {
+        match applied {
+            Applied::Written => written += 1,
+            Applied::Skipped(why) => eprintln!("skipped {file}: {why}"),
+        }
+    }
+    println!(
+        "added {written} file(s); new types: {} (`monk new Claim \"...\"`)",
+        pack.type_names().join(", ")
+    );
+    reindex(&vault, relate);
     Ok(())
 }
 

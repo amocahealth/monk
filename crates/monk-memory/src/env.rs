@@ -127,23 +127,30 @@ impl Neo4jEnv {
         }
     }
 
-    /// Refuse a Neo4j that is not on this machine unless allowed.
-    pub fn check_local(&self, allow_remote: bool) -> Result<(), MemoryError> {
-        if allow_remote {
+    /// Refuse a Neo4j that Monk must not send credentials and notes to:
+    /// one on another machine when `allow_remote` is off, and any on
+    /// another machine reached in plaintext (`bolt://`, `neo4j://`,
+    /// `http://`). A remote backup takes `neo4j+s://`, `bolt+s://` or
+    /// `https://`.
+    pub fn check_transport(&self, allow_remote: bool) -> Result<(), MemoryError> {
+        let origin = self.query_api_origin()?;
+        if monk_core::net::is_loopback_url(&origin) {
             return Ok(());
         }
-        let origin = self.query_api_origin()?;
         let host = monk_core::net::url_host(&origin)
             .unwrap_or(&origin)
             .to_owned();
-        let local = monk_core::net::is_loopback_url(&origin);
-        if local {
-            Ok(())
-        } else {
-            Err(MemoryError::Refused(format!(
-                "Neo4j at {host} is not on this machine; set [memory] allow_remote = true to use it"
-            )))
+        if !allow_remote {
+            return Err(MemoryError::Refused(format!(
+                "Neo4j at {host} is not on this machine; set [memory] allow_remote = true to back up to it"
+            )));
         }
+        if !origin.starts_with("https://") {
+            return Err(MemoryError::Refused(format!(
+                "Neo4j at {host} would be reached in plaintext; use neo4j+s://, bolt+s:// or https:// for a server on another machine"
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -181,12 +188,21 @@ mod tests {
             ),
             ("neo4j", "pw", "neo4j")
         );
-        assert!(e.check_local(false).is_ok());
+        assert!(e.check_transport(false).is_ok());
         assert!(!format!("{e:?}").contains("pw"));
         let e = env("NEO4J_URI=neo4j+s://db.example.org\nNEO4J_PASSWORD=x");
         assert_eq!(e.query_api_origin().unwrap(), "https://db.example.org:7473");
-        assert!(matches!(e.check_local(false), Err(MemoryError::Refused(_))));
-        assert!(e.check_local(true).is_ok());
+        assert!(matches!(
+            e.check_transport(false),
+            Err(MemoryError::Refused(_))
+        ));
+        assert!(e.check_transport(true).is_ok());
+        // Plaintext off this machine is refused even when remote is allowed.
+        let e = env("NEO4J_URI=bolt://db.example.org:7687\nNEO4J_PASSWORD=x");
+        assert!(matches!(
+            e.check_transport(true),
+            Err(MemoryError::Refused(_))
+        ));
         let e = env("NEO4J_URI=bolt://localhost:17687\nNEO4J_PASSWORD=x");
         assert!(e.query_api_origin().is_err());
         let e = env(
@@ -194,7 +210,7 @@ mod tests {
         );
         assert_eq!(e.query_api_origin().unwrap(), "http://localhost:17474");
         let e = env("NEO4J_URI=http://[::1]:7474\nNEO4J_PASSWORD=x");
-        assert!(e.check_local(false).is_ok());
+        assert!(e.check_transport(false).is_ok());
         assert!(Neo4jEnv::from_pairs("NEO4J_URI=bolt://x", |_| None).is_err());
         let over = Neo4jEnv::from_pairs("NEO4J_URI=bolt://a\nNEO4J_PASSWORD=f", |k| {
             (k == "NEO4J_PASSWORD").then(|| "p".into())

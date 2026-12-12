@@ -9,13 +9,16 @@
 pub mod ai;
 pub mod appearance;
 pub mod assets;
+pub mod bridges;
 pub mod canvas;
 mod capture;
 pub mod chat;
 pub mod code;
 pub mod commands;
 pub mod deeplink;
+pub mod discourse;
 pub mod embed;
+pub mod examples;
 pub mod graph;
 pub mod grep;
 pub mod handoff;
@@ -27,6 +30,7 @@ pub mod pdf;
 pub mod project;
 pub mod props;
 pub mod recent;
+pub mod research;
 pub mod settings;
 pub mod sglang;
 pub mod snippets;
@@ -144,6 +148,19 @@ pub struct Initialized {
     pub welcome: bool,
 }
 
+/// [`init_vault`], then the research type pack's files (docs/research.md):
+/// only new files, so a vault that has its own `Source` type keeps it.
+pub fn init_research_vault(path: &Path) -> Result<(), AppError> {
+    init_vault(path)?;
+    let vault = monk_vault::Vault::open(path)?;
+    let pack = monk_vault::packs::pack("research")
+        .ok_or_else(|| AppError::Invalid("the research pack is missing".into()))?;
+    for op in vault.plan_pack(pack)?.ops() {
+        vault.apply_op(&op)?;
+    }
+    Ok(())
+}
+
 /// Make `path` a Monk vault: `.monk/config.toml` with the defaults, and a
 /// `.monk/.gitignore` for the local state. A folder without notes gets a
 /// `Welcome.md`. Notes already there are left alone.
@@ -167,7 +184,7 @@ pub fn init_vault(path: &Path) -> Result<Initialized, AppError> {
     if !ignore.exists() {
         std::fs::write(
             ignore,
-            "graph/\nviews/\nhistory/\nsite/\nexports/\napp.lock\nsync.lock\ntrash.jsonl\n*.env\n*.serve.json*\n*.tmp\nworkspace.json\n",
+            "graph/\nviews/\nhistory/\nsite/\nexports/\ncache/\napp.lock\nsync.lock\ntrash.jsonl\n*.env\n*.serve.json*\n*.tmp\nworkspace.json\n",
         )
         .map_err(io)?;
     }

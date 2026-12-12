@@ -9,8 +9,10 @@ relate --version                         # tests were written against v1.5.0
 relate telemetry off                     # optional
 ```
 
-Neo4j is needed only for long-term memory work: `docker compose up -d` (see
-[memory.md](memory.md); it must be 2026.x).
+Neo4j is needed only for work on the memory backup (`monk memory
+backup|restore`): `docker compose up -d` (see [memory.md](memory.md); it
+must be 2026.x). Long-term memory itself is a Relate store and needs only
+`relate`.
 
 ## The loop
 
@@ -38,10 +40,12 @@ Tests in `crates/monk-graph/tests/` drive a real `relate` binary in a temp
 directory. Without `relate` on `PATH` they print `skipping:` and pass. CI must
 install `relate` so they actually run.
 
-`crates/monk-memory/tests/memory.rs` also promotes into a real Neo4j when
-`MONK_TEST_NEO4J_ENV` names a dotenv file (`NEO4J_URI`, `NEO4J_PASSWORD`,
-optionally `NEO4J_HTTP_URI`) for a **scratch** server; otherwise it prints
-`skipping:`. It deletes the nodes it writes, but never point it at a
+`crates/monk-memory/tests/memory.rs` promotes two vaults into a memory
+store in a temporary folder with `relate`, and also backs up into and
+restores from a real Neo4j when `MONK_TEST_NEO4J_ENV` names a dotenv file
+(`NEO4J_URI`, `NEO4J_PASSWORD`, optionally `NEO4J_HTTP_URI`) for a
+**scratch** server; otherwise that test prints `skipping:`. Say so when you
+report results: a skipped backup test has not passed. It deletes the nodes it writes, but never point it at a
 database you care about.
 
 `crates/monk-embed/tests/model.rs` loads the real embedding model when
@@ -124,7 +128,7 @@ not change pick up the new reading too.
    with a test.
 2. Add the subcommand in `crates/monk-cli/src/main.rs`; it should only parse
    arguments and print.
-3. Document it in `docs/cli.md` and in the README's command table.
+3. Document it in `docs/cli.md` and in the command table in `docs/commands.md`.
 
 ## Relate tips
 

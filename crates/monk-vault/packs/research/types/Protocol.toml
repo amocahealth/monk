@@ -1,0 +1,10 @@
+# A method written so that it can be repeated, with its version.
+folder = "Protocols"
+template = "{{templates}}/Research/Protocol.md"
+icon = "list-checks"
+
+[properties]
+version = "text"
+url = "text"
+sources = { type = "link", multiple = true, relation = "CITES" }
+fields = { type = "link", multiple = true, relation = "IN_FIELD" }

@@ -28,6 +28,9 @@ pub(crate) fn path(name: &str) -> &'static str {
         "sidebar-right" => "M4 5h16v14H4z M15 5v14",
         "chevron-down" => "M6 9l6 6 6-6",
         "half" => "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 3v18",
+        "library" => "M5 4h3v16H5z M10 4h3v16h-3z M15.2 4.6l2.9-.8 3.6 15.5-2.9.8z",
+        "scale" => "M12 4v16 M7 20h10 M5 8h14 M5 8l-3 7h6z M19 8l-3 7h6z",
+        "bridge" => "M3 17h18 M3 11h18 M5 11v6 M19 11v6 M5 11c2-4 12-4 14 0 M10 11v6 M14 11v6",
         _ => "",
     }
 }

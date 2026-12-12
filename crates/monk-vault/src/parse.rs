@@ -428,6 +428,20 @@ fn extract_links(prose: &str, frontmatter: &Value) -> Vec<Link> {
         );
     }
 
+    // Pandoc citations, `[@key, p. 4]`: links to `@key`, resolved by
+    // citekey; the locator is kept as the link's text.
+    for c in crate::cite::citations(prose) {
+        push_link(
+            &mut links,
+            &format!("@{}", c.key),
+            None,
+            c.locator.as_deref(),
+            LinkKind::Cite,
+            None,
+            None,
+        );
+    }
+
     // Markdown links to attachments: `![alt](img/a.png)`, `[spec](a.pdf)`.
     for cap in ASSET_LINK.captures_iter(prose) {
         let (raw, angle) = match cap.get(2) {
@@ -720,6 +734,18 @@ mod tests {
                 ("sub/Gamma", Some("h"), None, LinkKind::Link),
             ]
         );
+    }
+
+    #[test]
+    fn citations_are_links_to_citekeys() {
+        let n = parse("See [@walker2017, p. 4; @doe2020].\n\n`[@code]`\n\n%%[@hidden]%%\n");
+        let cites: Vec<_> = n
+            .links
+            .iter()
+            .filter(|l| l.kind == LinkKind::Cite)
+            .map(|l| (l.target.as_str(), l.alias.as_deref()))
+            .collect();
+        assert_eq!(cites, [("@walker2017", Some("p. 4")), ("@doe2020", None)]);
     }
 
     #[test]
