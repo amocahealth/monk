@@ -13,41 +13,52 @@ not run (PLAN.md, phase 4.5). Until then, build a package or build from
 source (below). Each tagged version will carry, on the
 [releases page](https://github.com/amocahealth/monk/releases):
 
-- an Ubuntu/Debian `.deb` (amd64);
+- Ubuntu/Debian `.deb` files for amd64 (AMD, Intel) and arm64 (Snapdragon);
 - a macOS `.dmg` (Apple silicon);
-- a Windows installer;
+- Windows installers for x64 and ARM64 (Snapdragon);
 - `SHA256SUMS` for all of them.
 
 Check the download, then install it:
 
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing
-sudo apt install ./monk_*_amd64.deb      # Ubuntu
+sudo apt install ./monk_*_$(dpkg --print-architecture).deb    # Ubuntu
 ```
 
-On macOS open the `.dmg`; on Windows run the installer. Platform notes:
+On macOS, open the `.dmg`; on Windows, run the installer. Platform notes:
 [app.md](app.md#install-on-ubuntu),
 [macOS and Windows](app.md#install-on-macos-and-windows).
 
 ## Build a package yourself
 
-`scripts/package.sh` builds the package for the machine it runs on. It needs
-`relate` on `PATH`, plus `cargo-deb` on Linux or `cargo-packager` elsewhere.
-On Ubuntu:
+[`build/`](../build/README.md) has one folder per system. Each has a
+`deps` script, which installs the tools once, and a `build` script, which
+makes the package. Each package is built on the machine, and CPU
+architecture, it is for:
+
+| System | CPU | Commands |
+|---|---|---|
+| CachyOS, Arch Linux | x86_64 (AMD, Intel) | `build/arch/deps.sh && build/arch/build.sh --cachyos` |
+| Arch Linux ARM | aarch64 (Snapdragon) | `build/arch/deps.sh && build/arch/build.sh` |
+| Ubuntu 22.04+, Debian 12+ | amd64 or arm64 | `build/ubuntu/deps.sh && build/ubuntu/build.sh` |
+| Windows 10/11 | x64 or ARM64 | `pwsh -File build\windows\deps.ps1`, then `pwsh -File build\windows\build.ps1` |
+| macOS | Apple silicon or Intel | `build/macos/build.sh` |
+
+Then install what it built:
 
 ```bash
-scripts/package.sh
-sudo apt install ./target/debian/monk_*_amd64.deb
+sudo pacman -U target/arch/monk-*-$(uname -m).pkg.tar.zst                      # CachyOS, Arch
+sudo apt install ./target/debian/monk_*_$(dpkg --print-architecture).deb       # Ubuntu
 ```
 
-On Arch Linux or CachyOS, `scripts/package-arch.sh` builds a pacman package.
-`--cachyos` makes an x86-64-v3/v4 build
-([app.md](app.md#install-on-arch-linux-and-cachyos)):
+On Windows, run `target\packages\monk-app_<version>_<arch>-setup.exe`.
 
-```bash
-scripts/package-arch.sh --cachyos
-sudo pacman -U target/arch/monk-*.pkg.tar.zst
-```
+`--cpu` (`-Cpu` on Windows) tunes a package for one CPU family, for
+example `znver5` for AMD Ryzen 9000 or `oryon-1` for Snapdragon X. A tuned
+package does not run on older CPUs
+([CPU tuning](../build/README.md#cpu-tuning)). On Windows on ARM, the
+bundled Relate is the x64 build, run under emulation: Relate has no ARM64
+build for Windows ([ADR 0037](adr/0037-arm64-packages.md)).
 
 ## From source
 

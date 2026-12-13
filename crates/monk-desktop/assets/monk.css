@@ -481,6 +481,12 @@ kbd {
 /* Vaults: the welcome screen and the switcher. */
 .welcome { max-width: 620px; margin: 10vh auto; padding: 0 20px; display: flex; flex-direction: column; gap: 14px; }
 .welcome h1 { font-size: 34px; margin: 0; color: var(--inline-title-color); text-shadow: var(--monk-heading-glow); }
+/* Monk's symbol beside the name (docs/brand): a complete circle in the
+   accent colour, the graph inside it a little fainter. */
+.welcome-brand { display: flex; align-items: center; gap: 14px; }
+.monk-mark { width: 52px; height: 52px; flex: none; color: var(--monk-accent); fill: currentColor; }
+.monk-mark-ring { fill: none; stroke: currentColor; stroke-width: 16; }
+.monk-mark-graph { fill: none; stroke: currentColor; stroke-width: 5; stroke-linejoin: round; stroke-opacity: 0.7; }
 .notice { border: 1px solid var(--monk-danger); color: var(--monk-danger); border-radius: var(--monk-radius); padding: 8px 10px; }
 .vaults { display: flex; flex-direction: column; gap: 6px; }
 /* GitHub accounts (docs/github.md): the switcher and the status bar chip. */

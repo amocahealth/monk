@@ -46,6 +46,23 @@ pub(crate) fn path(name: &str) -> &'static str {
     }
 }
 
+/// Monk's symbol, a complete circle with its graph inside, in one colour:
+/// the shapes of `docs/brand/monk-glyph-mono.svg`. It takes the text colour,
+/// which the stylesheet sets to the theme's accent (`.monk-mark`).
+/// Decorative: the heading beside it names the app.
+#[component]
+pub(crate) fn MonkMark() -> Element {
+    rsx! {
+        svg { class: "monk-mark", view_box: "44 44 168 168", "aria-hidden": "true",
+            circle { class: "monk-mark-ring", cx: "128", cy: "128", r: "68" }
+            path { class: "monk-mark-graph", d: "M 128 96 L 155.71 144 L 100.29 144 Z" }
+            circle { cx: "128", cy: "96", r: "11" }
+            circle { cx: "155.71", cy: "144", r: "11" }
+            circle { cx: "100.29", cy: "144", r: "11" }
+        }
+    }
+}
+
 /// Icon `name`, hidden from screen readers (the button beside it is named).
 #[component]
 pub(crate) fn Icon(name: &'static str, #[props(default)] class: &'static str) -> Element {

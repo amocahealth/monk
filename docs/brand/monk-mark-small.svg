@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Monk</title>
+  <desc>The Monk app icon simplified for 16 to 32 pixels: a heavy, complete cyan-to-marine circle on a navy rounded square, with one node at its centre.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#13273f"/>
+      <stop offset="1" stop-color="#07111c"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="0.15" y1="0.1" x2="0.85" y2="0.95">
+      <stop offset="0" stop-color="#6fd3f7"/>
+      <stop offset="0.55" stop-color="#3a9fe0"/>
+      <stop offset="1" stop-color="#1f6cc2"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
+  <circle cx="128" cy="128" r="74" fill="none" stroke="url(#ink)" stroke-width="28"/>
+  <circle cx="128" cy="128" r="24" fill="#e8f8ff"/>
+</svg>

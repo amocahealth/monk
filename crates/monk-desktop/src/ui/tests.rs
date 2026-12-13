@@ -494,6 +494,10 @@ fn the_welcome_screen_lists_recent_vaults_and_says_why() {
         .with_root_context(vaults::RecentStore(recent));
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom);
+    // Monk's symbol beside the name, hidden from screen readers.
+    assert!(html.contains("class=\"welcome-brand\""));
+    assert!(html.contains("class=\"monk-mark\"") && html.contains("viewBox=\"44 44 168 168\""));
+    assert!(html.contains("class=\"monk-mark-ring\""), "the circle");
     assert!(html.contains("Notes") && html.contains(">Open<"));
     assert!(html.contains("moved or deleted"), "a vault that is gone");
     assert!(html.contains("Make it a vault"));

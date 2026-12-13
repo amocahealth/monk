@@ -1,25 +1,26 @@
 # Monk by AMOCA Inc. Copyright (c) 2026 AMOCA Inc. All rights reserved.
 #
-# Arch Linux and CachyOS package, built from this checkout by
-# scripts/package-arch.sh (docs/development.md, "Packaging"). Not for the
-# AUR: there is no source tarball, makepkg builds the working tree.
+# Arch Linux, CachyOS and Arch Linux ARM package, built from this checkout
+# by build/arch/build.sh (build/arch/README.md). Not for the AUR: there is
+# no source tarball, makepkg builds the working tree.
 #
 #   MONK_ROOT   the repository root (set by the script)
-#   MONK_MARCH  the CPU baseline: x86-64 for Arch (default), x86-64-v3 or
-#               x86-64-v4 for CachyOS's optimised repositories
+#   MONK_CPU    rustc's target-cpu: x86-64 (default on x86_64), x86-64-v3,
+#               x86-64-v4, znver4, znver5; generic (default on aarch64),
+#               oryon-1 (Snapdragon X); or native
 #   MONK_RELATE 1 when target/release/bundled/relate is staged (ADR 0017)
 
-_root=${MONK_ROOT:?set MONK_ROOT to the repository root, or run scripts/package-arch.sh}
+_root=${MONK_ROOT:?set MONK_ROOT to the repository root, or run build/arch/build.sh}
 pkgname=monk
 # The workspace version, so the package never disagrees with `monk --version`.
 pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/Cargo.toml" | head -n1)
 pkgrel=1
-_march=${MONK_MARCH:-x86-64}
-pkgdesc="A local-first second brain over a folder of Markdown notes, by AMOCA Inc. ($_march)"
-arch=('x86_64')
-url='https://github.com/amocahealth/monk-note'
+if [ "$CARCH" = aarch64 ]; then _cpu=${MONK_CPU:-generic}; else _cpu=${MONK_CPU:-x86-64}; fi
+pkgdesc="A local-first second brain over a folder of Markdown notes, by AMOCA Inc. ($_cpu)"
+arch=('x86_64' 'aarch64')
+url='https://github.com/amocahealth/monk'
 license=('LicenseRef-Proprietary')
-depends=('gcc-libs' 'glibc' 'gtk3' 'webkit2gtk-4.1' 'xdotool' 'hicolor-icon-theme')
+depends=('gcc-libs' 'glibc' 'gtk3' 'webkit2gtk-4.1' 'xdotool' 'openssl' 'hicolor-icon-theme')
 makedepends=('cargo')
 optdepends=(
   'libayatana-appindicator: tray icon'
@@ -30,22 +31,27 @@ optdepends=(
 # LTO flags and debug package are not wanted.
 options=('!lto' '!debug')
 
+_target() { echo "$_root/target/arch-$CARCH-$_cpu"; }
+
 build() {
   cd "$_root"
-  # CachyOS sets target-cpu=native; a package must run on its baseline.
-  export RUSTFLAGS="-C opt-level=3 -C target-cpu=$_march"
-  export CARGO_TARGET_DIR="$_root/target/arch-$_march"
+  # CachyOS's makepkg.conf sets target-cpu=native; a package runs on the
+  # CPU it names instead.
+  export RUSTFLAGS="-C opt-level=3 -C target-cpu=$_cpu"
+  export CARGO_TARGET_DIR
+  CARGO_TARGET_DIR=$(_target)
   cargo build --release --locked -p monk-cli -p monk-desktop
 }
 
 check() {
   cd "$_root"
-  "$_root/target/arch-$_march/release/monk" --version | grep -q 'AMOCA Inc.'
+  "$(_target)/release/monk" --version | grep -q 'AMOCA Inc.'
 }
 
 package() {
   cd "$_root"
-  local out="$_root/target/arch-$_march/release"
+  local out
+  out="$(_target)/release"
   local pk=crates/monk-desktop/packaging
   install -Dm755 "$out/monk" "$pkgdir/usr/bin/monk"
   install -Dm755 "$out/monk-app" "$pkgdir/usr/bin/monk-app"
@@ -55,7 +61,7 @@ package() {
     install -Dm644 "$pk/licenses/Apache-2.0.txt" "$pkgdir/usr/share/licenses/monk/relate-LICENSE"
   fi
   install -Dm644 "$pk/linux/monk.desktop" "$pkgdir/usr/share/applications/monk.desktop"
-  install -Dm644 "$pk/icons/monk.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/monk.svg"
+  install -Dm644 docs/brand/monk-mark.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/monk.svg"
   local size
   for size in 16 24 32 48 64 128 256 512; do
     install -Dm644 "$pk/icons/hicolor/${size}x${size}/apps/monk.png" \

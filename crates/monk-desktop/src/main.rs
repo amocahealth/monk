@@ -32,7 +32,7 @@ use monk_core::find_vault_root;
 use crate::session::{OpenError, Session};
 use crate::ui::vaults::RecentStore;
 
-/// The app icon (window and tray), drawn by `packaging/icons/render.py`;
+/// The app icon (window and tray), rendered by `packaging/icons/render.sh`;
 /// packages install the same design as the desktop entry's icon.
 pub const APP_ICON: &[u8] = include_bytes!("../packaging/icons/hicolor/64x64/apps/monk.png");
 

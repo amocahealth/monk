@@ -9,14 +9,16 @@ in the system webview. The page loads nothing from the network.
 
 ## Install on Ubuntu
 
-A release's `monk_<version>-1_amd64.deb` installs on Ubuntu 22.04+ (and
-Debian 12+) on amd64: `sudo apt install ./monk_*_amd64.deb`. To build it
-yourself:
+A release's `.deb` installs on Ubuntu 22.04+ (and Debian 12+), on amd64
+(AMD, Intel) or arm64 (Snapdragon):
+`sudo apt install ./monk_*_$(dpkg --print-architecture).deb`. To build it
+yourself, on the architecture you will install it on
+([build/ubuntu](../build/ubuntu/README.md)):
 
 ```bash
-cargo install cargo-deb --locked            # once
-scripts/package-deb.sh                      # builds target/debian/monk_<version>-1_amd64.deb
-sudo apt install ./target/debian/monk_*_amd64.deb
+build/ubuntu/deps.sh                        # once: apt libraries, rustup, cargo-deb, relate
+build/ubuntu/build.sh                       # builds target/debian/monk_<version>-1_<arch>.deb
+sudo apt install ./target/debian/monk_*_$(dpkg --print-architecture).deb
 ```
 
 It puts `monk-app` and `monk` in `/usr/bin`, Monk in the app grid with its
@@ -28,23 +30,27 @@ recommends `libayatana-appindicator3-1` for the tray icon. Remove it with
 `sudo apt remove monk`; vaults are never touched.
 
 Building the package needs `cargo-deb`, `dpkg-dev` (for `dpkg-shlibdeps`),
-the build libraries below, and a `relate` to bundle: the one on `PATH`, or
-set `RELATE_BIN`. A package depends on the libraries of the Ubuntu release
+the build libraries below, and a `relate` for this architecture to bundle:
+the one on `PATH`, or set `RELATE_BIN`. `deps.sh` installs all of them. A package depends on the libraries of the Ubuntu release
 it was built on, so build on the oldest release you will install it on.
 
 ## Install on Arch Linux and CachyOS
 
-Build the package from a checkout and install it with pacman:
+Build the package from a checkout and install it with pacman
+([build/arch](../build/arch/README.md)). The same scripts build for Arch
+Linux ARM on aarch64 (Snapdragon):
 
 ```bash
-sudo pacman -S --needed base-devel xdotool webkit2gtk-4.1 gtk3
-scripts/package-arch.sh --cachyos     # or with no flag for plain Arch (x86-64)
-sudo pacman -U target/arch/monk-*.pkg.tar.zst
+build/arch/deps.sh                    # once: pacman libraries, rustup, relate
+build/arch/build.sh --cachyos         # or with no flag for plain Arch (x86-64) or Arch Linux ARM
+sudo pacman -U target/arch/monk-*-$(uname -m).pkg.tar.zst
 ```
 
 `--cachyos` builds for the best CPU baseline this machine runs
 (x86-64-v3 or v4), like CachyOS's optimised repositories; the plain build
-runs on any x86-64. The package installs `monk-app`, `monk`, the desktop
+runs on any x86-64 (or any aarch64). `--cpu znver4`, `znver5` (AMD Zen 4
+and 5) or `oryon-1` (Snapdragon X) tune it for one CPU family
+([CPU tuning](../build/README.md#cpu-tuning)). The package installs `monk-app`, `monk`, the desktop
 entry (with `monk://` links) and icons. It bundles `relate` in
 `/usr/lib/monk/` when one is on `PATH` or named by `RELATE_BIN`; without
 one, install Relate so `monk index` and the graph view work. Remove it with
@@ -52,20 +58,26 @@ one, install Relate so `monk index` and the graph view work. Remove it with
 
 ## Install on macOS and Windows
 
-A release carries `Monk_<version>_aarch64.dmg` (Apple silicon) and
-`monk-app_<version>_x64-setup.exe`; on an Intel Mac, build it yourself.
-`scripts/package.sh` builds the package for the machine it runs on, with
-`cargo-packager` (`cargo install cargo-packager --version 0.11.8 --locked`)
-and a `relate` for that platform to bundle (on `PATH`, or `RELATE_BIN`):
+A release carries `Monk_<version>_aarch64.dmg` (Apple silicon), and
+Windows installers for x64 and ARM64 (Snapdragon); on an Intel Mac, build
+it yourself. [`build/macos/build.sh`](../build/macos/README.md) and
+[`build\windows\build.ps1`](../build/windows/README.md) build the package
+for the machine they run on, with `cargo-packager`
+(`cargo install cargo-packager --version 0.11.8 --locked`) and a `relate`
+for that platform to bundle (on `PATH`, or `RELATE_BIN` / `-RelateBin`).
+On Windows, `build\windows\deps.ps1` installs the rest: the MSVC tools,
+LLVM and rustup.
 
 | Platform | Package | Installs |
 |---|---|---|
 | macOS 11+ | `target/packages/Monk_<version>_<arch>.dmg` | `Monk.app`: drag it to Applications |
-| Windows 10+ (from Git Bash) | `target/packages/monk-app_<version>_x64-setup.exe` | `%LOCALAPPDATA%\Monk`, for your user only, with Start menu and desktop shortcuts and an uninstaller |
+| Windows 10+ x64, Windows 11 ARM64 | `target\packages\monk-app_<version>_<arch>-setup.exe` | `%LOCALAPPDATA%\Monk`, for your user only, with Start menu and desktop shortcuts and an uninstaller |
 
 Each holds `monk-app`, `monk` and a copy of Relate in one folder
 (`Monk.app/Contents/MacOS/`, or the install folder), used only when no
-`relate` is on `PATH`. To use the `monk` command in a terminal, put it on
+`relate` is on `PATH`. On Windows ARM64 that Relate is the x64 build, which
+Windows runs under emulation: Relate has no ARM64 build for Windows yet
+([ADR 0037](adr/0037-arm64-packages.md)). To use the `monk` command in a terminal, put it on
 `PATH`:
 
 ```bash

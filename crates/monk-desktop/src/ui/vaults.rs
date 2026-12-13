@@ -71,7 +71,10 @@ pub fn Welcome() -> Element {
     });
     rsx! {
         main { class: "welcome", tabindex: "-1", onkeydown: zoom_keys,
-            h1 { "Monk" }
+            div { class: "welcome-brand",
+                crate::ui::icons::MonkMark {}
+                h1 { "Monk" }
+            }
             p { class: "muted",
                 "A second brain in a folder of Markdown notes, and a code editor for any folder. Pick a vault, open a folder as a project, or make a vault from it."
             }
