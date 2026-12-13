@@ -338,11 +338,15 @@ mod tests {
                 .iter()
                 .any(|v| v.iter().any(|(n, _)| n == name))
         };
-        // Variables a rule sets for its own children.
+        // Variables a rule sets for its own children (a terminal sets its
+        // line height and its 16 colours, `--term-*`).
         let local = ["--callout-color", "--edge", "--gutter", "--sq", "--shade"];
         for use_ in css.split("var(").skip(1) {
             let name = use_.split([',', ')']).next().unwrap().trim();
-            assert!(defined(name) || local.contains(&name), "{name}");
+            assert!(
+                defined(name) || local.contains(&name) || name.starts_with("--term-"),
+                "{name}"
+            );
         }
     }
 

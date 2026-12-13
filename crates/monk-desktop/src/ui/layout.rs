@@ -82,6 +82,12 @@ fn PaneView(index: usize, pane: Pane, active: bool) -> Element {
 
 /// A file's tab title: its name without `.md`.
 fn title(path: &str) -> String {
+    if let Some(id) = monk_app::terminal::id_of_tab(path)
+        && let Some(ui) = try_consume_context::<Ui>()
+        && let Some(t) = ui.terms.read().get(id)
+    {
+        return t.label();
+    }
     if let Some(title) = monk_app::layout::app_tab_title(path) {
         return title.into();
     }
@@ -181,6 +187,10 @@ fn Preview(path: String) -> Element {
     let s = use_context::<Session>();
     let ui = use_context::<Ui>();
     let _ = ui.rev.read();
+    if monk_app::terminal::id_of_tab(&path).is_some() {
+        // A terminal keeps drawing in a pane that is not focused.
+        return rsx! { super::terminal::TerminalTab { tab: path } };
+    }
     if let Some(title) = monk_app::layout::app_tab_title(&path) {
         return rsx! { div { class: "empty", "{title}. Click to show it here." } };
     }

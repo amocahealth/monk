@@ -115,6 +115,71 @@ impl Relate {
         self.run(None, Some(&script), params).map(drop)
     }
 
+    /// Run statements in one transaction and roll it back, whatever they
+    /// did: each statement's rows, in order. Nothing is ever committed, so
+    /// a write can be tried to see what it would change (the VFS
+    /// write-back, docs/vfs.md). Statements are collapsed to one line each,
+    /// as in [`Relate::transaction`]; one that holds a `;` or starts with
+    /// `.` is refused, since the script reader would split it or read it as
+    /// a command.
+    pub fn dry_run(
+        &self,
+        statements: &[&str],
+        params: &Params,
+    ) -> Result<Vec<Vec<Row>>, GraphError> {
+        for s in statements {
+            let t = s.trim();
+            if t.trim_end_matches(';').contains(';') || t.starts_with('.') {
+                return Err(GraphError::Query {
+                    code: "validation_error".into(),
+                    message: "one statement only: no `;` inside it (pass text as $params), and no `.` commands".into(),
+                    retryable: false,
+                });
+            }
+        }
+        if let Some(d) = self.served() {
+            match d.dry_run(statements, params) {
+                Ok(rows) => return Ok(rows),
+                Err(HttpError::Graph(e)) => return Err(e),
+                Err(HttpError::Unreachable) => {}
+            }
+        }
+        let mut script = String::from(".begin\n");
+        for s in statements {
+            let one = s.trim().trim_end_matches(';');
+            script.push_str(&one.split_whitespace().collect::<Vec<_>>().join(" "));
+            script.push_str(";\n");
+        }
+        // No `.commit`: Relate rolls the open transaction back on exit.
+        let out = self.output(None, Some(&script), params, "envelope")?;
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let mut results = Vec::new();
+        for line in stdout.lines().filter(|l| l.starts_with('{')) {
+            let mut v: Map<String, Value> = serde_json::from_str(line)?;
+            if let Some(err) = v.remove("error") {
+                return Err(GraphError::from_envelope(err));
+            }
+            let rows = match v.remove("rows") {
+                Some(Value::Array(rows)) => rows
+                    .into_iter()
+                    .filter_map(|r| match r {
+                        Value::Object(m) => Some(m),
+                        _ => None,
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            results.push(rows);
+        }
+        if results.len() != statements.len() {
+            return Err(GraphError::Failed {
+                status: out.status.code(),
+                stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+            });
+        }
+        Ok(results)
+    }
+
     /// Run authored statements in one transaction through the `relate`
     /// program, exactly as written: unlike [`Relate::transaction`] it keeps
     /// line breaks and spaces, so string literals in a pack's Cypher files
@@ -153,6 +218,37 @@ impl Relate {
         stdin: Option<&str>,
         params: &Params,
     ) -> Result<Vec<Row>, GraphError> {
+        let out = self.output(cypher, stdin, params, "jsonl")?;
+        let stdout = String::from_utf8_lossy(&out.stdout);
+
+        let mut rows = Vec::new();
+        for line in stdout.lines().filter(|l| l.starts_with('{')) {
+            let mut row: Row = serde_json::from_str(line)?;
+            if row.len() == 1
+                && let Some(err) = row.remove("error")
+            {
+                return Err(GraphError::from_envelope(err));
+            }
+            rows.push(row);
+        }
+        if !out.status.success() {
+            return Err(GraphError::Failed {
+                status: out.status.code(),
+                stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+            });
+        }
+        Ok(rows)
+    }
+
+    /// Run `relate query` and wait for it: a statement, or a script on
+    /// stdin, printed in `mode`.
+    fn output(
+        &self,
+        cypher: Option<&str>,
+        stdin: Option<&str>,
+        params: &Params,
+        mode: &str,
+    ) -> Result<std::process::Output, GraphError> {
         let param_dir = tempfile::tempdir()?;
         let mut cmd = Command::new(&self.bin);
         monk_core::process::no_console(&mut cmd);
@@ -162,7 +258,7 @@ impl Relate {
         }
         cmd.arg("--database").arg(&self.db).args([
             "--mode",
-            "jsonl",
+            mode,
             "--no-agent-mode",
             "--max-rows",
             "0",
@@ -195,26 +291,10 @@ impl Relate {
                 .expect("stdin is piped")
                 .write_all(script.as_bytes())?;
         }
+        // The param files must outlive the process.
         let out = child.wait_with_output()?;
-        let stdout = String::from_utf8_lossy(&out.stdout);
-
-        let mut rows = Vec::new();
-        for line in stdout.lines().filter(|l| l.starts_with('{')) {
-            let mut row: Row = serde_json::from_str(line)?;
-            if row.len() == 1
-                && let Some(err) = row.remove("error")
-            {
-                return Err(GraphError::from_envelope(err));
-            }
-            rows.push(row);
-        }
-        if !out.status.success() {
-            return Err(GraphError::Failed {
-                status: out.status.code(),
-                stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-            });
-        }
-        Ok(rows)
+        drop(param_dir);
+        Ok(out)
     }
 
     fn spawn_error(&self, e: std::io::Error) -> GraphError {

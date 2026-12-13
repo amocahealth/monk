@@ -374,6 +374,8 @@ The status line shows *Edited*, *Saving…* or *Saved*.
 | Ctrl/Cmd+Shift+E | Show or hide the left sidebar |
 | Ctrl/Cmd+Shift+R | Show or hide the right panel |
 | Ctrl/Cmd+Shift+A | Agent panel |
+| Ctrl/Cmd+` | Show or hide the terminal panel (opens a shell if it has none) |
+| Ctrl/Cmd+Shift+T | New terminal |
 | Esc | Close a dialog |
 
 These are defaults. `[app.hotkeys]` in `.monk/config.toml` changes them, by
@@ -513,11 +515,15 @@ to the open vault, and the welcome screen's **For research** box adds them
 when it makes a folder a vault.
 
 **The right panel** has eleven panes for the open note:
-- **Backlinks.**
+- **Backlinks**, grouped by what they reach: links to the whole note
+  first, then links to each heading (`[[Note#Heading]]`) in outline order,
+  then links to a heading the note no longer has, marked "no such heading".
 - **Links**: outgoing, including links in properties, and ones to notes not
   created yet.
 - **Mentions**: places that name the note without linking to it.
-- **Outline**: click a heading to go there.
+- **Outline**: click a heading to go there. Its **Rename** button renames
+  the heading and rewrites every `[[Note#Heading]]` and `(Note.md#Heading)`
+  that points at it.
 - **Tags**: click one to search for it.
 - **Bookmarks.**
 - **History**: saved versions. Pick one to see what restoring it would
@@ -531,6 +537,15 @@ when it makes a folder a vault.
   it; a claim's or hypothesis's balance, evidence and provenance; what a
   piece of evidence supports or opposes; what answers a question; a
   concept's ids and bridges; for any other note, its citations.
+
+**Renames keep links true** ([ADR 0034](adr/0034-vfs-native-vault.md)).
+*Rename or move this note* (command palette) takes a new vault path, so
+`Archive/Old idea` moves the note too. Renaming a note or a heading shows
+the plan first: the move and every note whose links are rewritten, as
+diffs. Nothing is written until you apply it, and then each file is
+hash-checked and saved to the history first. When notes were renamed
+outside Monk, *Fix links to notes renamed outside Monk* plans the same
+rewrites for links that still use an old name (like `monk fix-links`).
 
 **The agent panel** (Ctrl/Cmd+Shift+A) is the same agent as `monk ask`,
 with the same tools and limits ([agent.md](agent.md)). Type a question and
@@ -646,6 +661,29 @@ and recent notes above the file list. Bookmarks live in
 - **Links**: a wikilink opens its note. A link to a note that does not exist
   creates it, as in Obsidian. Web links open in the browser.
 
+## Terminals and GitHub
+
+**Terminals** (Ctrl/Cmd+`, or **New terminal**, Ctrl/Cmd+Shift+T) open in
+a panel under the editor, as in VS Code. The panel can be resized,
+maximized and hidden; its programs keep running when it is hidden. Each
+terminal runs a profile: your shell, Claude Code (reviewed or full),
+`monk chat`, or Codex, Gemini CLI, Aider or OpenCode when installed. Run
+several agents at once, each in its own terminal. A hidden terminal that
+rang, ended or went quiet after printing gets a mark (●), and **Next
+terminal that wants you** goes to it. **Move to an editor tab** puts a
+terminal in the editor area, where split panes show several side by side.
+In a project, **New agent in a worktree** gives the agent its own git
+worktree and branch. See [terminal.md](terminal.md).
+
+**GitHub.** The status bar's account chip (`@login`) shows the GitHub
+account this folder uses and opens the switcher: every account the GitHub
+CLI is signed in to, **Use here**, **Make gh's default**, **Commit as this
+account** and **Add account…**. The right panel's **GitHub** pane lists the
+repository's open pull requests and issues (**Import as note** in a vault,
+**Check out** in a project, **In terminal**), publishes a folder that is
+not on GitHub yet, and clones a repository into a new window. See
+[github.md](github.md).
+
 ## Security
 
 The window's Content Security Policy allows only Dioxus's own script and its
@@ -676,8 +714,6 @@ and scheduled in the plans it links:
   language servers ([code-editor.md](code-editor.md));
 - git in the app: status, a sync button and auto-commit while it runs (the
   Git settings page is used by `monk watch` for now);
-- long-term memory in the app: a Memory page in Settings, and promote from
-  a note;
 - PDF highlights made into `Claim` or `Evidence` notes;
 - audio, video, `.ipynb` and data files opened on their own from the file
   list.
@@ -686,8 +722,10 @@ and scheduled in the plans it links:
 
 | Crate | Job |
 |---|---|
-| `monk-app` | Vault state behind the window: scan, saves, views (cell edits, board moves), capture, watching, graph sync, projects and workspace trust (`project.rs`), search and replace across files (`grep.rs`), the language servers (`lsp.rs`) and their settings (`code.rs`), the recent-vault list, deep links and their hand-off to an open window, settings, embeds, typed property fields, the media asset server, tabs and splits, the graph view's query and layout, canvas edits, the research views (`research.rs`, `discourse.rs`, `bridges.rs`) and the built-in research example (`examples.rs`) |
+| `monk-app` | Vault state behind the window: scan, saves, views (cell edits, board moves), capture, watching, graph sync, projects and workspace trust (`project.rs`), search and replace across files (`grep.rs`), the language servers (`lsp.rs`) and their settings (`code.rs`), the recent-vault list, deep links and their hand-off to an open window, settings, embeds, typed property fields, the media asset server, tabs and splits, the graph view's query and layout, canvas edits, the research views (`research.rs`, `discourse.rs`, `bridges.rs`), the built-in research example (`examples.rs`), terminal profiles, worktrees and the saved terminal list (`terminal.rs`), and GitHub accounts, lists, clone, publish and import (`github.rs`) |
+| `monk-term` | Terminal emulation (`alacritty_terminal`), the PTY and its reader thread, screen snapshots, key and mouse encoding, link detection ([terminal.md](terminal.md)). No GUI |
+| `monk-github` | The GitHub CLI: accounts, tokens kept in memory only, per-folder bindings, repositories, pull requests, issues, threads as notes ([github.md](github.md)). No GUI |
 | `monk-editor` | The editor model: blocks, moves, turn into, live-preview rendering, slash menu, triggers, fuzzy matching, tables, Vim keys, the editor engine (`engine/`: rope, cursors, undo, tree-sitter Markdown) and source mode on it (`source.rs`), and the bundled renderers (syntect highlighting, math-core MathML, mermaid-rs-renderer SVG). No GUI |
 | `monk-research` | The research views' logic (citations, imports, lookups, the evidence balance, contradictions, bridges), shared with the CLI ([research.md](research.md)). No GUI |
 | `monk-lsp` | The language server client the app's `lsp.rs` drives ([code-editor.md](code-editor.md#language-servers)). No GUI |
-| `monk-desktop` | The `monk-app` binary: Dioxus components (`ui/`), signals (`state.rs`), actions on them (`actions/`, a module per area), and `bridge.rs`, which holds the app's only JavaScript (small fire-and-forget calls for focus, carets, selection and scrolling) |
+| `monk-desktop` | The `monk-app` binary: Dioxus components (`ui/`), signals (`state.rs`), actions on them (`actions/`, a module per area), and `bridge.rs`, which holds the app's only JavaScript (small fire-and-forget calls for focus, carets, selection, scrolling, a terminal's size and the clipboard) |

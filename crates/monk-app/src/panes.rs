@@ -284,6 +284,8 @@ pub struct Workspace {
     pub layout: Option<Layout>,
     /// Layouts saved by name.
     pub saved: std::collections::BTreeMap<String, Layout>,
+    /// The terminal panel and its terminals (docs/terminal.md).
+    pub terminals: crate::terminal::TerminalsState,
 }
 
 impl Workspace {
@@ -307,6 +309,7 @@ impl Workspace {
                         .collect()
                 })
                 .unwrap_or_default(),
+            terminals: serde_json::from_value(v["terminals"].clone()).unwrap_or_default(),
         }
     }
 }

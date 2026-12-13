@@ -31,6 +31,17 @@ pub(crate) fn path(name: &str) -> &'static str {
         "library" => "M5 4h3v16H5z M10 4h3v16h-3z M15.2 4.6l2.9-.8 3.6 15.5-2.9.8z",
         "scale" => "M12 4v16 M7 20h10 M5 8h14 M5 8l-3 7h6z M19 8l-3 7h6z",
         "bridge" => "M3 17h18 M3 11h18 M5 11v6 M19 11v6 M5 11c2-4 12-4 14 0 M10 11v6 M14 11v6",
+        "terminal" => "M4 5h16v14H4z M7 9l3 3-3 3 M12 15h5",
+        "agent" => {
+            "M12 3l1.8 4.6L18.5 9l-4.7 1.6L12 15l-1.8-4.4L5.5 9l4.7-1.4z M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z"
+        }
+        "branch" => {
+            "M7 4v10 M7 14a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M17 4a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M17 10c0 4-10 2-10 6"
+        }
+        "close" => "M6 6l12 12 M18 6L6 18",
+        "maximize" => "M5 15v4h4 M19 9V5h-4 M5 19l6-6 M19 5l-6 6",
+        "restore" => "M10 4v6H4 M14 20v-6h6 M4 4l6 6 M20 20l-6-6",
+        "to-editor" => "M4 5h16v14H4z M4 9h16 M12 13v4 M10 15l2-2 2 2",
         _ => "",
     }
 }

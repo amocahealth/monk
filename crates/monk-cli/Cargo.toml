@@ -14,12 +14,13 @@ name = "monk"
 path = "src/main.rs"
 
 [dependencies]
-monk-core.workspace = true
+monk-core = { workspace = true, features = ["keychain"] }
 monk-vault.workspace = true
 monk-graph.workspace = true
 monk-view.workspace = true
 monk-app.workspace = true
 monk-git.workspace = true
+monk-github.workspace = true
 monk-publish.workspace = true
 monk-memory.workspace = true
 monk-agent.workspace = true
@@ -29,6 +30,7 @@ anyhow.workspace = true
 chrono.workspace = true
 clap.workspace = true
 serde_json.workspace = true
+signal-hook.workspace = true
 tempfile.workspace = true
 
 [lints]

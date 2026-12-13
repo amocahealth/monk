@@ -34,7 +34,22 @@ fn example(name: &str) -> tempfile::TempDir {
         dir.path(),
     );
     fs::create_dir_all(dir.path().join(".monk")).unwrap();
+    // Long-term memory stays in the test's folder, never the user's.
+    fs::write(
+        dir.path().join(".monk/config.toml"),
+        memory_config(dir.path()),
+    )
+    .unwrap();
     dir
+}
+
+/// `[memory] store` inside `vault`'s folder, for tests that write their
+/// own config.
+fn memory_config(vault: &Path) -> String {
+    format!(
+        "[memory]\nstore = {:?}\n",
+        vault.join(".monk/test-memory/graph").display().to_string()
+    )
 }
 
 /// The window's panes without the background tasks of [`App`]: the file
@@ -120,6 +135,35 @@ fn Harness(
                 let n: usize = other["bridges:".len()..].parse().unwrap();
                 let mut r = ui.research;
                 r.write().bridges_tab = crate::state::BridgesTab::ALL[n].0;
+            }
+            Some(other) if other.starts_with("promote:") => {
+                // `promote:<outcome>`: the promote dialog for Dune.
+                m.set(Modal::Promote(monk_app::memory::PromotePreview {
+                    path: "Books/Dune.md".into(),
+                    key: "vault:Books/Dune".into(),
+                    outcome: match &other["promote:".len()..] {
+                        "new" => "new",
+                        "kept" => "kept",
+                        _ => "updated",
+                    },
+                    bodies: false,
+                    entities: 1,
+                    tags: 2,
+                    links: 3,
+                }));
+            }
+            Some(other) if other.starts_with("rename:") => {
+                // `rename:<path>`: the rename dialog for that note;
+                // `rename:<path>#<heading>`: for one of its headings.
+                use crate::state::Renaming;
+                let what = match other["rename:".len()..].split_once('#') {
+                    Some((path, text)) => Renaming::Heading {
+                        path: path.to_owned(),
+                        text: text.to_owned(),
+                    },
+                    None => Renaming::Note(other["rename:".len()..].to_owned()),
+                };
+                m.set(Modal::Rename(what));
             }
             Some(other) if other.starts_with("settings:") => {
                 // `settings:<n>`: settings open at section n.
@@ -501,7 +545,10 @@ fn settings_show_every_key_with_its_value_page_by_page() {
     // With SGLang chosen, the AI page shows its rows too.
     fs::write(
         vault.path().join(".monk/config.toml"),
-        "[agent]\nprovider = \"sglang\"\nmodel = \"Qwen/Qwen3-8B\"\n",
+        format!(
+            "[agent]\nprovider = \"sglang\"\nmodel = \"Qwen/Qwen3-8B\"\n{}",
+            memory_config(vault.path())
+        ),
     )
     .unwrap();
     let recent = Recent::new(vault.path().join(".monk/test-config"));
@@ -1942,4 +1989,380 @@ fn the_research_pane_shows_a_concept_and_its_ids() {
     ] {
         assert!(html.contains(text), "{text} in the concept pane");
     }
+}
+
+// ------------------------------------------------------------ renames
+
+#[test]
+fn the_rename_dialog_starts_from_the_current_name() {
+    let vault = example_vault();
+    let html = render_modal(
+        vault.path(),
+        Some("Concepts/Knowledge Graph.md"),
+        "rename:Concepts/Knowledge Graph.md",
+    );
+    assert!(html.contains("Rename or move note"), "{html}");
+    assert!(
+        html.contains("value=\"Concepts/Knowledge Graph\""),
+        "no .md"
+    );
+    assert!(html.contains("You review every change first"));
+    let html = render_modal(
+        vault.path(),
+        Some("Concepts/Knowledge Graph.md"),
+        "rename:Concepts/Knowledge Graph.md#Querying",
+    );
+    assert!(html.contains("Rename heading Querying"));
+    assert!(html.contains("value=\"Querying\""));
+}
+
+#[test]
+fn the_outline_offers_a_rename_and_backlinks_show_their_section() {
+    let vault = example_vault();
+    std::fs::write(
+        vault.path().join("Section links.md"),
+        "# Section links\n\nSee [[Knowledge Graph#Querying]] and [[Knowledge Graph#Gone]].\n",
+    )
+    .unwrap();
+    let pane = |name: crate::state::Panel| {
+        let n = crate::state::Panel::ALL
+            .iter()
+            .position(|(p, _)| *p == name)
+            .unwrap();
+        let html = render_modal(
+            vault.path(),
+            Some("Concepts/Knowledge Graph.md"),
+            &format!("panel:{n}"),
+        );
+        html[html.find("panel-tabs").unwrap()..].to_owned()
+    };
+    let outline = pane(crate::state::Panel::Outline);
+    assert!(outline.contains("outline-rename"), "{outline}");
+    let back = pane(crate::state::Panel::Backlinks);
+    let whole = back.find("Second Brain").expect("whole-note links first");
+    let querying = back.find("# Querying").expect("a section group");
+    let gone = back.find("# Gone (no such heading)").expect("a broken one");
+    assert!(whole < querying && querying < gone, "{back}");
+    assert!(back.contains("backlink-head broken"));
+}
+
+// ------------------------------------------------------------ memory
+
+#[test]
+fn the_memory_page_shows_an_empty_store_and_its_backups() {
+    let vault = example_vault();
+    let recent = Recent::new(vault.path().join(".monk/test-config"));
+    let html = settings_at(vault.path(), monk_app::settings::Section::Memory, &recent);
+    for text in [
+        "Long-term memory",
+        "test-memory",
+        "Nothing promoted yet",
+        "No Neo4j backup set up",
+        "Scheduled backups are off.",
+        "0 snapshot(s), keeping the newest 10.",
+        "Back up now (a snapshot)",
+        "Make a snapshot",
+        "Open the store&#39;s folder",
+        "Back up every (hours)",
+    ] {
+        assert!(
+            html.contains(text) || html.contains(&text.replace('\'', "&#39;")),
+            "{text}: {html}"
+        );
+    }
+    assert!(html.contains("disabled"), "nothing to back up yet");
+}
+
+#[test]
+fn the_promote_dialog_shows_the_dry_run() {
+    let vault = example_vault();
+    let html = render_modal(vault.path(), Some("Books/Dune.md"), "promote:new");
+    assert!(html.contains("Promote to long-term memory"));
+    assert!(html.contains("vault:Books/Dune"));
+    assert!(html.contains("it will be added"));
+    assert!(html.contains("not its body"));
+    assert!(html.contains("With 1 entit(ies), 2 tag(s) and 3 link(s)."));
+    assert!(html.contains(">Promote</button>"));
+    let html = render_modal(vault.path(), Some("Books/Dune.md"), "promote:kept");
+    assert!(html.contains("is newer than this note"));
+    assert!(!html.contains(">Promote</button>"), "nothing to promote");
+}
+
+/// The GitHub switcher's list, drawn from a status alone.
+#[component]
+fn GithubHarness(status: monk_app::github::GithubStatus) -> Element {
+    rsx! { github::AccountList { status, on_act: |_| {}, on_refresh: |_| {} } }
+}
+
+fn github_list(status: monk_app::github::GithubStatus) -> String {
+    let mut dom = VirtualDom::new_with_props(GithubHarness, GithubHarnessProps { status });
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn the_github_switcher_lists_accounts_and_marks_the_one_in_use() {
+    use monk_app::github::{Account, Choice, GithubStatus, Source};
+    let account = |login: &str, active: bool| Account {
+        host: "github.com".into(),
+        login: login.into(),
+        active,
+        scopes: vec!["repo".into()],
+        state: "success".into(),
+        git_protocol: "https".into(),
+        token_source: "keyring".into(),
+    };
+    let folder = std::path::PathBuf::from("/notes");
+    let mut status = GithubStatus {
+        folder: folder.clone(),
+        gh: Ok("gh version 2.107.0".into()),
+        accounts: vec![account("me", true), account("work", false)],
+        choice: Some(Choice {
+            account: account("me", true),
+            source: Source::Active,
+        }),
+        problem: None,
+        remote: Some("git@github.com:me/notes.git".into()),
+        ssh: true,
+    };
+    let html = github_list(status.clone());
+    assert!(html.contains("@me") && html.contains("@work"), "{html}");
+    assert!(
+        html.contains("in use \u{2014} gh&#39;s active account"),
+        "{html}"
+    );
+    assert_eq!(
+        html.matches(">Use here<").count(),
+        1,
+        "only the other account"
+    );
+    assert_eq!(html.matches(">Make gh&#39;s default<").count(), 1);
+    assert!(html.contains("reached over SSH"));
+    assert!(html.contains(">Commit as this account<"));
+    assert!(!html.contains(">Use gh"), "nothing bound here to clear");
+
+    status.choice = Some(Choice {
+        account: account("work", false),
+        source: Source::Bound(folder),
+    });
+    let html = github_list(status.clone());
+    assert!(html.contains("chosen for this folder"), "{html}");
+    assert!(html.contains("Use gh"), "a binding here can be cleared");
+
+    status.gh = Err(
+        "the GitHub CLI (gh) is not installed: install the GitHub CLI (https://cli.github.com)"
+            .into(),
+    );
+    let html = github_list(status);
+    assert!(html.contains("cli.github.com") && html.contains(">Check again<"));
+    assert!(!html.contains("@work"));
+}
+
+/// The terminal panel alone, with `terms` in it and the panel open.
+#[component]
+fn TermHarness(terms: monk_app::terminal::Terminals) -> Element {
+    let ui = Ui::provide();
+    use_hook(move || {
+        let mut t = ui.terms;
+        t.set(terms.clone());
+        let mut p = ui.term_panel;
+        p.write().open = true;
+    });
+    rsx! { terminal::TerminalPanel {} }
+}
+
+fn term_panel(vault: &Path, terms: monk_app::terminal::Terminals) -> String {
+    let session = Session::open(vault).unwrap();
+    let mut dom = VirtualDom::new_with_props(TermHarness, TermHarnessProps { terms })
+        .with_root_context(session);
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn the_terminal_panel_lists_terminals_with_their_marks() {
+    use monk_app::terminal::{self as t, Terminals, Worktree};
+    let vault = example_vault();
+    let profiles = t::profiles(
+        true,
+        &|p| Some(std::path::PathBuf::from(format!("/bin/{p}"))),
+        &t::TerminalConfig::default(),
+    );
+    let by = |id: &str| profiles.iter().find(|p| p.id == id).unwrap().clone();
+    let mut terms = Terminals::default();
+    let shell = terms.add(by(t::ids::SHELL), vault.path().into(), None);
+    let agent = terms.add(
+        by(t::ids::CLAUDE),
+        vault.path().into(),
+        Some(Worktree {
+            path: "/tmp/wt/fix".into(),
+            branch: "monk/fix".into(),
+        }),
+    );
+    terms.get_mut(agent).unwrap().attention = true;
+    terms.rename(agent, "Fix the parser");
+    terms.activate(shell);
+    let html = term_panel(vault.path(), terms.clone());
+    assert!(html.contains("aria-label=\"Terminals\""), "{html}");
+    assert!(
+        html.contains("Terminals in the panel"),
+        "two terminals: the list shows"
+    );
+    assert!(
+        html.contains(">Fix the parser<") && html.contains(">Shell<"),
+        "{html}"
+    );
+    assert_eq!(
+        html.matches("class=\"term-attention\"").count(),
+        1,
+        "only the agent"
+    );
+    assert!(
+        html.contains(">worktree<"),
+        "the agent's own worktree is marked"
+    );
+    assert!(html.contains("branch monk/fix"), "{html}");
+    assert!(html.contains("class=\"term-item shown\""));
+    assert!(
+        html.contains("Shell is not running.") && html.contains(">Start<"),
+        "{html}"
+    );
+    assert!(html.contains("textarea") && html.contains("class=\"term-input\""));
+    assert!(html.contains("reviewed: its changes to the vault wait for you"));
+
+    // One terminal: no list, the whole width is the terminal.
+    let mut one = Terminals::default();
+    one.add(by(t::ids::SHELL), vault.path().into(), None);
+    let html = term_panel(vault.path(), one);
+    assert!(!html.contains("Terminals in the panel"), "{html}");
+}
+
+#[test]
+fn terminal_runs_get_theme_classes_and_inline_colours() {
+    use monk_term::{Color, Palette, Style};
+    let style = Style {
+        fg: Color::Ansi(1),
+        bold: true,
+        selected: true,
+        ..Style::default()
+    };
+    assert_eq!(terminal::class_of(&style), "fg1 b sel");
+    assert_eq!(terminal::style_of(&style, &Palette::default()), "");
+    let style = Style {
+        fg: Color::Rgb(255, 0, 16),
+        bg: Color::Indexed(16),
+        ..Style::default()
+    };
+    assert_eq!(terminal::class_of(&style), "");
+    assert_eq!(
+        terminal::style_of(&style, &Palette::default()),
+        "color:#ff0010;background:#000000;"
+    );
+    let inverse = Style {
+        fg: Color::Bg,
+        bg: Color::Fg,
+        ..Style::default()
+    };
+    assert_eq!(terminal::class_of(&inverse), "fgbg bgfg");
+}
+
+#[component]
+fn WorkHarness(
+    status: monk_app::github::GithubStatus,
+    work: crate::state::GithubWork,
+    project: bool,
+) -> Element {
+    rsx! {
+        github::WorkView {
+            status: Some(status),
+            work,
+            project,
+            folder_name: "notes".to_owned(),
+            parent: "/home/me".to_owned(),
+            on_act: |_| {},
+        }
+    }
+}
+
+fn work_view(
+    status: monk_app::github::GithubStatus,
+    work: crate::state::GithubWork,
+    project: bool,
+) -> String {
+    let mut dom = VirtualDom::new_with_props(
+        WorkHarness,
+        WorkHarnessProps {
+            status,
+            work,
+            project,
+        },
+    );
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn the_github_pane_lists_pull_requests_or_offers_to_publish() {
+    use monk_app::github::{Account, Choice, GithubStatus, Kind, Source, WorkList};
+    let me = Account {
+        host: "github.com".into(),
+        login: "me".into(),
+        active: true,
+        scopes: Vec::new(),
+        state: "success".into(),
+        git_protocol: "https".into(),
+        token_source: "keyring".into(),
+    };
+    let mut status = GithubStatus {
+        folder: "/home/me/notes".into(),
+        gh: Ok("gh version 2.107.0".into()),
+        accounts: vec![me.clone()],
+        choice: Some(Choice {
+            account: me,
+            source: Source::Active,
+        }),
+        problem: None,
+        remote: Some("https://github.com/me/notes.git".into()),
+        ssh: false,
+    };
+    let items = serde_json::from_value(serde_json::json!([
+        {"number": 7, "title": "Fix the parser", "author": {"login": "ada"}, "state": "OPEN",
+         "labels": [{"name": "bug"}], "updatedAt": "", "url": "https://github.com/me/notes/pull/7",
+         "isDraft": true, "statusCheckRollup": [{"status": "COMPLETED", "conclusion": "FAILURE"}]}
+    ]))
+    .unwrap();
+    let work = crate::state::GithubWork {
+        prs: Some(WorkList {
+            repo: "me/notes".into(),
+            kind: Kind::Pr,
+            fetched: 0,
+            items,
+        }),
+        loaded: true,
+        ..Default::default()
+    };
+    let html = work_view(status.clone(), work.clone(), false);
+    assert!(
+        html.contains(">me/notes<") && html.contains(">@me<"),
+        "{html}"
+    );
+    assert!(html.contains("Pull requests (1)"), "{html}");
+    assert!(html.contains(">#7<") && html.contains("Fix the parser"));
+    assert!(html.contains("github-checks failing"));
+    assert!(html.contains(">draft<") && html.contains(">bug<"));
+    assert!(html.contains(">Import as note<"), "a vault imports");
+    assert!(!html.contains(">Check out<"), "a vault never checks out");
+    assert!(html.contains("Clone a repository"));
+
+    let html = work_view(status.clone(), work.clone(), true);
+    assert!(html.contains(">Check out<") && !html.contains(">Import as note<"));
+
+    // Not on GitHub yet: publish it.
+    status.remote = None;
+    let html = work_view(status, crate::state::GithubWork::default(), false);
+    assert!(html.contains("Not on GitHub"));
+    assert!(
+        html.contains(">Publish to GitHub<") && html.contains("value=\"notes\""),
+        "{html}"
+    );
 }

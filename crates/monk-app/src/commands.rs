@@ -118,8 +118,40 @@ pub const COMMANDS: &[Command] = &[
         "",
     ),
     c("theme.browse", "Browse themes", ""),
+    c(
+        "github.accounts",
+        "Switch the GitHub account for this folder",
+        "",
+    ),
+    c(
+        "terminal.toggle",
+        "Show or hide the terminal panel",
+        "Mod+`",
+    ),
+    c("terminal.new", "New terminal", "Mod+Shift+T"),
+    c("terminal.agent", "New agent terminal (Claude Code)", ""),
+    c("terminal.worktree", "New agent in its own git worktree", ""),
+    c("terminal.kill", "Close the terminal", ""),
+    c(
+        "terminal.to_editor",
+        "Move the terminal to an editor tab",
+        "",
+    ),
+    c(
+        "terminal.attention",
+        "Go to the next terminal that wants you",
+        "",
+    ),
     c("settings.appearance", "Open appearance settings", ""),
     c("agent.open", "Ask the agent", "Mod+Shift+A"),
+    c("note.rename", "Rename or move this note (links follow)", ""),
+    c("links.fix", "Fix links to notes renamed outside Monk", ""),
+    c(
+        "memory.promote",
+        "Promote this note to long-term memory",
+        "",
+    ),
+    c("memory.settings", "Open long-term memory settings", ""),
 ];
 
 /// Commands that need a vault's notes, graph or agent: a project
@@ -127,6 +159,10 @@ pub const COMMANDS: &[Command] = &[
 /// nothing there.
 pub const VAULT_ONLY: &[&str] = &[
     "note.new",
+    "note.rename",
+    "links.fix",
+    "memory.promote",
+    "memory.settings",
     "daily.open",
     "settings.ai",
     "pane.backlinks",

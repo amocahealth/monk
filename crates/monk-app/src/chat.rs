@@ -94,11 +94,15 @@ pub struct ProposalView {
     pub target: String,
     /// Why the agent wants it.
     pub reason: String,
-    /// What changes in the file (empty for memory).
+    /// What changes in the file (empty for memory and for a plan).
     pub hunks: Vec<Hunk>,
     /// The note's whole new text, to start an edit from; for memory, what
-    /// would be remembered.
+    /// would be remembered; for a plan of several files, its moves and
+    /// diffs as text ([`monk_agent::approval::describe_plan`]).
     pub text: String,
+    /// Whether the user can edit `text` before approving: a note edit or a
+    /// new note, not memory or a change to several files.
+    pub editable: bool,
 }
 
 impl ProposalView {
@@ -119,6 +123,16 @@ impl ProposalView {
                     .collect();
                 (String::new(), Vec::new(), lines.join("\n"))
             }
+            Proposal::Plan {
+                ops,
+                patches,
+                reason,
+                ..
+            } => (
+                reason.clone(),
+                Vec::new(),
+                monk_agent::approval::describe_plan(ops, patches),
+            ),
         };
         ProposalView {
             id,
@@ -127,6 +141,7 @@ impl ProposalView {
             reason,
             hunks,
             text,
+            editable: matches!(p, Proposal::Edit { .. } | Proposal::Create { .. }),
         }
     }
 }
@@ -794,6 +809,7 @@ mod tests {
             reason: "typo".into(),
             hunks: Vec::new(),
             text: "new".into(),
+            editable: true,
         };
         log.apply(ChatEvent::Proposal(p.clone()));
         assert_eq!(log.waiting, [p]);

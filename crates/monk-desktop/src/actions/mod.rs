@@ -29,12 +29,14 @@ use crate::state::{Edit, Modal, NoteDoc, Panel, Status, Ui, View};
 mod chat;
 pub(crate) mod code;
 mod complete;
+pub(crate) mod github;
 mod hover;
 pub(crate) mod look;
 pub(crate) mod lsp;
 pub(crate) mod research;
 pub(crate) mod search;
 mod source;
+pub(crate) mod terminal;
 
 pub(crate) use chat::{
     answer_insert, answer_save_base, answer_save_note, chat_ask, chat_decide, chat_new,
@@ -166,6 +168,10 @@ fn show(s: &Session, mut ui: Ui, path: &str) -> bool {
     }
     if let Some(tab) = crate::state::ResearchTab::of(path) {
         ui.view.set(View::Research(tab));
+        return true;
+    }
+    if monk_app::terminal::id_of_tab(path).is_some() {
+        ui.view.set(View::Terminal(path.to_owned()));
         return true;
     }
     let view = match ext_of(path).as_str() {
@@ -579,6 +585,26 @@ pub(crate) fn run_command(s: &Session, mut ui: Ui, id: &str) {
         "palette.open" => ui.modal.set(Modal::Palette),
         "switcher.open" => ui.modal.set(Modal::Switcher),
         "note.new" => ui.modal.set(Modal::NewNote),
+        "note.rename" => match ui.note() {
+            Some(n) => ui
+                .modal
+                .set(Modal::Rename(crate::state::Renaming::Note(n.path.clone()))),
+            None => ui.toast("Open a note to rename it.".to_owned(), false),
+        },
+        "memory.promote" => match ui.note() {
+            Some(n) => match s.app.plan_promote(&n.path) {
+                Ok(p) => ui.modal.set(Modal::Promote(p)),
+                Err(e) => ui.error(e.to_string()),
+            },
+            None => ui.toast("Open a note to promote it.".to_owned(), false),
+        },
+        "memory.settings" => ui
+            .modal
+            .set(Modal::Settings(monk_app::settings::Section::Memory)),
+        "links.fix" => match s.app.plan_link_fixes() {
+            Ok(plan) => research::review(ui, plan),
+            Err(e) => ui.error(e.to_string()),
+        },
         "daily.open" => daily(s, ui),
         "note.save" => save_now(s, ui),
         "source.toggle" => toggle_source(ui),
@@ -627,6 +653,34 @@ pub(crate) fn run_command(s: &Session, mut ui: Ui, id: &str) {
         "panel.toggle" => look::toggle_side(ui, monk_app::appearance::Which::Panel),
         "theme.mode" => look::cycle_mode(ui),
         "theme.browse" => ui.modal.set(Modal::Themes),
+        "github.accounts" => {
+            github::refresh(s, ui);
+            ui.modal.set(Modal::Github);
+        }
+        "terminal.toggle" => terminal::toggle_panel(s, ui),
+        "terminal.new" => terminal::new_terminal(s, ui, None),
+        "terminal.agent" => terminal::new_agent(s, ui),
+        "terminal.worktree" => {
+            if s.app.is_project() {
+                let mut p = ui.term_panel;
+                p.write().open = true;
+                ui.toast(
+                    "Name the worktree with the branch button in the terminal panel.",
+                    false,
+                );
+            } else {
+                ui.error("Worktrees are for projects; in a vault, the reviewed agent asks before each change.");
+            }
+        }
+        "terminal.kill" => match terminal::current(ui) {
+            Some(id) => terminal::kill(s, ui, id),
+            None => ui.toast("No terminal is shown.", false),
+        },
+        "terminal.to_editor" => match terminal::current(ui) {
+            Some(id) => terminal::to_editor(s, ui, id),
+            None => ui.toast("No terminal is shown.", false),
+        },
+        "terminal.attention" => terminal::next_attention(s, ui),
         "settings.appearance" => ui.modal.set(Modal::Settings(Section::Appearance)),
         "snippets.reload" => {
             reload_snippets(s, ui);

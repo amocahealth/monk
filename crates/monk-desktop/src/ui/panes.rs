@@ -108,13 +108,27 @@ pub fn Outline() -> Element {
             {
                 let pad = format!("padding-left: {}px", (h.level - 1) * 12);
                 let line = h.line;
+                let what = crate::state::Renaming::Heading {
+                    path: note.path.clone(),
+                    text: h.text.clone(),
+                };
                 rsx! {
                     div {
                         key: "{h.line}",
                         class: "outline-item",
                         style: "{pad}",
                         onclick: move |_| actions::goto_line(ui, line),
-                        "{h.text}"
+                        span { "{h.text}" }
+                        button {
+                            class: "link-button outline-rename",
+                            title: "Rename this heading (links to it follow)",
+                            onclick: move |e| {
+                                e.stop_propagation();
+                                let mut m = ui.modal;
+                                m.set(crate::state::Modal::Rename(what.clone()));
+                            },
+                            "Rename"
+                        }
                     }
                 }
             }

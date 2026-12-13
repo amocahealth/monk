@@ -39,6 +39,27 @@ pub fn set_property(text: &str, key: &str, value: &Value) -> String {
     out
 }
 
+/// Replace the note's body (everything after the frontmatter) with `body`,
+/// keeping the frontmatter and the blank lines after it exactly as they
+/// are. The file ends with one line break.
+pub fn replace_body(text: &str, body: &str) -> String {
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let keep = match crate::parse::frontmatter_block(text) {
+        Some((_, old_body)) => {
+            // The body is a slice of `text`: keep everything before it.
+            let at = old_body.as_ptr() as usize - text.as_ptr() as usize;
+            &text[..at]
+        }
+        None => "",
+    };
+    let body = body.trim_end_matches(['\r', '\n']);
+    let mut out = String::with_capacity(keep.len() + body.len() + 2);
+    out.push_str(keep);
+    out.push_str(body);
+    out.push_str(nl);
+    out
+}
+
 /// Remove `key` (and its continuation lines) from the frontmatter.
 pub fn remove_property(text: &str, key: &str) -> String {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
@@ -183,6 +204,21 @@ mod tests {
 
     fn fm(text: &str) -> Value {
         parse_note(Path::new("x.md"), text).frontmatter
+    }
+
+    #[test]
+    fn a_new_body_keeps_the_frontmatter() {
+        let text = "---\ntitle: Dune\n---\n\nOld body\n";
+        assert_eq!(
+            replace_body(text, "New body"),
+            "---\ntitle: Dune\n---\n\nNew body\n"
+        );
+        assert_eq!(replace_body("Just text\n", "Other\n\n"), "Other\n");
+        assert_eq!(
+            replace_body("---\r\na: 1\r\n---\r\nx\r\n", "y"),
+            "---\r\na: 1\r\n---\r\ny\r\n"
+        );
+        assert_eq!(replace_body("---\na: 1\n---\n", "y"), "---\na: 1\n---\ny\n");
     }
 
     #[test]

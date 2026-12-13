@@ -1032,3 +1032,252 @@ fn reports_are_requested_over_a_scope_and_flag_changed_sources() {
     );
     assert!(q.contains("[[Ghost]]") && q.contains("propose_edit"), "{q}");
 }
+
+#[test]
+fn a_batch_rereads_only_its_files_and_syncs_the_graph() {
+    let have_relate = std::process::Command::new("relate")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !have_relate {
+        eprintln!("skipping: `relate` not on PATH");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".monk")).unwrap();
+    fs::write(root.join(".monk/config.toml"), "[graph]\nserve = false\n").unwrap();
+    fs::write(root.join("Dune.md"), "# Dune\n## Plot\nSee [[Arrakis]].").unwrap();
+    fs::write(root.join("Arrakis.md"), "Desert.").unwrap();
+    let app = App::open(root).unwrap();
+    assert!(app.has_graph());
+
+    fs::write(root.join("Giedi.md"), "Far from [[Dune#Plot]].").unwrap();
+    fs::remove_file(root.join("Arrakis.md")).unwrap();
+    let batch = monk_vault::Batch {
+        paths: ["Giedi.md".into(), "Arrakis.md".into()].into(),
+        rescan: false,
+    };
+    let mut changed = app.refresh_batch(&batch).unwrap();
+    changed.sort();
+    assert_eq!(changed, ["Arrakis.md", "Giedi.md"]);
+    let ids: Vec<String> = app.note_index().into_iter().map(|n| n.id).collect();
+    assert_eq!(ids, ["Dune", "Giedi"]);
+
+    let relate = monk_graph::Relate::new("relate", root.join(".monk/graph")).read_only();
+    let rows = relate
+        .query(
+            "MATCH (g:Note {id: 'Giedi'})-[:REFERS_TO]->(h:Heading)
+             OPTIONAL MATCH (m:Missing {name: 'Arrakis'})
+             RETURN h.id AS h, m IS NOT NULL AS missing",
+            &monk_graph::Params::new(),
+        )
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["h"], "Dune#Plot");
+    assert_eq!(rows[0]["missing"], true);
+}
+
+#[test]
+fn renames_are_reviewed_plans_that_keep_links_true() {
+    let have_relate = std::process::Command::new("relate")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !have_relate {
+        eprintln!("skipping: `relate` not on PATH");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".monk")).unwrap();
+    fs::write(root.join(".monk/config.toml"), "[graph]\nserve = false\n").unwrap();
+    fs::write(root.join("Dune.md"), "# Dune\n\n## Plot\n\nSpice.\n").unwrap();
+    fs::write(
+        root.join("Herbert.md"),
+        "Wrote [[Dune]].\nSee [[Dune#Plot|the plot]] and [[Dune#Lost]].\n",
+    )
+    .unwrap();
+    let app = App::open(root).unwrap();
+
+    // Backlinks by section: the whole note, its heading, a heading it lacks.
+    let groups = app.backlinks_by_section("Dune.md");
+    let heads: Vec<(Option<&str>, bool, usize)> = groups
+        .iter()
+        .map(|g| (g.heading.as_deref(), g.found, g.links.len()))
+        .collect();
+    assert_eq!(
+        heads,
+        [
+            (None, true, 1),
+            (Some("Plot"), true, 1),
+            (Some("Lost"), false, 1)
+        ]
+    );
+    assert_eq!(
+        groups[1].links[0].line,
+        "See [[Dune#Plot|the plot]] and [[Dune#Lost]]."
+    );
+
+    // A heading rename: nothing written until the plan is applied.
+    let plan = app.plan_rename_heading("Dune.md", "Plot", "Story").unwrap();
+    assert_eq!(plan.files.len(), 2, "{plan:?}");
+    assert!(
+        fs::read_to_string(root.join("Dune.md"))
+            .unwrap()
+            .contains("## Plot")
+    );
+    app.apply_plan(&plan).unwrap();
+    assert!(
+        fs::read_to_string(root.join("Dune.md"))
+            .unwrap()
+            .contains("## Story")
+    );
+    assert!(
+        fs::read_to_string(root.join("Herbert.md"))
+            .unwrap()
+            .contains("[[Dune#Story|the plot]]")
+    );
+
+    // A note rename to a new file name rewrites the links to it.
+    let plan = app
+        .plan_rename_note("Dune.md", "Books/Dune Messiah")
+        .unwrap();
+    app.apply_plan(&plan).unwrap();
+    assert!(root.join("Books/Dune Messiah.md").exists());
+    let herbert = fs::read_to_string(root.join("Herbert.md")).unwrap();
+    assert!(
+        herbert.contains("[[Dune Messiah]]") || herbert.contains("[[Books/Dune Messiah]]"),
+        "{herbert}"
+    );
+
+    // Renamed outside Monk: the app finds the links left on the old name.
+    fs::rename(
+        root.join("Books/Dune Messiah.md"),
+        root.join("Books/Arrakis.md"),
+    )
+    .unwrap();
+    app.refresh().unwrap();
+    let plan = app.plan_link_fixes().unwrap();
+    assert_eq!(plan.files.len(), 1, "{plan:?}");
+    app.apply_plan(&plan).unwrap();
+    assert!(
+        fs::read_to_string(root.join("Herbert.md"))
+            .unwrap()
+            .contains("Arrakis")
+    );
+    assert!(app.plan_link_fixes().unwrap().files.is_empty());
+}
+
+#[test]
+fn a_note_is_promoted_from_the_app_after_a_dry_run() {
+    let have_relate = std::process::Command::new("relate")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !have_relate {
+        eprintln!("skipping: `relate` not on PATH");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("lab");
+    let store = dir.path().join("memory/graph");
+    fs::create_dir_all(root.join(".monk")).unwrap();
+    fs::write(
+        root.join(".monk/config.toml"),
+        format!(
+            "[graph]\nserve = false\n[memory]\nstore = {:?}\nbackup_every_hours = 24\nkeep_snapshots = 1\n",
+            store.display().to_string()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        root.join("Idea.md"),
+        "---\ntags: [evergreen]\n---\n# Idea\n\nSee [[Other]].\n",
+    )
+    .unwrap();
+    fs::write(root.join("Other.md"), "# Other\n").unwrap();
+    let app = App::open(&root).unwrap();
+
+    let view = app.memory_view();
+    assert!(!view.exists && view.vaults.is_empty());
+    assert_eq!(view.vault, "lab");
+    assert!(view.schedule.as_deref().unwrap().contains("as a snapshot"));
+    assert!(!view.neo4j && view.password.is_none());
+    assert!(app.memory_snapshot().is_err(), "nothing to snapshot yet");
+
+    let preview = app.plan_promote("Idea.md").unwrap();
+    assert_eq!(
+        (preview.key.as_str(), preview.outcome, preview.tags),
+        ("lab:Idea", "new", 1)
+    );
+    assert!(!store.exists(), "a dry run writes nothing");
+    assert!(!app.is_promoted("Idea.md"));
+
+    assert_eq!(app.promote("Idea.md").unwrap(), "lab:Idea promoted (new)");
+    assert!(app.is_promoted("Idea.md"));
+    assert!(!app.is_promoted("Other.md"));
+    assert_eq!(app.plan_promote("Idea.md").unwrap().outcome, "updated");
+    let view = app.memory_view();
+    assert_eq!(view.vaults.len(), 1);
+    assert_eq!(
+        (view.vaults[0].vault.as_str(), view.vaults[0].notes),
+        ("lab", 1)
+    );
+
+    // Backups: a snapshot without Neo4j, pruned to keep_snapshots; the
+    // schedule runs once, then is not due.
+    assert!(
+        app.memory_backup_now()
+            .unwrap()
+            .starts_with("snapshot of long-term memory")
+    );
+    assert!(app.memory_backup_if_due().unwrap().is_some());
+    assert_eq!(app.memory_backup_if_due().unwrap(), None);
+    let view = app.memory_view();
+    assert_eq!(view.snapshots.len(), 1, "{:?}", view.snapshots);
+    assert!(app.plan_promote("Missing.md").is_err());
+}
+
+#[test]
+fn a_github_issue_becomes_a_note_after_review_and_updates_it_later() {
+    use monk_app::github::{Kind, Thread};
+    let (dir, app) = vault();
+    let mut thread: Thread = serde_json::from_value(json!({
+        "number": 12, "title": "Links break on rename", "body": "It happens.",
+        "author": {"login": "ada"}, "state": "OPEN", "labels": [{"name": "bug"}],
+        "createdAt": "2026-12-01T10:00:00Z", "url": "https://github.com/me/notes/issues/12",
+        "comments": []
+    }))
+    .unwrap();
+    let plan = app
+        .plan_github_note("me/notes", Kind::Issue, &thread)
+        .unwrap();
+    assert_eq!(plan.files.len(), 1);
+    let path = plan.files[0].path.clone();
+    assert_eq!(path, "GitHub/notes 12 Links break on rename.md");
+    assert!(plan.files[0].new);
+    assert!(!dir.path().join(&path).exists(), "planning writes nothing");
+    app.apply_plan(&plan).unwrap();
+    let text = fs::read_to_string(dir.path().join(&path)).unwrap();
+    assert!(text.contains("github: \"me/notes#12\""), "{text}");
+
+    // Moved and renamed by the user, then imported again: the same note
+    // is brought up to date, with a diff to review.
+    fs::create_dir_all(dir.path().join("Work")).unwrap();
+    fs::rename(
+        dir.path().join(&path),
+        dir.path().join("Work/Rename bug.md"),
+    )
+    .unwrap();
+    app.refresh().unwrap();
+    thread.state = "CLOSED".into();
+    let plan = app
+        .plan_github_note("me/notes", Kind::Issue, &thread)
+        .unwrap();
+    assert_eq!(plan.files[0].path, "Work/Rename bug.md");
+    assert!(!plan.files[0].new);
+    app.apply_plan(&plan).unwrap();
+    let text = fs::read_to_string(dir.path().join("Work/Rename bug.md")).unwrap();
+    assert!(text.contains("state: \"closed\""), "{text}");
+}

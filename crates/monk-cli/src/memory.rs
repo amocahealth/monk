@@ -9,7 +9,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use monk_core::{Config, ScopeConfig};
 use monk_graph::{Relate, map};
-use monk_memory::{MemoryStore, Neo4jEnv, QueryApi, backup, promote, recall, restore};
+use monk_memory::{MemoryStore, Neo4jEnv, QueryApi, backup, promote, recall, restore, schedule};
 use monk_vault::Vault;
 use serde_json::{Map, Value};
 
@@ -27,16 +27,7 @@ pub(crate) struct ScopeArgs {
 /// is set up, and a server Monk must not reach (plaintext off this
 /// machine, or remote when `[memory] allow_remote` is off).
 fn connect(root: &Path, cfg: &Config, timeout: Duration) -> Result<(Neo4jEnv, QueryApi)> {
-    if !cfg.neo4j.enabled {
-        bail!(
-            "no Neo4j backup is set up: set [neo4j] enabled = true and put the server in {} (see docs/memory.md)",
-            cfg.neo4j_env_path(root).display()
-        );
-    }
-    let env = Neo4jEnv::load(&cfg.neo4j_env_path(root))?;
-    env.check_transport(cfg.memory.allow_remote)?;
-    let api = QueryApi::new(&env, timeout)?;
-    Ok((env, api))
+    Ok(schedule::connect(root, cfg, timeout)?)
 }
 
 /// A read-only handle on the memory store, or why there is none.
@@ -62,14 +53,7 @@ fn stamp() -> String {
 
 /// This vault's name in long-term memory.
 fn vault_name(root: &Path, cfg: &Config) -> String {
-    let name = cfg.memory.vault.trim();
-    if !name.is_empty() {
-        return name.to_owned();
-    }
-    root.canonicalize()
-        .ok()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_else(|| "vault".into())
+    promote::vault_name(root, cfg)
 }
 
 pub(crate) fn promote_cmd(
@@ -170,6 +154,86 @@ pub(crate) fn promote_cmd(
     if cfg.neo4j.enabled {
         println!("`monk memory backup` copies it to the Neo4j backup.");
     }
+    Ok(())
+}
+
+/// `monk promote --suggest`: rank the notes not promoted yet; with
+/// `--pick`, promote those (a dry run without `--apply`); with
+/// `--dismiss`, keep them off later lists.
+pub(crate) fn suggest_cmd(
+    root: &Path,
+    relate: &Relate,
+    limit: usize,
+    pick: &[usize],
+    dismiss: &[usize],
+    with_body: bool,
+    apply: bool,
+) -> Result<()> {
+    use monk_memory::suggest;
+    let cfg = Config::load(root)?;
+    let name = vault_name(root, &cfg);
+    let store = cfg.memory_store_path();
+    let notes = Vault::open(root)?.scan()?.notes;
+    let mut skip = suggest::dismissed(&store, &name);
+    if let Some(ro) = MemoryStore::reader(&cfg.graph.relate_bin, &store, cfg.memory.timeout_secs) {
+        skip.extend(suggest::promoted(&ro, &name)?);
+    }
+    let now = chrono::Utc::now().timestamp_millis();
+    let ranked = suggest::suggest(&notes, &cfg.memory.suggest, &skip, now);
+    let shown = &ranked[..ranked.len().min(limit)];
+    let chosen = |numbers: &[usize]| -> Result<Vec<String>> {
+        numbers
+            .iter()
+            .map(|&n| {
+                n.checked_sub(1)
+                    .and_then(|i| shown.get(i))
+                    .map(|c| c.id.clone())
+                    .with_context(|| format!("no suggestion {n}: the list has {}", shown.len()))
+            })
+            .collect()
+    };
+    if !dismiss.is_empty() {
+        let ids = chosen(dismiss)?;
+        suggest::dismiss(&store, &name, &ids)?;
+        for id in &ids {
+            println!("dismissed {id}");
+        }
+        return Ok(());
+    }
+    if !pick.is_empty() {
+        let ids = chosen(pick)?;
+        return promote_cmd(
+            root,
+            relate,
+            ScopeArgs {
+                scope: None,
+                tags: Vec::new(),
+                folders: Vec::new(),
+                ids,
+                queries: Vec::new(),
+                with_body,
+            },
+            apply,
+        );
+    }
+    if shown.is_empty() {
+        println!("no suggestions: every note with a signal is promoted or dismissed");
+        return Ok(());
+    }
+    for (i, c) in shown.iter().enumerate() {
+        println!(
+            "{:>3}. {} ({:.1}): {}",
+            i + 1,
+            c.id,
+            c.score,
+            c.reasons.join(", ")
+        );
+    }
+    println!(
+        "{} of {} shown. Promote some with --pick 1,3 (add --apply to write); hide some with --dismiss 2.",
+        shown.len(),
+        ranked.len()
+    );
     Ok(())
 }
 
@@ -288,8 +352,34 @@ pub(crate) fn status_cmd(root: &Path) -> Result<()> {
             ),
             None => println!("not backed up yet: `monk memory backup --apply`"),
         }
+        match Neo4jEnv::load(&cfg.neo4j_env_path(root)) {
+            Ok(env) => println!("its password comes from {}", env.password_from.label()),
+            Err(e) => println!("the backup cannot sign in: {e}"),
+        }
     } else {
         println!("no Neo4j backup set up (optional, see docs/memory.md)");
+    }
+    let every = cfg.memory.backup_every_hours;
+    match schedule::next(&path, every) {
+        None => println!("scheduled backups off ([memory] backup_every_hours = 0)"),
+        Some(at) => println!(
+            "scheduled every {every} h ({}); next {}",
+            if cfg.neo4j.enabled {
+                "to Neo4j"
+            } else {
+                "as a snapshot"
+            },
+            at.format("%Y-%m-%d %H:%M UTC")
+        ),
+    }
+    let snaps = schedule::snapshots(&schedule::snapshots_dir(&path));
+    if let Some(newest) = snaps.first() {
+        println!(
+            "{} snapshot(s), newest {} (keeping {})",
+            snaps.len(),
+            newest.display(),
+            cfg.memory.keep_snapshots
+        );
     }
     Ok(())
 }
@@ -325,11 +415,9 @@ pub(crate) fn backup_cmd(root: &Path, apply: bool) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn restore_cmd(root: &Path, apply: bool) -> Result<()> {
+pub(crate) fn restore_cmd(root: &Path, from_snapshot: Option<&Path>, apply: bool) -> Result<()> {
     let cfg = Config::load(root)?;
     let path = cfg.memory_store_path();
-    let (env, api) = connect(root, &cfg, Duration::from_secs(cfg.memory.timeout_secs))?;
-    api.health()?;
     let bin = &cfg.graph.relate_bin;
     let parent = path
         .parent()
@@ -339,14 +427,24 @@ pub(crate) fn restore_cmd(root: &Path, apply: bool) -> Result<()> {
         .prefix("restore-")
         .tempdir_in(parent)?;
     let pulled = scratch.path().join("graph");
+    let (got, source) = match from_snapshot {
+        Some(file) => {
+            println!("copy long-term memory from the snapshot {}", file.display());
+            (restore::from_snapshot(bin, file, &pulled)?, "the snapshot")
+        }
+        None => {
+            let (env, api) = connect(root, &cfg, Duration::from_secs(cfg.memory.timeout_secs))?;
+            api.health()?;
+            println!(
+                "pull long-term memory from Neo4j at {} (database {})",
+                env.query_api_origin()?,
+                env.database
+            );
+            (restore::pull(bin, &env, &pulled)?, "Neo4j")
+        }
+    };
     println!(
-        "pull long-term memory from Neo4j at {} (database {})",
-        env.query_api_origin()?,
-        env.database
-    );
-    let got = restore::pull(bin, &env, &pulled)?;
-    println!(
-        "Neo4j holds {} note(s), {} entit(ies), {} tag(s), {} relationship(s)",
+        "{source} holds {} note(s), {} entit(ies), {} tag(s), {} relationship(s)",
         got.notes, got.entities, got.tags, got.relationships
     );
     if path.exists() {
@@ -375,13 +473,112 @@ pub(crate) fn snapshot_cmd(root: &Path) -> Result<()> {
     if !path.exists() {
         bail!("long-term memory is empty: nothing to snapshot");
     }
-    let dir = path
-        .parent()
-        .map(|p| p.join("snapshots"))
-        .context("the memory store's path has no parent folder")?;
-    let file = restore::snapshot(&cfg.graph.relate_bin, &path, &dir, &stamp())?;
+    let dir = schedule::snapshots_dir(&path);
+    let file = restore::snapshot(
+        &cfg.graph.relate_bin,
+        &path,
+        &dir,
+        &schedule::stamp(chrono::Utc::now()),
+    )?;
     println!("{}", file.display());
+    let pruned = schedule::prune(&dir, cfg.memory.keep_snapshots)?;
+    if !pruned.is_empty() {
+        println!(
+            "{} older snapshot(s) removed ([memory] keep_snapshots = {})",
+            pruned.len(),
+            cfg.memory.keep_snapshots
+        );
+    }
     Ok(())
+}
+
+/// `monk memory login`: the backup's password into the OS keychain, its
+/// address and user into the env file (never the password).
+pub(crate) fn login_cmd(root: &Path, uri: Option<String>, user: Option<String>) -> Result<()> {
+    let cfg = Config::load(root)?;
+    let current = cfg.neo4j_env_path(root);
+    // A new env file goes beside the memory store, for every vault.
+    let file = if current.is_file() {
+        current
+    } else {
+        monk_core::paths::memory_dir().join("neo4j.env")
+    };
+    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    let value = |key: &str| {
+        text.lines().find_map(|l| {
+            let l = l.trim();
+            let l = l.strip_prefix("export ").unwrap_or(l);
+            let (k, v) = l.split_once('=')?;
+            (k.trim() == key).then(|| v.trim().trim_matches(['"', '\'']).to_owned())
+        })
+    };
+    let uri = uri
+        .or_else(|| value("NEO4J_URI"))
+        .context("give the server with --uri (neo4j+s://host for another machine)")?;
+    let user = user
+        .or_else(|| value("NEO4J_USERNAME"))
+        .unwrap_or_else(|| "neo4j".into());
+    let account = monk_memory::keychain_account(&uri);
+    eprint!("Password for {user} at {uri}: ");
+    let password = read_secret()?;
+    if password.is_empty() {
+        bail!("no password given; nothing saved");
+    }
+    monk_core::keychain::set(&account, &password)?;
+    let mut lines: Vec<String> = text
+        .lines()
+        .filter(|l| {
+            let k = l
+                .trim()
+                .trim_start_matches("export ")
+                .split('=')
+                .next()
+                .unwrap_or("")
+                .trim();
+            !matches!(k, "NEO4J_URI" | "NEO4J_USERNAME" | "NEO4J_PASSWORD")
+        })
+        .map(str::to_owned)
+        .collect();
+    let dropped = value("NEO4J_PASSWORD").is_some();
+    lines.insert(0, format!("NEO4J_USERNAME={user}"));
+    lines.insert(0, format!("NEO4J_URI={uri}"));
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&file, lines.join("\n") + "\n")?;
+    println!("saved the password in the keychain ({account})");
+    println!("wrote NEO4J_URI and NEO4J_USERNAME to {}", file.display());
+    if dropped {
+        println!("removed the password that was in that file");
+    }
+    if !cfg.neo4j.enabled {
+        println!("set [neo4j] enabled = true in .monk/config.toml to use the backup");
+    }
+    let env = Neo4jEnv::load(&file)?;
+    if let Err(e) = env.check_transport(cfg.memory.allow_remote) {
+        println!("note: {e}");
+    }
+    Ok(())
+}
+
+/// One line from standard input, not echoed at a Unix terminal.
+fn read_secret() -> Result<String> {
+    use std::io::{BufRead, IsTerminal};
+    let stdin = std::io::stdin();
+    let tty = stdin.is_terminal() && cfg!(unix);
+    // stty acts on the terminal it inherits as its standard input.
+    let stty = |arg: &str| std::process::Command::new("stty").arg(arg).status();
+    if tty {
+        let _ = stty("-echo");
+    }
+    let mut line = String::new();
+    let read = stdin.lock().read_line(&mut line);
+    if tty {
+        let _ = stty("echo");
+        eprintln!();
+    }
+    read?;
+    Ok(line.trim_end_matches(['\r', '\n']).to_owned())
 }
 
 /// `monk doctor`'s memory line: where the store is and what it holds.
@@ -422,7 +619,13 @@ pub(crate) fn doctor_line(root: &Path, cfg: &Config) -> (bool, String) {
                     |at| format!("last backup {at}"),
                 );
             match api.health() {
-                Ok(()) => (true, format!("{origin} answers; {last}")),
+                Ok(()) => (
+                    true,
+                    format!(
+                        "{origin} answers (password from {}); {last}",
+                        env.password_from.label()
+                    ),
+                ),
                 Err(e) => (false, e.to_string()),
             }
         }

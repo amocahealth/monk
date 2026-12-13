@@ -213,6 +213,34 @@ fn two_vaults_meet_in_the_memory_store() {
     // A snapshot is a store relate opens.
     let snap = restore::snapshot(relate, &path, &tmp.path().join("snapshots"), "s1").unwrap();
     assert_eq!(restore::counts(relate, &snap).unwrap().notes, 7);
+
+    // A snapshot restores: into a new store, checked, then swapped in.
+    let before = restore::counts(relate, &path).unwrap();
+    store
+        .write(
+            &["MATCH (n:Note {key: $k}) SET n.title = 'changed after the snapshot'"],
+            &params! { "k" => "work:Notes/Plans" },
+        )
+        .unwrap();
+    drop(store);
+    let pulled = tmp.path().join("restored");
+    let got = restore::from_snapshot(relate, &snap, &pulled).unwrap();
+    assert_eq!(got, before);
+    assert!(
+        restore::from_snapshot(relate, &snap, &pulled).is_err(),
+        "dest exists"
+    );
+    let kept = restore::swap(&path, &pulled, "r0").unwrap().unwrap();
+    assert!(kept.exists(), "the replaced store is kept");
+    let ro = MemoryStore::reader(relate, &path, 30).unwrap();
+    assert_eq!(
+        rows(
+            &ro,
+            "MATCH (n:Note {key: $k}) RETURN n.title AS title",
+            params! { "k" => "work:Notes/Plans" },
+        ),
+        [json!({"title": "kept"})]
+    );
 }
 
 fn neo4j() -> Option<(Neo4jEnv, QueryApi)> {
@@ -288,4 +316,23 @@ fn backup_and_restore_through_neo4j() {
         false,
     )
     .unwrap();
+    // Its tag too, unless something else in the database still uses it.
+    api.run(
+        "MATCH (t:Tag {name: $t}) WHERE NOT (t)--() DELETE t",
+        &json!({ "t": "memory" }),
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        recall::recall_remote(
+            &api,
+            "MATCH (t:Tag {name: 'memory'}) WHERE NOT (t)--() RETURN count(t) AS n",
+            &json!({}),
+            10,
+        )
+        .unwrap()
+        .rows[0]["n"],
+        json!(0),
+        "the test leaves no orphan tag"
+    );
 }

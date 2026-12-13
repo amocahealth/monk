@@ -391,10 +391,20 @@ pub(crate) enum Cmd {
     /// Read-only unless --write is given.
     Query {
         cypher: String,
-        /// Allow the statement to change the graph. `monk index` rebuilds
-        /// vault-derived data, so hand edits to it do not last.
+        /// A write to the vault through the graph (docs/vfs.md): the
+        /// statement is tried and rolled back, and what it changed is shown
+        /// as file edits. Writes that do not round-trip to Markdown are
+        /// refused. Working memory alone (Entity, Observation, Session)
+        /// is written to the graph.
         #[arg(long)]
         write: bool,
+        /// With --write: apply the file edits shown.
+        #[arg(long, requires = "write")]
+        apply: bool,
+        /// A `$parameter`, as NAME=VALUE; VALUE is read as JSON when it
+        /// parses (`5`, `true`, `["a","b"]`), else as text. Repeatable.
+        #[arg(long = "param", value_name = "NAME=VALUE")]
+        params: Vec<String>,
     },
     /// Check the toolchain, the vault, the memory store and its Neo4j
     /// backup, the embedding model and the agent's credentials.
@@ -403,6 +413,15 @@ pub(crate) enum Cmd {
     Git {
         #[command(subcommand)]
         action: GitCmd,
+    },
+    /// GitHub through the GitHub CLI: its accounts, and which one this
+    /// folder uses for git and gh (docs/github.md). Works outside a vault.
+    Github {
+        /// The folder to act on. Default: the vault, else the current folder.
+        #[arg(long, global = true)]
+        folder: Option<PathBuf>,
+        #[command(subcommand)]
+        action: GithubCmd,
     },
     /// List conflict copies left by sync tools (Syncthing, Dropbox,
     /// Nextcloud, Obsidian, a Monk pull), or resolve one.
@@ -501,6 +520,25 @@ pub(crate) enum Cmd {
         /// Promote note bodies too.
         #[arg(long)]
         with_body: bool,
+        /// List notes that look ready for long-term memory ([memory.suggest]
+        /// weights), numbered; already promoted and dismissed ones are left out.
+        #[arg(long, conflicts_with_all = ["scope", "tags", "folders", "ids", "queries"])]
+        suggest: bool,
+        /// Suggestions shown at most.
+        #[arg(short = 'n', long, default_value_t = 20, requires = "suggest")]
+        limit: usize,
+        /// Promote these suggestions, by number: `--pick 1,3` (a dry run
+        /// without --apply).
+        #[arg(long, value_delimiter = ',', requires = "suggest")]
+        pick: Vec<usize>,
+        /// Keep these suggestions off later lists, by number.
+        #[arg(
+            long,
+            value_delimiter = ',',
+            requires = "suggest",
+            conflicts_with = "pick"
+        )]
+        dismiss: Vec<usize>,
         #[arg(long)]
         apply: bool,
     },
@@ -711,15 +749,31 @@ pub(crate) enum MemoryCmd {
     /// Pull long-term memory back from the Neo4j backup. Shows what it
     /// holds; replaces the memory store only with --apply, keeping the old
     /// one beside it.
+    #[command(group(clap::ArgGroup::new("source").required(true).args(["from_neo4j", "from_snapshot"])))]
     Restore {
-        /// Pull from the Neo4j backup (the only source for now).
-        #[arg(long, required = true)]
+        /// Pull from the Neo4j backup.
+        #[arg(long)]
         from_neo4j: bool,
+        /// Copy from a snapshot (`monk memory status` names the newest).
+        #[arg(long, value_name = "FILE")]
+        from_snapshot: Option<PathBuf>,
         #[arg(long)]
         apply: bool,
     },
-    /// Copy the memory store into a single `.rl` file under `snapshots/`.
+    /// Copy the memory store into a single `.rl` file under `snapshots/`,
+    /// keeping the newest `[memory] keep_snapshots`.
     Snapshot,
+    /// Save the Neo4j backup's password in the OS keychain (read from
+    /// standard input, not shown at a terminal); the address and user go
+    /// to the env file, the password never does.
+    Login {
+        /// The server, e.g. neo4j+s://db.example.org (default: the env file's).
+        #[arg(long)]
+        uri: Option<String>,
+        /// The user (default: the env file's, else neo4j).
+        #[arg(long)]
+        user: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -900,6 +954,77 @@ pub(crate) enum GitCmd {
     /// Commit, fetch and show incoming changes; with --apply, pull them and
     /// push.
     Sync {
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum GithubCmd {
+    /// Every account the GitHub CLI is signed in to, and the one this
+    /// folder uses.
+    Accounts,
+    /// Make this folder (and the folders in it) use an account for git
+    /// pushes and fetches, gh, and Monk's terminals. gh's own active
+    /// account stays as it is unless --gh-default. Without LOGIN, show the
+    /// account in use.
+    Use {
+        /// The account's login, with or without `@`.
+        login: Option<String>,
+        /// The account's host, when the login is on more than one.
+        #[arg(long)]
+        host: Option<String>,
+        /// Remove this folder's own binding: gh's active account (or a
+        /// binding on a folder above) holds again.
+        #[arg(long, conflicts_with = "login")]
+        clear: bool,
+        /// Also make it gh's active account for its host (`gh auth switch`),
+        /// for every terminal on this computer.
+        #[arg(long)]
+        gh_default: bool,
+        /// Also set the repository's commit identity (`user.name`,
+        /// `user.email` in `.git/config`) to the account's name and its
+        /// no-reply address.
+        #[arg(long)]
+        identity: bool,
+    },
+    /// The repositories of OWNER (a user or an organization), or of the
+    /// folder's account.
+    Repos { owner: Option<String> },
+    /// Clone OWNER/NAME into a new folder NAME in DIR (default: the current
+    /// folder), as the folder's account. Over SSH when gh uses SSH.
+    Clone {
+        /// `owner/name`.
+        repo: String,
+        dir: Option<PathBuf>,
+    },
+    /// Put the folder on GitHub as a new private repository (git is
+    /// started and a first commit made when needed), as the folder's
+    /// account, and push it. Shows what it will do; runs only with --apply.
+    Publish {
+        /// The repository's name (default: the folder's name), or owner/name
+        /// for an organization.
+        #[arg(long)]
+        name: Option<String>,
+        /// A public repository instead of a private one.
+        #[arg(long)]
+        public: bool,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// The open pull requests of the folder's repository.
+    Prs,
+    /// The open issues of the folder's repository.
+    Issues,
+    /// Show an issue (or a pull request) as the note it becomes, in
+    /// `GitHub/`, or as an update of the note already imported from it.
+    /// Writes it only with --apply.
+    Import {
+        /// `12`, `#12`, or the issue's or pull request's URL.
+        number: String,
+        /// A pull request (a URL with `/pull/` says so itself).
+        #[arg(long)]
+        pr: bool,
         #[arg(long)]
         apply: bool,
     },

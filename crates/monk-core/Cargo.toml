@@ -9,7 +9,12 @@ repository.workspace = true
 authors.workspace = true
 publish.workspace = true
 
+[features]
+# The OS keychain (`monk_core::keychain`): API keys, the backup password.
+keychain = ["dep:keyring"]
+
 [dependencies]
+keyring = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

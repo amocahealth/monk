@@ -43,7 +43,7 @@ pub struct SyncReport {
 /// resolution or the projection changes, so that a graph written before is
 /// rewritten in full on its next sync, including notes whose files did not
 /// change. Stored on `(:Meta {key: 'index'})`.
-pub const INDEX_VERSION: i64 = 7;
+pub const INDEX_VERSION: i64 = 8;
 
 /// Stands in the statement list for [`TYPED_EDGES`].
 const TYPED_EDGES_MARK: &str = "-- typed edges --";
@@ -66,11 +66,48 @@ static TYPED_EDGES: LazyLock<Vec<String>> = LazyLock::new(|| {
         .collect()
 });
 
+/// Stands in the statement list for [`MERGE_HEADINGS_AND_BLOCKS`] or, in a
+/// full sync, [`CREATE_HEADINGS_AND_BLOCKS`].
+const HEADINGS_AND_BLOCKS_MARK: &str = "-- headings and blocks --";
+
+/// Headings and blocks of the notes written, kept when they stay (so links
+/// from other notes to them, `REFERS_TO`, stay too). An id starts with its
+/// note's, so a node that exists already hangs off its note: only a new
+/// one needs the edge.
+const MERGE_HEADINGS_AND_BLOCKS: &[&str] = &[
+    "UNWIND $blocks AS b
+         MATCH (a:Note {id: b.note})
+         MERGE (k:Block {id: b.node.id})
+         WITH a, k, b, k.note_id IS NULL AS fresh
+         SET k = b.node
+         WITH a, k, fresh WHERE fresh
+         CREATE (a)-[:HAS_BLOCK]->(k)",
+    "UNWIND $headings AS h
+         MATCH (a:Note {id: h.note})
+         MERGE (k:Heading {id: h.node.id})
+         WITH a, k, h, k.note_id IS NULL AS fresh
+         SET k = h.node
+         WITH a, k, fresh WHERE fresh
+         CREATE (a)-[:HAS_HEADING]->(k)",
+];
+
+/// [`MERGE_HEADINGS_AND_BLOCKS`] for a full sync, which deleted them all.
+const CREATE_HEADINGS_AND_BLOCKS: &[&str] = &[
+    "UNWIND $blocks AS b
+         MATCH (a:Note {id: b.note})
+         CREATE (a)-[:HAS_BLOCK]->(k:Block)
+         SET k = b.node",
+    "UNWIND $headings AS h
+         MATCH (a:Note {id: h.note})
+         CREATE (a)-[:HAS_HEADING]->(k:Heading)
+         SET k = h.node",
+];
+
 /// Every edge a note's own text makes, deleted before it is rewritten.
 static DELETE_EDGES: LazyLock<String> = LazyLock::new(|| {
     let typed: Vec<&str> = Relation::ALL.iter().map(|r| r.as_str()).collect();
     format!(
-        "MATCH (a:Note)-[e:LINKS_TO|TAGGED|OF_TYPE|ON_DAY|{}]->() WHERE a.id IN $dirty DELETE e",
+        "UNWIND $dirty AS did MATCH (a:Note {{id: did}})-[e:LINKS_TO|REFERS_TO|TAGGED|OF_TYPE|ON_DAY|{}]->() DELETE e",
         typed.join("|")
     )
 });
@@ -92,6 +129,7 @@ fn relation_of(from: Option<&Note>, link: &monk_core::Link) -> Option<&'static s
 }
 
 /// What the graph already holds about a note.
+#[derive(Debug, Clone)]
 struct Known {
     hash: String,
     /// [`props_hash`] when the node was written: types can change while
@@ -135,7 +173,102 @@ const MAX_PAIRS: usize = 250_000;
 /// sync leaves the previous graph intact; a sync with nothing to change
 /// writes nothing.
 pub fn sync_vault(relate: &Relate, notes: &[Note]) -> Result<SyncReport, GraphError> {
-    sync(relate, notes, &[], false)
+    sync_vault_with(relate, notes, &[], false)
+}
+
+/// What the harness graph holds, as far as a sync needs to know: each
+/// note's hashes, names and former ids, the index version and the canvas
+/// hash. [`GraphState::read`] asks the graph; a process that is the graph's
+/// only writer (the app, `monk watch`, docs/adr/0034) keeps one between
+/// syncs and passes it to [`sync_state`], which saves reading every note's
+/// row again on each save.
+#[derive(Debug, Clone, Default)]
+pub struct GraphState {
+    known: HashMap<String, Known>,
+    /// Links of each note that reach something, and that reach nothing, as
+    /// last resolved; filled by a sync.
+    counts: HashMap<String, (usize, usize)>,
+    version: Option<i64>,
+    canvas_hash: String,
+    /// Written with each sync (`Meta {key: 'index'}.stamp`): when the graph
+    /// holds another, someone else wrote it since, and the state is read
+    /// again.
+    stamp: String,
+}
+
+impl GraphState {
+    /// Read the state from the graph.
+    pub fn read(relate: &Relate) -> Result<GraphState, GraphError> {
+        let rows = relate.query(
+            "OPTIONAL MATCH (m:Meta {key: 'index'})
+             OPTIONAL MATCH (c:Meta {key: 'canvas'})
+             WITH m.version AS version, m.stamp AS stamp, c.hash AS canvas_hash
+             OPTIONAL MATCH (n:Note)
+             RETURN version, stamp, canvas_hash, n.id AS id, n.hash AS hash, n.props_hash AS props_hash,
+                    n.former_ids AS former_ids, n.aliases AS aliases",
+            &params! {},
+        )?;
+        let first = |k: &str| rows.first().and_then(|r| r.get(k)).cloned();
+        let version = first("version").and_then(|v| v.as_i64());
+        let stamp = first("stamp")
+            .as_ref()
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let canvas_hash = first("canvas_hash")
+            .as_ref()
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let known = rows
+            .into_iter()
+            .filter_map(|r| {
+                let id = r.get("id")?.as_str()?.to_owned();
+                let text = |k: &str| {
+                    r.get(k)
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned()
+                };
+                let strings = |k: &str| -> Vec<String> {
+                    r.get(k)
+                        .and_then(Value::as_array)
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|v| v.as_str().map(str::to_owned))
+                                .collect()
+                        })
+                        .unwrap_or_default()
+                };
+                Some((
+                    id,
+                    Known {
+                        hash: text("hash"),
+                        props_hash: text("props_hash"),
+                        former_ids: strings("former_ids"),
+                        aliases: strings("aliases"),
+                    },
+                ))
+            })
+            .collect();
+        Ok(GraphState {
+            known,
+            counts: HashMap::new(),
+            version,
+            canvas_hash,
+            stamp,
+        })
+    }
+
+    /// How many notes the graph holds.
+    pub fn notes(&self) -> usize {
+        self.known.len()
+    }
+
+    /// The ids a note had before it was renamed, oldest first.
+    pub fn former_ids(&self, id: &str) -> &[String] {
+        self.known.get(id).map_or(&[], |k| k.former_ids.as_slice())
+    }
 }
 
 /// [`sync_vault`] for a vault with canvases: `canvases` are all of them
@@ -147,13 +280,42 @@ pub fn sync_vault_with(
     canvases: &[CanvasIndex],
     full: bool,
 ) -> Result<SyncReport, GraphError> {
-    sync(relate, notes, canvases, full)
+    let mut state = GraphState::read(relate)?;
+    sync_state(relate, notes, canvases, full, &mut state)
+}
+
+/// [`sync_vault_with`] from a [`GraphState`] the caller kept, instead of
+/// one read from the graph; `state` is brought up to date when the sync
+/// commits. Only the graph's single writer may keep a state: another
+/// writer's changes would not be in it (read it again after an error).
+pub fn sync_state(
+    relate: &Relate,
+    notes: &[Note],
+    canvases: &[CanvasIndex],
+    full: bool,
+    state: &mut GraphState,
+) -> Result<SyncReport, GraphError> {
+    // Another process may have written the graph since (a `monk` command
+    // through the app's server): then what is kept is read again.
+    let rows = relate.query(
+        "OPTIONAL MATCH (m:Meta {key: 'index'}) RETURN m.stamp AS stamp",
+        &params! {},
+    )?;
+    let stamp = rows
+        .first()
+        .and_then(|r| r.get("stamp"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if stamp != state.stamp || state.known.is_empty() {
+        *state = GraphState::read(relate)?;
+    }
+    sync(relate, notes, canvases, full, state)
 }
 
 /// [`sync_vault`], but every note node and every edge is rewritten, even
 /// for unchanged files (`monk index --full`, e.g. after upgrading Monk).
 pub fn sync_vault_full(relate: &Relate, notes: &[Note]) -> Result<SyncReport, GraphError> {
-    sync(relate, notes, &[], true)
+    sync_vault_with(relate, notes, &[], true)
 }
 
 fn sync(
@@ -161,60 +323,14 @@ fn sync(
     notes: &[Note],
     canvases: &[CanvasIndex],
     full: bool,
+    state: &mut GraphState,
 ) -> Result<SyncReport, GraphError> {
-    let rows = relate.query(
-        "OPTIONAL MATCH (m:Meta {key: 'index'})
-         OPTIONAL MATCH (c:Meta {key: 'canvas'})
-         WITH m.version AS version, c.hash AS canvas_hash
-         OPTIONAL MATCH (n:Note)
-         RETURN version, canvas_hash, n.id AS id, n.hash AS hash, n.props_hash AS props_hash,
-                n.former_ids AS former_ids, n.aliases AS aliases",
-        &params! {},
-    )?;
-    let first = |k: &str| rows.first().and_then(|r| r.get(k)).cloned();
-    let version = first("version").and_then(|v| v.as_i64());
-    let stale = version != Some(INDEX_VERSION);
+    let stale = state.version != Some(INDEX_VERSION);
+    let stamp = new_stamp();
     let full = full || stale;
     let canvas = CanvasRows::new(canvases);
-    let canvas_changed = full
-        || first("canvas_hash")
-            .as_ref()
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            != canvas.hash;
-    let existing: HashMap<String, Known> = rows
-        .into_iter()
-        .filter_map(|r| {
-            let id = r.get("id")?.as_str()?.to_owned();
-            let text = |k: &str| {
-                r.get(k)
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned()
-            };
-            let (hash, props_hash) = (text("hash"), text("props_hash"));
-            let strings = |k: &str| -> Vec<String> {
-                r.get(k)
-                    .and_then(Value::as_array)
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|v| v.as_str().map(str::to_owned))
-                            .collect()
-                    })
-                    .unwrap_or_default()
-            };
-            let (former_ids, aliases) = (strings("former_ids"), strings("aliases"));
-            Some((
-                id,
-                Known {
-                    hash,
-                    props_hash,
-                    former_ids,
-                    aliases,
-                },
-            ))
-        })
-        .collect();
+    let canvas_changed = full || state.canvas_hash != canvas.hash;
+    let existing = &state.known;
 
     let mut report = SyncReport {
         rebuilt: stale,
@@ -226,9 +342,11 @@ fn sync(
     // have changed.
     let mut dirty: HashSet<&str> = HashSet::new();
     let mut changed_keys: HashSet<String> = HashSet::new();
-    for n in notes {
+    // Computed once: compared here, remembered in `state` after the write.
+    let props_hashes: Vec<String> = notes.iter().map(props_hash).collect();
+    for (n, ph) in notes.iter().zip(&props_hashes) {
         match existing.get(n.id.as_str()) {
-            Some(k) if k.hash == n.hash && k.props_hash != props_hash(n) => {
+            Some(k) if k.hash == n.hash && &k.props_hash != ph => {
                 // Same file, new types: rewrite the node and its type edge.
                 report.updated += 1;
                 upserts.push(note_row(n));
@@ -267,8 +385,8 @@ fn sync(
         .filter(|id| !current.contains(id))
         .collect();
 
-    let mut renames = pair_renames(&existing, &gone, &new_notes);
-    let similar = pair_edited_renames(relate, &existing, notes, &gone, &new_notes, &renames)?;
+    let mut renames = pair_renames(existing, &gone, &new_notes);
+    let similar = pair_edited_renames(relate, existing, notes, &gone, &new_notes, &renames)?;
     report.edited_renames = similar.iter().map(|r| r.to.to_owned()).collect();
     renames.extend(similar);
     renames.sort_by(|a, b| a.from.cmp(b.from));
@@ -297,12 +415,26 @@ fn sync(
         dirty.insert(n.id.as_str());
         changed_keys.extend(name_keys(n.id.as_str(), &n.aliases));
     }
+    // Notes rewritten may have gained or lost headings and blocks: a link
+    // to one of them (`[[x#Goals]]`, `[[x#^id]]`) must be made again.
+    let rewritten: HashSet<String> = upserts
+        .iter()
+        .filter_map(|r| r["id"].as_str())
+        .chain(new_notes.iter().map(|n| n.id.as_str()))
+        .filter_map(|id| by_id_of(notes, id))
+        .flat_map(|n| name_keys(n.id.as_str(), &n.aliases))
+        .collect();
     for n in notes {
         if full
             || (!changed_keys.is_empty()
                 && n.links
                     .iter()
                     .any(|l| changed_keys.contains(&link_key(&l.target))))
+            || (!rewritten.is_empty()
+                && n.links.iter().any(|l| {
+                    (l.heading.is_some() || l.block.is_some())
+                        && rewritten.contains(&link_key(&l.target))
+                }))
         {
             dirty.insert(n.id.as_str());
         }
@@ -310,43 +442,105 @@ fn sync(
 
     let resolver = Resolver::new(notes);
     let by_id: HashMap<&str, &Note> = notes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let mut heading_ids: HashMap<&str, Vec<String>> = HashMap::new();
+    let mut sections: HashMap<&str, Vec<String>> = HashMap::new();
     let (mut links, mut missing, mut typed) = (Vec::new(), Vec::new(), Vec::new());
-    for l in resolver.resolve_all(notes) {
-        let row = |to: &str| {
-            json!({
-                "from": l.from.as_str(),
-                "to": to,
-                "kind": l.link.kind.as_str(),
-                "heading": l.link.heading,
-                "alias": l.link.alias,
-                "via": l.link.via,
-                "order": l.link.order,
-                "block": l.link.block,
-            })
-        };
-        let counted = match &l.target {
-            Target::Note(_) => &mut report.links,
-            Target::Missing(_) => &mut report.missing_links,
-        };
-        *counted += 1;
-        if !dirty.contains(l.from.as_str()) {
+    let (mut refers_headings, mut refers_blocks) = (Vec::new(), Vec::new());
+    // Each note's link counts are kept: a note that is not dirty cannot
+    // resolve differently, so only dirty notes (and, on a first sync, all of
+    // them) are resolved again.
+    let mut counts: HashMap<String, (usize, usize)> = HashMap::with_capacity(notes.len());
+    for n in notes {
+        let is_dirty = dirty.contains(n.id.as_str());
+        if !is_dirty && let Some(&c) = state.counts.get(n.id.as_str()) {
+            report.links += c.0;
+            report.missing_links += c.1;
+            counts.insert(n.id.as_str().to_owned(), c);
             continue;
         }
-        match &l.target {
-            Target::Note(id) => {
-                links.push(row(id.as_str()));
-                if let Some(rel) = relation_of(by_id.get(l.from.as_str()).copied(), l.link) {
-                    typed.push(json!({
-                        "from": l.from.as_str(),
+        let mut c = (0, 0);
+        for link in &n.links {
+            if monk_vault::is_attachment(&link.target) {
+                // Counted here; written below.
+                if link.file.is_some() {
+                    c.0 += 1
+                } else {
+                    c.1 += 1
+                }
+                continue;
+            }
+            let target = resolver.resolve(&link.target);
+            let section = match link.line {
+                Some(line) if is_dirty => n.section_at(line).map(|i| {
+                    sections
+                        .entry(n.id.as_str())
+                        .or_insert_with(|| n.heading_ids())[i]
+                        .clone()
+                }),
+                _ => None,
+            };
+            let row = |to: &str| {
+                json!({
+                    "from": n.id.as_str(),
+                    "to": to,
+                    "kind": link.kind.as_str(),
+                    "heading": link.heading,
+                    "alias": link.alias,
+                    "via": link.via,
+                    "order": link.order,
+                    "block": link.block,
+                    "line": link.line,
+                    "section": section,
+                })
+            };
+            match &target {
+                Target::Note(_) => c.0 += 1,
+                Target::Missing(_) => c.1 += 1,
+            }
+            if !is_dirty {
+                continue;
+            }
+            match &target {
+                Target::Note(id) => {
+                    links.push(row(id.as_str()));
+                    // The heading or block the link reaches, when the note has it.
+                    if let Some(to) = by_id.get(id.as_str()).copied() {
+                        let refer = |target: String| {
+                            json!({
+                                "from": n.id.as_str(),
+                                "to": target,
+                                "kind": link.kind.as_str(),
+                                "via": link.via,
+                                "line": link.line,
+                            })
+                        };
+                        if let Some(i) = link.heading.as_deref().and_then(|h| to.heading_named(h)) {
+                            let ids = heading_ids
+                                .entry(to.id.as_str())
+                                .or_insert_with(|| to.heading_ids());
+                            refers_headings.push(refer(ids[i].clone()));
+                        } else if let Some(b) = link.block.as_deref()
+                            && to.blocks.iter().any(|x| x.id == b)
+                        {
+                            refers_blocks.push(refer(format!("{}#^{}", to.id.as_str(), b)));
+                        }
+                    }
+                    if let Some(rel) = relation_of(Some(n), link) {
+                        typed.push(json!({
+                        "from": n.id.as_str(),
                         "to": id.as_str(),
                         "rel": rel,
-                        "via": l.link.via,
-                        "locator": if l.link.kind == LinkKind::Cite { l.link.alias.clone() } else { None },
+                        "via": link.via,
+                        "locator": if link.kind == LinkKind::Cite { link.alias.clone() } else { None },
                     }));
+                    }
                 }
+                Target::Missing(name) => missing.push(row(name)),
             }
-            Target::Missing(name) => missing.push(row(name)),
         }
+        report.links += c.0;
+        report.missing_links += c.1;
+        counts.insert(n.id.as_str().to_owned(), c);
     }
     // Links to attachments: to the `File` they reach, else `Missing`.
     let mut files = Vec::new();
@@ -356,14 +550,15 @@ fn sync(
             .iter()
             .filter(|l| monk_vault::is_attachment(&l.target))
         {
-            let counted = match &l.file {
-                Some(_) => &mut report.links,
-                None => &mut report.missing_links,
-            };
-            *counted += 1;
             if !dirty.contains(n.id.as_str()) {
                 continue;
             }
+            let section = l.line.and_then(|line| n.section_at(line)).map(|i| {
+                sections
+                    .entry(n.id.as_str())
+                    .or_insert_with(|| n.heading_ids())[i]
+                    .clone()
+            });
             let row = json!({
                 "from": n.id.as_str(),
                 "to": l.file.as_deref().unwrap_or(l.target.as_str()),
@@ -373,6 +568,8 @@ fn sync(
                 "via": l.via,
                 "order": l.order,
                 "block": l.block,
+                "line": l.line,
+                "section": section,
             });
             match &l.file {
                 Some(path) => files.push(json!({
@@ -412,19 +609,56 @@ fn sync(
         .iter()
         .filter(|n| dirty.contains(n.id.as_str()))
         .flat_map(|n| {
-            n.blocks.iter().map(move |b| {
-                json!({
-                    "note": n.id.as_str(),
-                    "node": {
-                        "id": format!("{}#^{}", n.id.as_str(), b.id),
-                        "note_id": n.id.as_str(),
-                        "block_id": b.id,
-                        "line": b.line,
-                        "text": b.text,
-                    },
+            // A block id used twice in a note: the first one is the block,
+            // as in Obsidian.
+            let mut seen = HashSet::new();
+            n.blocks
+                .iter()
+                .filter(move |b| seen.insert(b.id.as_str()))
+                .map(move |b| {
+                    json!({
+                        "note": n.id.as_str(),
+                        "node": {
+                            "id": format!("{}#^{}", n.id.as_str(), b.id),
+                            "note_id": n.id.as_str(),
+                            "block_id": b.id,
+                            "line": b.line,
+                            "text": b.text,
+                        },
+                    })
                 })
-            })
         })
+        .collect();
+    let mut headings: Vec<Value> = Vec::new();
+    for n in notes.iter().filter(|n| dirty.contains(n.id.as_str())) {
+        let ids = n.heading_ids();
+        for (i, h) in n.headings.iter().enumerate() {
+            // The nearest heading above with a lower level is the parent.
+            let parent = n.headings[..i]
+                .iter()
+                .rposition(|p| p.level < h.level)
+                .map(|p| ids[p].clone());
+            headings.push(json!({
+                "note": n.id.as_str(),
+                "parent": parent,
+                "node": {
+                    "id": ids[i],
+                    "note_id": n.id.as_str(),
+                    "text": h.text,
+                    "level": h.level,
+                    "line": h.line,
+                    "ordinal": i + 1,
+                },
+            }));
+        }
+    }
+    let kept_headings: Vec<&str> = headings
+        .iter()
+        .filter_map(|h| h["node"]["id"].as_str())
+        .collect();
+    let kept_blocks: Vec<&str> = blocks
+        .iter()
+        .filter_map(|b| b["node"]["id"].as_str())
         .collect();
     let tasks: Vec<Value> = notes
         .iter()
@@ -463,6 +697,8 @@ fn sync(
         && dirty.is_empty()
         && !canvas_changed
     {
+        // Nothing to write; the counts are worth keeping all the same.
+        state.counts = counts;
         return Ok(report);
     }
     let mut statements: Vec<&str> = schema::STATEMENTS.to_vec();
@@ -471,8 +707,11 @@ fn sync(
         "UNWIND $renames AS r
              MATCH (n:Note {id: r.from})
              SET n.id = r.to, n.former_ids = r.former_ids",
-        "MATCH (n:Note)-[:HAS_TASK|HAS_BLOCK]->(t) WHERE n.id IN $removed DETACH DELETE t",
-        "MATCH (n:Note) WHERE n.id IN $removed DETACH DELETE n",
+        // Driven from the id lists (an index lookup each), not a filter
+        // over every note: with thousands of ids that is 7x faster.
+        "UNWIND $removed AS rid MATCH (n:Note {id: rid})-[:HAS_TASK|HAS_BLOCK|HAS_HEADING]->(t)
+             DETACH DELETE t",
+        "UNWIND $removed AS rid MATCH (n:Note {id: rid}) DETACH DELETE n",
         // The node's properties are replaced as a whole, so a property
         // removed from the frontmatter leaves the node too; only what the
         // vault does not own (`former_ids`) is carried over.
@@ -481,15 +720,29 @@ fn sync(
              WITH n, r, n.former_ids AS former
              SET n = r.node, n.former_ids = former, n.indexed_at = datetime()",
         DELETE_EDGES.as_str(),
-        "MATCH (a:Note)-[:HAS_TASK|HAS_BLOCK]->(t) WHERE a.id IN $dirty DETACH DELETE t",
+        // Tasks are rewritten; headings and blocks are kept when they
+        // stay, so links from other notes to them (`REFERS_TO`) do too.
+        "UNWIND $dirty AS did MATCH (a:Note {id: did})-[:HAS_TASK]->(t) DETACH DELETE t",
+        // In a full sync every note's links are made again, so its
+        // headings and blocks are simply rewritten (`$kept_*` are empty).
+        "UNWIND $dirty AS did MATCH (a:Note {id: did})-[:HAS_HEADING]->(h:Heading)
+             WHERE NOT h.id IN $kept_headings
+             DETACH DELETE h",
+        "UNWIND $dirty AS did MATCH (a:Note {id: did})-[:HAS_BLOCK]->(b:Block)
+             WHERE NOT b.id IN $kept_blocks
+             DETACH DELETE b",
+        "UNWIND $dirty AS did MATCH (a:Note {id: did})-[:HAS_HEADING]->(:Heading)-[p:PARENT]->()
+             DELETE p",
         "UNWIND $links AS l
              MATCH (a:Note {id: l.from}) MATCH (b:Note {id: l.to})
              CREATE (a)-[:LINKS_TO {kind: l.kind, heading: l.heading, alias: l.alias,
-                                    via: l.via, order: l.order, block: l.block}]->(b)",
+                                    via: l.via, order: l.order, block: l.block,
+                                    line: l.line, section: l.section}]->(b)",
         "UNWIND $missing AS l
              MATCH (a:Note {id: l.from}) MERGE (m:Missing {name: l.to})
              CREATE (a)-[:LINKS_TO {kind: l.kind, heading: l.heading, alias: l.alias,
-                                    via: l.via, order: l.order, block: l.block}]->(m)",
+                                    via: l.via, order: l.order, block: l.block,
+                                    line: l.line, section: l.section}]->(m)",
         TYPED_EDGES_MARK,
         "UNWIND $types AS t
              MATCH (a:Note {id: t.from}) MERGE (y:Type {name: t.name})
@@ -502,11 +755,19 @@ fn sync(
              SET x.name = f.name, x.ext = f.ext
              CREATE (a)-[:LINKS_TO {kind: f.link.kind, heading: f.link.heading,
                                     alias: f.link.alias, via: f.link.via,
-                                    order: f.link.order}]->(x)",
-        "UNWIND $blocks AS b
-             MATCH (a:Note {id: b.note})
-             CREATE (a)-[:HAS_BLOCK]->(k:Block)
-             SET k = b.node",
+                                    order: f.link.order, line: f.link.line,
+                                    section: f.link.section}]->(x)",
+        HEADINGS_AND_BLOCKS_MARK,
+        "UNWIND $headings AS h
+             WITH h WHERE h.parent IS NOT NULL
+             MATCH (k:Heading {id: h.node.id}) MATCH (p:Heading {id: h.parent})
+             CREATE (k)-[:PARENT]->(p)",
+        "UNWIND $refers_headings AS r
+             MATCH (a:Note {id: r.from}) MATCH (h:Heading {id: r.to})
+             CREATE (a)-[:REFERS_TO {kind: r.kind, via: r.via, line: r.line}]->(h)",
+        "UNWIND $refers_blocks AS r
+             MATCH (a:Note {id: r.from}) MATCH (b:Block {id: r.to})
+             CREATE (a)-[:REFERS_TO {kind: r.kind, via: r.via, line: r.line}]->(b)",
         "UNWIND $days AS d
              MATCH (a:Note {id: d.from}) MERGE (x:Date {day: d.day})
              CREATE (a)-[:ON_DAY {via: d.via}]->(x)",
@@ -523,6 +784,17 @@ fn sync(
     if let Some(at) = statements.iter().position(|s| *s == TYPED_EDGES_MARK) {
         statements.splice(at..=at, TYPED_EDGES.iter().map(String::as_str));
     }
+    if let Some(at) = statements
+        .iter()
+        .position(|s| *s == HEADINGS_AND_BLOCKS_MARK)
+    {
+        let these = if full {
+            CREATE_HEADINGS_AND_BLOCKS
+        } else {
+            MERGE_HEADINGS_AND_BLOCKS
+        };
+        statements.splice(at..=at, these.iter().copied());
+    }
     if canvas_changed {
         statements.extend_from_slice(CANVAS_STATEMENTS);
     }
@@ -534,7 +806,7 @@ fn sync(
         "MATCH (x:Date) WHERE NOT EXISTS { (x)<-[:ON_DAY|DUE_ON]-() } DELETE x",
         "MATCH (g:Tag) WHERE NOT EXISTS { (g)<-[:TAGGED]-() } DELETE g",
         "MATCH (y:Type) WHERE NOT EXISTS { (y)<-[:OF_TYPE]-() } DELETE y",
-        "MERGE (m:Meta {key: 'index'}) SET m.version = $version",
+        "MERGE (m:Meta {key: 'index'}) SET m.version = $version, m.stamp = $stamp",
     ]);
     relate.transaction(
         &statements,
@@ -551,8 +823,14 @@ fn sync(
             "days" => days,
             "files" => files,
             "blocks" => blocks,
+            "headings" => headings,
+            "kept_headings" => if full { Vec::new() } else { kept_headings },
+            "kept_blocks" => if full { Vec::new() } else { kept_blocks },
+            "refers_headings" => refers_headings,
+            "refers_blocks" => refers_blocks,
             "tasks" => tasks,
             "version" => INDEX_VERSION,
+            "stamp" => stamp.clone(),
             "canvases" => canvas.nodes,
             "canvas_notes" => canvas.notes,
             "canvas_files" => canvas.files,
@@ -561,7 +839,59 @@ fn sync(
             "canvas_hash" => canvas.hash,
         },
     )?;
+    // The graph now holds `notes`: remember what a next sync compares to.
+    let former: HashMap<&str, Vec<String>> = renames
+        .iter()
+        .map(|r| (r.to, r.former_ids.clone()))
+        .collect();
+    let known = notes
+        .iter()
+        .zip(props_hashes)
+        .map(|(n, props_hash)| {
+            let id = n.id.as_str();
+            let former_ids = former
+                .get(id)
+                .cloned()
+                .or_else(|| state.known.get(id).map(|k| k.former_ids.clone()))
+                .unwrap_or_default();
+            (
+                id.to_owned(),
+                Known {
+                    hash: n.hash.clone(),
+                    props_hash,
+                    former_ids,
+                    aliases: n.aliases.clone(),
+                },
+            )
+        })
+        .collect();
+    state.known = known;
+    state.counts = counts;
+    state.version = Some(INDEX_VERSION);
+    state.canvas_hash = canvas.hash;
+    state.stamp = stamp;
     Ok(report)
+}
+
+/// A value no other sync writes: the time, the process and a counter.
+fn new_stamp() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!(
+        "{nanos:x}-{:x}-{:x}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+fn by_id_of<'a>(notes: &'a [Note], id: &str) -> Option<&'a Note> {
+    notes
+        .binary_search_by(|n| n.id.as_str().cmp(id))
+        .ok()
+        .map(|i| &notes[i])
 }
 
 /// Rewrites every canvas: they are few and small, and what one shows can

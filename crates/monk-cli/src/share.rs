@@ -13,6 +13,8 @@ use monk_graph::Relate;
 use monk_publish::SiteOptions;
 use monk_vault::{Applied, FileOp, Keep, Patch, Vault};
 
+use crate::github::as_account;
+
 use super::{
     GitCmd, KeepSide, named_note, open_in_browser, print_hunks, print_patches, reindex, slug,
 };
@@ -96,17 +98,17 @@ pub(crate) fn git_cmd(root: &Path, relate: &Relate, action: GitCmd) -> Result<()
             git_restore(root, relate, &repo(root, false)?, &note, &rev, apply)?;
         }
         GitCmd::Pull { apply } => {
-            let git = repo(root, true)?;
+            let git = as_account(root, repo(root, true)?)?;
             git.fetch()?;
             pull(root, relate, &git, apply)?;
         }
         GitCmd::Push => {
-            let git = repo(root, true)?;
+            let git = as_account(root, repo(root, true)?)?;
             git.push()?;
             println!("pushed to {}", git.upstream()?);
         }
         GitCmd::Sync { apply } => {
-            let git = repo(root, true)?;
+            let git = as_account(root, repo(root, true)?)?;
             commit(&git, None)?;
             git.fetch()?;
             let pulled = pull(root, relate, &git, apply)?;
@@ -157,10 +159,13 @@ impl AutoCommit {
         match self.git.commit_all(None) {
             Ok(Some(c)) => {
                 println!("git: committed {}  {}", &c.id[..12], c.subject);
-                if self.push
-                    && let Err(e) = self.git.push()
-                {
-                    eprintln!("warning: git push failed ({e}); `monk git sync` pulls first");
+                if self.push {
+                    // The folder's GitHub account, looked up at each push.
+                    let pushed = as_account(self.git.root(), self.git.clone())
+                        .and_then(|git| Ok(git.push()?));
+                    if let Err(e) = pushed {
+                        eprintln!("warning: git push failed ({e}); `monk git sync` pulls first");
+                    }
                 }
             }
             Ok(None) => {}

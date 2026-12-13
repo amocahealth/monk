@@ -10,7 +10,8 @@
 //! copy that `monk conflicts` resolves.
 
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
+use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -164,11 +165,85 @@ pub struct PullOutcome {
     pub head: Option<String>,
 }
 
+/// Environment variables that make git sign in over HTTPS with a token
+/// (docs/adr/0036): `MONK_GIT_HOST` names the host, `MONK_GIT_TOKEN` holds
+/// the token. `monk-github` sets them for a GitHub account.
+pub const TOKEN_HOST_VAR: &str = "MONK_GIT_HOST";
+/// See [`TOKEN_HOST_VAR`].
+pub const TOKEN_VAR: &str = "MONK_GIT_TOKEN";
+
+/// The credential helper given for [`TOKEN_HOST_VAR`]'s host: it answers
+/// git's `get` with the token from the environment, so the token is never
+/// on a command line, and ignores `store` and `erase`.
+const TOKEN_HELPER: &str = "!f() { test \"$1\" = get || exit 0; echo username=x-access-token; echo \"password=$MONK_GIT_TOKEN\"; }; f";
+
+/// Extra environment for git, e.g. a GitHub account's. Its `Debug` shows
+/// only the names, since values may be tokens.
+#[derive(Clone, Default)]
+struct Env(Vec<(OsString, OsString)>);
+
+impl fmt::Debug for Env {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list()
+            .entries(self.0.iter().map(|(k, _)| k))
+            .finish()
+    }
+}
+
+/// `-c` options that make git use [`TOKEN_HELPER`] (and only it) for
+/// `https://<host>`, when the environment names a host. Empty otherwise.
+pub fn credential_args(env: &[(OsString, OsString)]) -> Vec<String> {
+    let Some(host) = env
+        .iter()
+        .find(|(k, _)| k == TOKEN_HOST_VAR)
+        .and_then(|(_, v)| v.to_str())
+        .filter(|h| {
+            !h.is_empty()
+                && h.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-.:".contains(&b))
+        })
+    else {
+        return Vec::new();
+    };
+    let key = format!("credential.https://{host}.helper");
+    vec![
+        "-c".into(),
+        // An empty helper drops the ones configured before it, for this host.
+        format!("{key}="),
+        "-c".into(),
+        format!("{key}={TOKEN_HELPER}"),
+    ]
+}
+
+/// The same helper as [`credential_args`], as environment variables
+/// (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`), for
+/// git run by another program: `gh`, or a shell in a terminal. Empty when
+/// the environment names no host.
+pub fn credential_env(env: &[(OsString, OsString)]) -> Vec<(String, String)> {
+    let args = credential_args(env);
+    let pairs: Vec<(String, String)> = args
+        .iter()
+        .filter(|a| *a != "-c")
+        .filter_map(|a| a.split_once('='))
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect();
+    if pairs.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![("GIT_CONFIG_COUNT".to_owned(), pairs.len().to_string())];
+    for (i, (k, v)) in pairs.into_iter().enumerate() {
+        out.push((format!("GIT_CONFIG_KEY_{i}"), k));
+        out.push((format!("GIT_CONFIG_VALUE_{i}"), v));
+    }
+    out
+}
+
 /// The `git` program, run in a vault.
 #[derive(Debug, Clone)]
 pub struct Git {
     root: PathBuf,
     bin: PathBuf,
+    env: Env,
 }
 
 impl Git {
@@ -177,7 +252,95 @@ impl Git {
         Git {
             root: root.into(),
             bin: bin.into(),
+            env: Env::default(),
         }
+    }
+
+    /// Run git with these environment variables too. With
+    /// [`TOKEN_HOST_VAR`] and [`TOKEN_VAR`] among them, fetches and pushes
+    /// to that host sign in with the token (docs/adr/0036).
+    pub fn with_env<K, V>(mut self, env: impl IntoIterator<Item = (K, V)>) -> Self
+    where
+        K: Into<OsString>,
+        V: Into<OsString>,
+    {
+        self.env
+            .0
+            .extend(env.into_iter().map(|(k, v)| (k.into(), v.into())));
+        self
+    }
+
+    /// Clone `url` into `dest`, a folder that must not exist yet (git
+    /// refuses a folder with files in it). Runs in this `Git`'s root, which
+    /// need not be a repository.
+    pub fn clone_into(&self, url: &str, dest: &Path) -> Result<(), GitError> {
+        if dest.exists() {
+            return Err(GitError::Refused(format!(
+                "{} already exists",
+                dest.display()
+            )));
+        }
+        self.text(&["clone", "--", url, utf8(dest)?]).map(drop)
+    }
+
+    /// Add a working tree at `path` (outside the repository) on a new
+    /// branch `branch` from HEAD, so another program (an agent) can change
+    /// files without touching this one (docs/terminal.md).
+    pub fn worktree_add(&self, path: &Path, branch: &str) -> Result<(), GitError> {
+        let path = utf8(path)?;
+        self.text(&["worktree", "add", "--quiet", "-b", branch, path])?;
+        Ok(())
+    }
+
+    /// Remove the working tree at `path`. git refuses while it has
+    /// uncommitted changes; its branch stays.
+    pub fn worktree_remove(&self, path: &Path) -> Result<(), GitError> {
+        self.text(&["worktree", "remove", utf8(path)?])?;
+        Ok(())
+    }
+
+    /// The working trees: path and branch (`None` when detached), this one
+    /// first.
+    pub fn worktrees(&self) -> Result<Vec<(PathBuf, Option<String>)>, GitError> {
+        let out = self.text(&["worktree", "list", "--porcelain"])?;
+        let mut trees = Vec::new();
+        for block in out.split("\n\n") {
+            let mut path = None;
+            let mut branch = None;
+            for line in block.lines() {
+                if let Some(p) = line.strip_prefix("worktree ") {
+                    path = Some(PathBuf::from(p));
+                } else if let Some(b) = line.strip_prefix("branch ") {
+                    branch = Some(b.strip_prefix("refs/heads/").unwrap_or(b).to_owned());
+                }
+            }
+            if let Some(p) = path {
+                trees.push((p, branch));
+            }
+        }
+        Ok(trees)
+    }
+
+    /// Set this repository's own commit identity (`git config --local
+    /// user.name` and `user.email`); only `.git/config` changes.
+    pub fn set_identity(&self, name: &str, email: &str) -> Result<(), GitError> {
+        self.text(&["config", "--local", "user.name", name])?;
+        self.text(&["config", "--local", "user.email", email])?;
+        Ok(())
+    }
+
+    /// The URL of the remote the branch pushes to: its upstream's remote,
+    /// else `origin`. `None` without one.
+    pub fn remote_url(&self) -> Option<String> {
+        let remote = self
+            .text(&["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])
+            .ok()
+            .and_then(|u| u.trim().split_once('/').map(|(r, _)| r.to_owned()))
+            .unwrap_or_else(|| "origin".to_owned());
+        self.text(&["remote", "get-url", &remote])
+            .ok()
+            .map(|u| u.trim().to_owned())
+            .filter(|u| !u.is_empty())
     }
 
     /// The vault root.
@@ -362,6 +525,22 @@ impl Git {
         self.upstream()?;
         self.text(&["push", "--quiet"])?;
         Ok(())
+    }
+
+    /// Push the current branch to `remote` for the first time and make it
+    /// the branch's upstream (`git push -u <remote> HEAD`).
+    pub fn push_new(&self, remote: &str) -> Result<(), GitError> {
+        if remote.starts_with('-') {
+            return Err(GitError::Refused(format!("`{remote}` is not a remote")));
+        }
+        self.text(&["push", "--quiet", "-u", remote, "HEAD"])
+            .map(drop)
+    }
+
+    /// Whether the repository has a commit yet.
+    pub fn has_commits(&self) -> bool {
+        self.text(&["rev-parse", "--verify", "--quiet", "HEAD"])
+            .is_ok()
     }
 
     /// The current branch's upstream, e.g. `origin/main`.
@@ -652,7 +831,9 @@ impl Git {
         monk_core::process::no_console(&mut Command::new(&self.bin))
             .arg("-C")
             .arg(&self.root)
+            .args(credential_args(&self.env.0))
             .args(args.iter().map(OsStr::new))
+            .envs(self.env.0.iter().map(|(k, v)| (k, v)))
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("LC_ALL", "C")
             .stdin(Stdio::null())
@@ -766,6 +947,12 @@ fn copy_name(
         }
     }
     unreachable!("some name is free")
+}
+
+/// `path` as UTF-8 text, for an argument.
+fn utf8(path: &Path) -> Result<&str, GitError> {
+    path.to_str()
+        .ok_or_else(|| GitError::Refused(format!("{} is not a UTF-8 path", path.display())))
 }
 
 #[cfg(test)]

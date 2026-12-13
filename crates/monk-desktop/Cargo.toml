@@ -18,6 +18,7 @@ path = "src/main.rs"
 monk-core.workspace = true
 monk-vault.workspace = true
 monk-app.workspace = true
+monk-term.workspace = true
 monk-lsp.workspace = true
 monk-editor.workspace = true
 base64.workspace = true

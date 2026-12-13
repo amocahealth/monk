@@ -8,6 +8,7 @@ pub(crate) mod canvas;
 pub(crate) mod claims;
 pub(crate) mod code;
 pub(crate) mod editor;
+pub(crate) mod github;
 pub(crate) mod graph;
 pub(crate) mod graphsvg;
 pub(crate) mod icons;
@@ -23,6 +24,7 @@ pub(crate) mod research;
 pub(crate) mod search;
 pub(crate) mod settings;
 pub(crate) mod system;
+pub(crate) mod terminal;
 pub(crate) mod themes;
 pub(crate) mod vaults;
 pub(crate) mod views;
@@ -50,6 +52,8 @@ pub(crate) struct StartNote(pub Option<String>);
 
 /// How often expired toasts are cleared.
 const TOAST_TICK: Duration = Duration::from_millis(500);
+/// How often the window asks whether a memory backup is due.
+const MEMORY_TICK: Duration = Duration::from_secs(600);
 /// How often the window looks for `monk://` links handed to it.
 pub(crate) const LINK_TICK: Duration = Duration::from_millis(400);
 
@@ -70,6 +74,7 @@ pub fn App() -> Element {
                 actions::project_start(ui);
             }
             let start = start.and_then(|StartNote(p)| p);
+            actions::terminal::restore(&s, ui);
             actions::restore_layout(&s, ui, start.as_deref());
             actions::look::apply_zoom(ui);
             bridge::keep_keys();
@@ -105,6 +110,31 @@ pub fn App() -> Element {
             }
         }
     });
+    // Scheduled backups of long-term memory ([memory] backup_every_hours):
+    // asked now and then; the library decides whether one is due, and a
+    // `monk watch` doing the same is skipped by its lock.
+    let s_memory = s.clone();
+    use_future(move || {
+        let s = s_memory.clone();
+        async move {
+            if s.app.is_project() || s.app.config().memory.backup_every_hours == 0 {
+                return;
+            }
+            loop {
+                let app = s.app.clone();
+                match ai::off_thread(move || app.memory_backup_if_due()).await {
+                    Some(Ok(Some(done))) => ui.toast(done, false),
+                    Some(Err(e)) => ui.error(format!("scheduled memory backup failed: {e}")),
+                    _ => {}
+                }
+                tokio::time::sleep(MEMORY_TICK).await;
+            }
+        }
+    });
+    // Terminals: their state and title, and marks on the hidden ones that
+    // want the user.
+    let s_terms = s.clone();
+    use_future(move || actions::terminal::watch(s_terms.clone(), ui));
     // Toasts disappear after a while.
     use_future(move || async move {
         let mut toasts = ui.toasts;
@@ -136,6 +166,10 @@ pub fn App() -> Element {
         (look.sidebar.open, look.panel.open)
     };
     let resizing = ui.resizing.read().is_some();
+    let (term_open, term_max) = {
+        let p = ui.term_panel.read();
+        (p.open, p.open && p.maximized)
+    };
     rsx! {
         div {
             class: if resizing { "app resizing" } else { "app" },
@@ -166,7 +200,12 @@ pub fn App() -> Element {
             }
             main { class: "main",
                 StatusBar {}
-                layout::Panes {}
+                if !term_max {
+                    layout::Panes {}
+                }
+                if term_open {
+                    terminal::TerminalPanel {}
+                }
             }
             if panel {
                 panels::RightPanel {}
@@ -244,6 +283,7 @@ pub(crate) fn ShownView() -> Element {
         Kind::Canvas => rsx! { canvas::CanvasView {} },
         // Keyed: another PDF starts on its first page, with an empty form.
         Kind::Pdf(path) => rsx! { pdf::PdfView { key: "{path}", path } },
+        Kind::Terminal(tab) => rsx! { terminal::TerminalTab { tab } },
         Kind::Empty => rsx! { EmptyState {} },
     }
 }
@@ -259,6 +299,7 @@ enum Kind {
     Research(ResearchTab),
     Canvas,
     Pdf(String),
+    Terminal(String),
 }
 
 fn ui_view_kind() -> Kind {
@@ -273,6 +314,7 @@ fn ui_view_kind() -> Kind {
         View::Research(t) => Kind::Research(*t),
         View::Canvas(_) => Kind::Canvas,
         View::Pdf { path } => Kind::Pdf(path.clone()),
+        View::Terminal(tab) => Kind::Terminal(tab.clone()),
     }
 }
 
@@ -376,6 +418,7 @@ fn StatusBar() -> Element {
                     },
                 }
             }
+            github::GithubChip {}
             if (zoom - 1.0).abs() > 0.001 {
                 button {
                     class: "zoom-chip",
@@ -427,10 +470,13 @@ fn Modals() -> Element {
         Modal::Palette => rsx! { palette::Palette {} },
         Modal::Workspaces => rsx! { layout::Workspaces {} },
         Modal::Themes => rsx! { Shade { themes::ThemeStore {} } },
+        Modal::Github => rsx! { Shade { github::GithubSwitcher {} } },
         Modal::Review => rsx! { Shade { code::ReviewDialog {} } },
         Modal::Plan => rsx! { Shade { research::PlanDialog {} } },
         Modal::Import(tab) => rsx! { Shade { research::ImportDialog { start: tab } } },
         Modal::NewReport => rsx! { Shade { reports::NewReport {} } },
+        Modal::Rename(what) => rsx! { Rename { what } },
+        Modal::Promote(preview) => rsx! { Promote { preview } },
         Modal::Menu { x, y, block } => rsx! { BlockMenu { x, y, block } },
     }
 }
@@ -579,6 +625,106 @@ fn NewNote() -> Element {
                         }
                     }
                 },
+            }
+        }
+    }
+}
+
+/// Rename a note (a vault path, so it can move too) or a heading. Enter
+/// shows the plan, with every link that follows, for review.
+#[component]
+fn Rename(what: crate::state::Renaming) -> Element {
+    use crate::state::Renaming;
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let (title, start, label) = match &what {
+        Renaming::Note(path) => (
+            "Rename or move note".to_owned(),
+            path.trim_end_matches(".md").to_owned(),
+            "New path of the note, without .md",
+        ),
+        Renaming::Heading { text, .. } => (
+            format!("Rename heading {text}"),
+            text.clone(),
+            "New text of the heading",
+        ),
+    };
+    let mut to = use_signal(|| start.clone());
+    rsx! {
+        Shade {
+            div { class: "modal-title", "{title}" }
+            input {
+                class: "modal-input",
+                r#type: "text",
+                initial_value: "{start}",
+                "aria-label": "{label}",
+                onmounted: move |e| async move { _ = e.set_focus(true).await; },
+                oninput: move |e| to.set(e.value()),
+                onkeydown: move |e| {
+                    if e.key() != Key::Enter {
+                        return;
+                    }
+                    e.prevent_default();
+                    let new = to.peek().trim().to_owned();
+                    if new.is_empty() {
+                        return;
+                    }
+                    let plan = match &what {
+                        Renaming::Note(path) => s.app.plan_rename_note(path, &new),
+                        Renaming::Heading { path, text } => s.app.plan_rename_heading(path, text, &new),
+                    };
+                    match plan {
+                        Ok(plan) => actions::research::review(ui, plan),
+                        Err(e) => ui.error(e.to_string()),
+                    }
+                },
+            }
+            p { class: "muted", "Links to it are rewritten. You review every change first." }
+        }
+    }
+}
+
+/// Promote the open note to long-term memory: what the dry run found,
+/// then **Promote** writes it in one transaction (docs/memory.md).
+#[component]
+fn Promote(preview: monk_app::memory::PromotePreview) -> Element {
+    let s = use_context::<Session>();
+    let ui = use_context::<Ui>();
+    let mut modal = ui.modal;
+    let what = match preview.outcome {
+        "new" => "It is not in long-term memory yet: it will be added.",
+        "kept" => "The copy in memory is newer than this note: it is kept as it is.",
+        _ => "It is in long-term memory: the copy there will be updated.",
+    };
+    let bodies = match preview.bodies {
+        true => "Its title, tags, properties, links and body go.",
+        false => "Its title, tags, properties and links go; not its body ([memory] bodies).",
+    };
+    let staged = format!(
+        "With {} entit(ies), {} tag(s) and {} link(s).",
+        preview.entities, preview.tags, preview.links
+    );
+    let path = preview.path.clone();
+    rsx! {
+        Shade {
+            div { class: "modal-title", "Promote to long-term memory" }
+            p { "{preview.key}" }
+            p { class: "muted", "{what}" }
+            p { class: "muted", "{bodies} {staged}" }
+            div { class: "actions",
+                button { onclick: move |_| modal.set(Modal::None), "Cancel" }
+                if preview.outcome != "kept" {
+                    button {
+                        onclick: move |_| {
+                            modal.set(Modal::None);
+                            match s.app.promote(&path) {
+                                Ok(done) => ui.toast(done, false),
+                                Err(e) => ui.error(e.to_string()),
+                            }
+                        },
+                        "Promote"
+                    }
+                }
             }
         }
     }

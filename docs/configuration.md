@@ -24,6 +24,18 @@ allow_remote = true          # the Neo4j backup may be on another machine (over 
 bodies = false               # promote note bodies (else titles, tags, properties, links)
 row_limit = 1000             # recall returns at most this many rows
 timeout_secs = 30            # a recall gives up after this long
+backup_every_hours = 0       # `monk watch` and the app back up this often: to Neo4j if set up, else a snapshot; 0: off
+keep_snapshots = 10          # snapshots kept, newest first; older ones are removed (0 keeps all)
+
+[memory.suggest]             # `monk promote --suggest`: a note scores the weights of the signals it has
+backlink = 1.0               # per note linking to it
+max_backlinks = 10           # backlinks counted at most
+folders = 2.0                # linked from more than one top-level folder
+stable = 2.0                 # unchanged for stable_days
+stable_days = 30
+long = 1.0                   # at least min_words words
+min_words = 150
+typed = 1.0                  # has a type:
 
 [memory.scopes.evergreen]    # `monk promote evergreen`; a note matching any of these
 tags = ["evergreen"]         # and the tags nested under them
@@ -81,6 +93,10 @@ bin = "git"                  # name on PATH, or an absolute path
 auto_commit_minutes = 10     # `monk watch` commits this often; 0 turns it off
 auto_push = false            # push after each automatic commit (pulls are never automatic)
 
+[github]                     # GitHub through the GitHub CLI (ADR 0036, github.md)
+bin = "gh"                   # name on PATH, or an absolute path; which account a
+                             # folder uses is kept in <data dir>/github.toml, not here
+
 [publish]                    # `monk publish`
 title = ""                   # site title; empty uses the vault folder's name
 home = ""                    # note shown on the home page (must be published)
@@ -113,6 +129,9 @@ done_date = true             # add `✅ YYYY-MM-DD` to a task marked done
 folder = ""                  # empty: the vault root
 format = "YYYYMMDDHHmm"
 
+[vfs]                        # the vault as a live, writable graph (docs/vfs.md, ADR 0034)
+on_rename = "propose"        # links left on a name renamed outside Monk: propose a fix for review | off: only say so
+
 [queries]                    # saved read-only Cypher, by name
 reading = "MATCH (n:Note)-[:TAGGED]->(:Tag {name: 'book'}) RETURN n.id AS id"  # `monk map --query reading`
 ```
@@ -126,6 +145,34 @@ beside `recent.json`; trusting a folder trusts what is inside it.
 
 ```toml
 trusted = ["/home/me/code/app"]   # canonical paths
+```
+
+## Terminals (`terminal.toml`)
+
+Your own terminal profiles, for every vault and project, in the same
+config folder ([terminal.md](terminal.md#your-own-profiles)). Monk never
+reads profiles from a vault or a project.
+
+```toml
+[[profile]]
+id = "claude-plan"                 # stable id
+name = "Claude Code (plan mode)"   # what menus show
+program = "claude"                 # omit for your shell
+args = ["--permission-mode", "plan"]
+agent = true                       # offered as an agent, worth a worktree
+note = "Plans before it edits"     # the menu's tooltip
+```
+
+## GitHub accounts (`github.toml`)
+
+Which GitHub account each folder uses, in the user's data folder (not the
+config folder, and never a vault). The account switcher and `monk github
+use` write it; see [github.md](github.md).
+
+```toml
+[folders."/home/me/work-notes"]
+host = "github.com"
+login = "work-me"
 ```
 
 ## Code (`code.toml`)

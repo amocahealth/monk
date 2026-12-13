@@ -187,7 +187,7 @@ pub fn parse_note(rel_path: &Path, text: &str) -> Note {
         title,
         tags: tags.into_iter().collect(),
         aliases: frontmatter_list(&frontmatter, &["aliases", "alias"]),
-        links: extract_links(&prose, &frontmatter),
+        links: extract_links(&prose, &frontmatter, first_line),
         word_count: prose.split_whitespace().count(),
         body_line: first_line,
         hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
@@ -197,6 +197,7 @@ pub fn parse_note(rel_path: &Path, text: &str) -> Note {
         base_blocks: base_blocks(&body),
         tasks: crate::tasks::parse_tasks(text),
         blocks: crate::content::blocks(&prose, first_line),
+        headings: crate::content::outline(text),
         callouts: crate::content::callouts(&prose),
         footnotes: crate::content::footnotes(&prose),
         highlights: crate::content::highlights(&prose),
@@ -403,10 +404,32 @@ fn first_h1(prose: &str) -> Option<String> {
         .filter(|t| !t.is_empty())
 }
 
-fn extract_links(prose: &str, frontmatter: &Value) -> Vec<Link> {
+/// The file line of each byte offset in the body's prose: `prose` keeps
+/// the body's lines, which start at file line `first_line`.
+struct Lines {
+    breaks: Vec<usize>,
+    first_line: usize,
+}
+
+impl Lines {
+    fn new(prose: &str, first_line: usize) -> Lines {
+        Lines {
+            breaks: prose.match_indices('\n').map(|(i, _)| i).collect(),
+            first_line,
+        }
+    }
+
+    fn at(&self, offset: usize) -> usize {
+        self.first_line + self.breaks.partition_point(|&b| b < offset)
+    }
+}
+
+fn extract_links(prose: &str, frontmatter: &Value, first_line: usize) -> Vec<Link> {
     let mut links = Vec::new();
-    wikilinks_in(prose, None, None, &mut links);
+    let lines = Lines::new(prose, first_line);
+    wikilinks_in(prose, None, None, Some(&lines), &mut links);
     for cap in MD_LINK.captures_iter(prose) {
+        let line = lines.at(cap.get(0).expect("group 0").start());
         let l = md_link(&cap);
         let (target, heading) = if l.angle {
             (
@@ -432,6 +455,7 @@ fn extract_links(prose: &str, frontmatter: &Value) -> Vec<Link> {
             LinkKind::Link,
             None,
             None,
+            Some(line),
         );
     }
 
@@ -446,11 +470,13 @@ fn extract_links(prose: &str, frontmatter: &Value) -> Vec<Link> {
             LinkKind::Cite,
             None,
             None,
+            Some(lines.at(c.group.start)),
         );
     }
 
     // Markdown links to attachments: `![alt](img/a.png)`, `[spec](a.pdf)`.
     for cap in ASSET_LINK.captures_iter(prose) {
+        let line = lines.at(cap.get(0).expect("group 0").start());
         let (raw, angle) = match cap.get(2) {
             Some(m) => (m.as_str(), true),
             None => (cap.get(3).map_or("", |m| m.as_str()), false),
@@ -469,7 +495,16 @@ fn extract_links(prose: &str, frontmatter: &Value) -> Vec<Link> {
         } else {
             LinkKind::Link
         };
-        push_link(&mut links, &target, None, None, kind, None, None);
+        push_link(
+            &mut links,
+            &target,
+            None,
+            None,
+            kind,
+            None,
+            None,
+            Some(line),
+        );
     }
 
     // Wikilinks in frontmatter values (`author: "[[Jane]]"`) count too, and
@@ -483,12 +518,12 @@ fn extract_links(prose: &str, frontmatter: &Value) -> Vec<Link> {
                         for (i, item) in items.iter().enumerate() {
                             text.clear();
                             collect_strings(item, &mut text);
-                            wikilinks_in(&text, Some(key), Some(i), &mut links);
+                            wikilinks_in(&text, Some(key), Some(i), None, &mut links);
                         }
                     }
                     _ => {
                         collect_strings(value, &mut text);
-                        wikilinks_in(&text, Some(key), None, &mut links);
+                        wikilinks_in(&text, Some(key), None, None, &mut links);
                     }
                 }
             }
@@ -496,14 +531,21 @@ fn extract_links(prose: &str, frontmatter: &Value) -> Vec<Link> {
         other => {
             let mut text = String::new();
             collect_strings(other, &mut text);
-            wikilinks_in(&text, None, None, &mut links);
+            wikilinks_in(&text, None, None, None, &mut links);
         }
     }
     links
 }
 
-fn wikilinks_in(source: &str, via: Option<&str>, order: Option<usize>, links: &mut Vec<Link>) {
+fn wikilinks_in(
+    source: &str,
+    via: Option<&str>,
+    order: Option<usize>,
+    lines: Option<&Lines>,
+    links: &mut Vec<Link>,
+) {
     for cap in WIKILINK.captures_iter(source) {
+        let line = lines.map(|l| l.at(cap.get(0).expect("group 0").start()));
         let kind = if &cap[1] == "!" {
             LinkKind::Embed
         } else {
@@ -515,10 +557,11 @@ fn wikilinks_in(source: &str, via: Option<&str>, order: Option<usize>, links: &m
             cap.get(4).is_some(),
         );
         let alias = cap.get(4).map(|m| m.as_str());
-        push_link(links, target, heading, alias, kind, via, order);
+        push_link(links, target, heading, alias, kind, via, order, line);
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn push_link(
     links: &mut Vec<Link>,
     target: &str,
@@ -527,6 +570,7 @@ fn push_link(
     kind: LinkKind,
     via: Option<&str>,
     order: Option<usize>,
+    line: Option<usize>,
 ) {
     let target = target.trim();
     if target.is_empty() {
@@ -551,6 +595,7 @@ fn push_link(
         order,
         block,
         file: None,
+        line,
     });
 }
 
@@ -800,5 +845,41 @@ mod tests {
         assert_eq!(n.body.lines().next(), Some("Text"));
         assert_eq!(n.body_line, 6);
         assert_eq!(parse("Text").body_line, 1);
+    }
+
+    #[test]
+    fn links_know_their_file_line() {
+        let n = parse(
+            "---\nauthor: \"[[Jane]]\"\n---\n# Top\n\nSee [[A]] and `[[not]]`.\n\n## Part\n[b](B.md) ![x](img/x.png) [@key]\n",
+        );
+        let line = |t: &str| n.links.iter().find(|l| l.target == t).and_then(|l| l.line);
+        assert_eq!(line("Jane"), None, "frontmatter links have no line");
+        assert_eq!(line("A"), Some(6));
+        assert_eq!(line("B"), Some(9));
+        assert_eq!(line("img/x.png"), Some(9));
+        assert_eq!(line("@key"), Some(9));
+        assert!(n.links.iter().all(|l| l.target != "not"));
+    }
+
+    #[test]
+    fn headings_and_their_ids() {
+        let n = parse("---\ntitle: T\n---\n# Top\n```\n# code\n```\n## Goals\ntext\n## Goals\n");
+        let texts: Vec<_> = n
+            .headings
+            .iter()
+            .map(|h| (h.level, h.text.as_str(), h.line))
+            .collect();
+        assert_eq!(texts, [(1, "Top", 4), (2, "Goals", 8), (2, "Goals", 10)]);
+        assert_eq!(
+            n.heading_ids(),
+            [
+                "Folder/My Note#Top",
+                "Folder/My Note#Goals",
+                "Folder/My Note#Goals (2)"
+            ]
+        );
+        assert_eq!(n.section_at(9), Some(1));
+        assert_eq!(n.section_at(3), None);
+        assert_eq!(n.heading_named("  goals "), Some(1));
     }
 }

@@ -1,6 +1,8 @@
 //! The only JavaScript in Monk: fire-and-forget scripts, for what Dioxus
 //! has no Rust API for (editing a textarea in place, its selection, where
-//! a click put the caret, and focus, and keys pressed with focus lost).
+//! a click put the caret, and focus, and keys pressed with focus lost),
+//! and for terminals: a terminal's size in cells, the focus of its hidden
+//! text box, and copying to the clipboard (docs/terminal.md).
 //! Neither returns a value: results of `eval` can be lost in Dioxus
 //! desktop 0.7. Positions are numbers and text is a JSON string literal,
 //! both formatted by Rust.
@@ -173,5 +175,60 @@ pub(crate) fn code_reveal(top: f64, focus: bool) {
            if ({top} < v.scrollTop + m) v.scrollTop = Math.max(0, {top} - m); \
            else if ({top} + 20 > v.scrollTop + v.clientHeight - m) v.scrollTop = {top} + 20 - v.clientHeight + m; }} \
          {focus}"
+    ));
+}
+
+/// Once per terminal view: report its size in cells, and a cell's size
+/// in pixels, whenever it changes. A `ResizeObserver` measures the screen
+/// and ten characters of the terminal's font, and writes
+/// `cols,rows,cell_w,cell_h` (pixels as decimals) into the view's hidden
+/// `input.term-size`, whose `input` event Rust reads.
+pub(crate) fn watch_term(id: u64) {
+    document::eval(&format!(
+        "const v = document.querySelector('.term-view[data-term=\"{id}\"]'); \
+         const h = v && v.querySelector('input.term-size'); \
+         const m = v && v.querySelector('.term-measure'); \
+         const sc = v && v.querySelector('.term-screen'); \
+         if (v && h && m && sc && !v.dataset.sized) {{ v.dataset.sized = '1'; \
+           const report = () => {{ const r = m.getBoundingClientRect(); \
+             const cw = r.width / 10, ch = r.height; if (!cw || !ch) return; \
+             const b = sc.getBoundingClientRect(); \
+             const cols = Math.max(2, Math.floor((b.width - 12) / cw)); \
+             const rows = Math.max(1, Math.floor((b.height - 4) / ch)); \
+             const val = cols + ',' + rows + ',' + cw.toFixed(3) + ',' + ch.toFixed(3); \
+             if (h.value !== val) {{ h.value = val; h.dispatchEvent(new Event('input', {{ bubbles: true }})); }} }}; \
+           new ResizeObserver(report).observe(sc); report(); }}"
+    ));
+}
+
+/// Put the keyboard in terminal `id` (its hidden text box), after the
+/// click that asked for it is done.
+pub(crate) fn focus_term(id: u64) {
+    document::eval(&format!(
+        "setTimeout(() => {{ const t = document.querySelector('.term-view[data-term=\"{id}\"] textarea.term-input'); \
+           if (t) t.focus({{ preventScroll: true }}); }}, 0);"
+    ));
+}
+
+/// Empty terminal `id`'s hidden text box once its text was sent (it is
+/// uncontrolled: pastes and input methods write into it).
+pub(crate) fn clear_term_input(id: u64) {
+    document::eval(&format!(
+        "const t = document.querySelector('.term-view[data-term=\"{id}\"] textarea.term-input'); \
+         if (t) t.value = '';"
+    ));
+}
+
+/// Put `text` on the clipboard: the Clipboard API, else the older copy
+/// command through a scratch text box.
+pub(crate) fn copy_text(text: &str) {
+    let text = serde_json::Value::from(text).to_string();
+    document::eval(&format!(
+        "const s = {text}; \
+         const old = () => {{ const a = document.createElement('textarea'); a.value = s; \
+           a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); \
+           a.select(); try {{ document.execCommand('copy'); }} catch (e) {{}} a.remove(); }}; \
+         if (navigator.clipboard && navigator.clipboard.writeText) {{ \
+           navigator.clipboard.writeText(s).catch(old); }} else {{ old(); }}"
     ));
 }

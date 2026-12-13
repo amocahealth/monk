@@ -28,6 +28,7 @@ mod parse;
 pub mod periodic;
 pub mod project;
 pub mod props;
+mod refactor;
 mod resolve;
 pub mod search;
 pub mod tasks;
@@ -86,6 +87,19 @@ pub struct Scan {
     /// Every other file (attachments, `.base`, `.canvas`, …), vault paths
     /// sorted, hidden files left out.
     pub files: Vec<String>,
+}
+
+/// What [`Vault::reload_paths`] did.
+#[derive(Debug, Default)]
+pub struct Reloaded {
+    /// Vault paths of the notes read again (new ones included).
+    pub read: Vec<String>,
+    /// Vault paths of the notes dropped: their file is gone.
+    pub removed: Vec<String>,
+    /// Notes that could not be read; they were dropped.
+    pub issues: Vec<ScanIssue>,
+    /// A file that is not a note came or went, or a canvas changed.
+    pub files_changed: bool,
 }
 
 /// A vault on disk: a folder of Markdown notes and their files.
@@ -486,6 +500,86 @@ impl Vault {
             attach(note, &files);
         }
         Ok(scan)
+    }
+
+    /// Bring a scan up to date with these vault paths (notes or other
+    /// files) without walking the vault: each named note is read and
+    /// parsed again, or dropped when it is gone; other files are added to or
+    /// removed from `files`. Notes stay sorted by id, as [`Vault::scan`]
+    /// leaves them, and are typed and attached as a scan would. A folder
+    /// path, or a project, cannot be applied this way: call
+    /// [`Vault::scan`].
+    pub fn reload_paths(
+        &self,
+        notes: &mut Vec<Note>,
+        files: &mut Vec<String>,
+        rels: &[String],
+    ) -> Reloaded {
+        let mut out = Reloaded::default();
+        let mut changed: Vec<monk_core::NoteId> = Vec::new();
+        for rel in rels {
+            let abs = self.root.join(rel);
+            if is_markdown(Path::new(rel)) {
+                let id = monk_core::NoteId::from_rel_path(Path::new(rel));
+                let at = notes.binary_search_by(|n| n.id.as_str().cmp(id.as_str()));
+                match fs::read_to_string(&abs) {
+                    Ok(text) => {
+                        let mut note = parse_note(Path::new(rel), &text);
+                        note.mtime = mtime_ms(&abs);
+                        match at {
+                            Ok(i) => notes[i] = note,
+                            Err(i) => notes.insert(i, note),
+                        }
+                        changed.push(id);
+                    }
+                    Err(error) => {
+                        if let Ok(i) = at {
+                            notes.remove(i);
+                            out.removed.push(rel.clone());
+                        }
+                        if abs.exists() {
+                            out.issues.push(ScanIssue { path: abs, error });
+                        }
+                    }
+                }
+            } else if !rel.split('/').any(|c| c.starts_with('.')) {
+                match (abs.is_file(), files.binary_search(rel)) {
+                    (true, Err(i)) => {
+                        files.insert(i, rel.clone());
+                        out.files_changed = true;
+                    }
+                    (false, Ok(i)) => {
+                        files.remove(i);
+                        out.files_changed = true;
+                    }
+                    _ => {}
+                }
+                out.files_changed |= rel.to_ascii_lowercase().ends_with(".canvas");
+            }
+        }
+        let schema = self.schema();
+        let index = FileIndex::new(files.iter().cloned());
+        for n in notes.iter_mut() {
+            let read = changed.contains(&n.id);
+            // A file that came or went can change where any note's
+            // attachment links go; otherwise only the notes read again.
+            if read {
+                schema.apply(n);
+            }
+            if read || out.files_changed {
+                attach(n, &index);
+            }
+        }
+        out.read = changed
+            .iter()
+            .filter_map(|id| {
+                notes
+                    .binary_search_by(|n| n.id.as_str().cmp(id.as_str()))
+                    .ok()
+                    .map(|i| notes[i].path.clone())
+            })
+            .collect();
+        out
     }
 
     /// The vault's attachments and other non-note files, for

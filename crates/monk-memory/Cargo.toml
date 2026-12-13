@@ -10,7 +10,7 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
-monk-core.workspace = true
+monk-core = { workspace = true, features = ["keychain"] }
 monk-graph.workspace = true
 monk-vault.workspace = true
 chrono.workspace = true

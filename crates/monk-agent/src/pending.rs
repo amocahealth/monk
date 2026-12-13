@@ -146,6 +146,11 @@ pub fn review(
                 )?)
             }
             Outcome::Failed(why) => Reviewed::Stale(why),
+            // A write with nothing left to do (links already fixed, …)
+            // says why in one line; anything longer is not a write.
+            Outcome::Done(text) if !text.contains('\n') && text.len() <= 200 => {
+                Reviewed::Stale(text)
+            }
             Outcome::Done(_) => Reviewed::Stale(format!("{} is not a write", p.tool)),
         };
         if let Reviewed::Stale(why) = &reviewed {

@@ -79,6 +79,37 @@ pub fn pull(relate_bin: &Path, env: &Neo4jEnv, dest: &Path) -> Result<Counts, Me
     counts(relate_bin, dest)
 }
 
+/// Copy the snapshot `file` into a new store at `dest`, which must not
+/// exist yet, and check it against the memory store's schema. The current
+/// store is not touched; [`swap`] puts the copy in place.
+pub fn from_snapshot(relate_bin: &Path, file: &Path, dest: &Path) -> Result<Counts, MemoryError> {
+    if dest.exists() {
+        return Err(MemoryError::Refused(format!(
+            "{} already exists; move it away first",
+            dest.display()
+        )));
+    }
+    if !file.exists() {
+        return Err(MemoryError::Refused(format!(
+            "no snapshot at {}",
+            file.display()
+        )));
+    }
+    clone(relate_bin, file, dest)?;
+    MemoryStore::open(relate_bin, dest)?;
+    counts(relate_bin, dest)
+}
+
+/// `relate clone from to`.
+fn clone(relate_bin: &Path, from: &Path, to: &Path) -> Result<(), MemoryError> {
+    let mut cmd = std::process::Command::new(monk_graph::program(relate_bin));
+    monk_core::process::no_console(&mut cmd)
+        .arg("clone")
+        .arg(from)
+        .arg(to);
+    run(relate_bin, &mut cmd, "clone").map(drop)
+}
+
 /// Put the store at `pulled` in place of `store`. The store it replaces is
 /// renamed `<store>.before-restore-<stamp>` and returned.
 pub fn swap(store: &Path, pulled: &Path, stamp: &str) -> Result<Option<PathBuf>, MemoryError> {
@@ -110,11 +141,12 @@ pub fn snapshot(
         source,
     })?;
     let dest = dir.join(format!("{stamp}.rl"));
-    let mut cmd = std::process::Command::new(monk_graph::program(relate_bin));
-    monk_core::process::no_console(&mut cmd)
-        .arg("clone")
-        .arg(store)
-        .arg(&dest);
-    run(relate_bin, &mut cmd, "clone")?;
+    if dest.exists() {
+        return Err(MemoryError::Refused(format!(
+            "a snapshot named {} is there already",
+            dest.display()
+        )));
+    }
+    clone(relate_bin, store, &dest)?;
     Ok(dest)
 }

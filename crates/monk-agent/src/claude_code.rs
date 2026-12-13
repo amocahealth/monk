@@ -127,6 +127,36 @@ fn sign_in(out: &str) -> Result<String, String> {
     })
 }
 
+/// The arguments that keep Claude Code to Monk's tools: no tools of its
+/// own (no file edits, no shell), no MCP server but Monk's, whose writes
+/// only queue proposals, and anything else refused without asking. Used
+/// by each `claude -p` run and by the "Claude Code (reviewed)" terminal
+/// (docs/terminal.md).
+pub fn reviewed_args(mcp: &McpCommand) -> Vec<String> {
+    let config = json!({"mcpServers": {SERVER: {
+        "type": "stdio",
+        "command": mcp.program.to_string_lossy(),
+        "args": mcp.args,
+    }}});
+    [
+        "--mcp-config",
+        &config.to_string(),
+        "--strict-mcp-config",
+        // None of Claude Code's own tools: no file edits, no shell.
+        "--tools",
+        "",
+        "--allowedTools",
+        &format!("mcp__{SERVER}"),
+        // Anything not allowed above is refused, never asked about.
+        "--permission-mode",
+        "dontAsk",
+        "--append-system-prompt",
+        APPEND,
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
 /// A conversation with Claude Code over the vault.
 pub struct ClaudeCode {
     program: PathBuf,
@@ -165,34 +195,17 @@ impl ClaudeCode {
 
     /// The arguments of the next run.
     pub fn args(&self) -> Vec<String> {
-        let mcp = json!({"mcpServers": {SERVER: {
-            "type": "stdio",
-            "command": self.mcp.program.to_string_lossy(),
-            "args": self.mcp.args,
-        }}});
         let mut a: Vec<String> = [
             "--print",
             "--output-format",
             "stream-json",
             "--verbose",
             "--include-partial-messages",
-            "--mcp-config",
-            &mcp.to_string(),
-            "--strict-mcp-config",
-            // None of Claude Code's own tools: no file edits, no shell.
-            "--tools",
-            "",
-            "--allowedTools",
-            &format!("mcp__{SERVER}"),
-            // Anything not allowed above is refused, never asked about.
-            "--permission-mode",
-            "dontAsk",
             "--disable-slash-commands",
-            "--append-system-prompt",
-            APPEND,
         ]
         .map(str::to_owned)
         .to_vec();
+        a.extend(reviewed_args(&self.mcp));
         if let Some(m) = &self.model {
             a.extend(["--model".into(), m.clone()]);
         }

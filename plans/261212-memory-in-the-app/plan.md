@@ -1,7 +1,7 @@
 ---
 title: "Long-term memory in the app (PLAN.md phase 2.5)"
 description: "Finish Relate-first memory: the backup password in the keychain, a Memory page and Promote in the app, scheduled backups, restore from a snapshot, and a check against a real Neo4j."
-status: pending
+status: in-progress
 priority: P1
 effort: "6d"
 branch: feat/memory-in-the-app
@@ -34,10 +34,10 @@ hand, and the Neo4j password sits in an env file.
 
 | # | Phase | Effort | Status |
 |---|-------|--------|--------|
-| 1 | [Backup password in the keychain](./phase-01-keychain.md) | 1d | Pending |
-| 2 | [Memory page and Promote in the app](./phase-02-memory-page.md) | 2d | Pending |
-| 3 | [Scheduled backups, retention, restore from a snapshot](./phase-03-scheduled-backups.md) | 2d | Pending |
-| 4 | [Check against a real Neo4j](./phase-04-real-neo4j.md) | 1d | Pending |
+| 1 | [Backup password in the keychain](./phase-01-keychain.md) | 1d | Done (2026-12-12) |
+| 2 | [Memory page and Promote in the app](./phase-02-memory-page.md) | 2d | Done (2026-12-12) |
+| 3 | [Scheduled backups, retention, restore from a snapshot](./phase-03-scheduled-backups.md) | 2d | Done (2026-12-12) |
+| 4 | [Check against a real Neo4j](./phase-04-real-neo4j.md) | 1d | Done locally (2026-12-13); TLS half not run |
 
 ## Sources
 

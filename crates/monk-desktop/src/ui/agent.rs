@@ -212,7 +212,7 @@ fn ProposalCard(p: ProposalView) -> Element {
     let mut edited = use_signal(|| p.text.clone());
     let mut reason = use_signal(String::new);
     let id = p.id;
-    let can_edit = p.tool != "remember";
+    let can_edit = p.editable;
     rsx! {
         div { class: "proposal", role: "group", "aria-label": "Proposed change",
             div { class: "proposal-head",

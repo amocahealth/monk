@@ -20,6 +20,8 @@
     {"id": "missing-note", "question": "What do my notes say about spaced repetition?", "cite": ["Welcome.md"], "mention": ["not"]},
     {"id": "books-by-status", "question": "How many of my books are done, being read and still to read? Show it as a chart.", "cite": [], "mention": ["```chart"], "tools": ["run_view"]},
     {"id": "mean-rating", "question": "What is the average rating of the books I rated?", "cite": [], "mention": [], "tools": ["run_view"]},
-    {"id": "books-briefing", "question": "Write a briefing report on the books in my Books folder.", "cite": [], "mention": [], "tools": ["create_report"]}
+    {"id": "books-briefing", "question": "Write a briefing report on the books in my Books folder.", "cite": [], "mention": [], "tools": ["create_report"]},
+    {"id": "monk-goals-section", "question": "List the goals in the Goals section of my Monk project note.", "cite": ["Projects/Monk.md"], "mention": ["source of truth", "approve"], "tools": ["read_section"]},
+    {"id": "kg-sections", "question": "What sections does my Knowledge Graph note have?", "cite": ["Concepts/Knowledge Graph.md"], "mention": ["Querying"], "tools": ["note_outline"]}
   ]
 }

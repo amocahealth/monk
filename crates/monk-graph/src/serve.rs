@@ -191,6 +191,52 @@ impl Discovery {
     }
 }
 
+impl Discovery {
+    /// All statements in one transaction, then rolled back: each one's rows.
+    pub(crate) fn dry_run(
+        &self,
+        statements: &[&str],
+        params: &Params,
+    ) -> Result<Vec<Vec<Row>>, HttpError> {
+        let Some((first, rest)) = statements.split_first() else {
+            return Ok(Vec::new());
+        };
+        let begun = self.post(
+            reqwest::Method::POST,
+            "/tx",
+            Some(Self::body(first, params)),
+        )?;
+        let Some(id) = begun["transaction"]["id"].as_str().map(str::to_owned) else {
+            return Err(HttpError::Graph(GraphError::Failed {
+                status: None,
+                stderr: "relate serve opened no transaction".into(),
+            }));
+        };
+        let mut out = vec![rows(&begun)];
+        let run = |out: &mut Vec<Vec<Row>>| -> Result<(), HttpError> {
+            for s in rest {
+                let v = self.post(
+                    reqwest::Method::POST,
+                    &format!("/tx/{id}"),
+                    Some(Self::body(s, params)),
+                )?;
+                out.push(rows(&v));
+            }
+            Ok(())
+        };
+        let ran = run(&mut out);
+        // Always rolled back, whether the statements ran or not.
+        let rolled = self.post(
+            reqwest::Method::DELETE,
+            &format!("/tx/{id}"),
+            Some(json!({})),
+        );
+        ran?;
+        rolled?;
+        Ok(out)
+    }
+}
+
 /// Whether `statement` mentions `$name` (not as the start of a longer name).
 fn names_param(statement: &str, name: &str) -> bool {
     let pat = format!("${name}");

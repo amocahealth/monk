@@ -163,6 +163,8 @@ executed.
 | `search_notes(query, limit)` | `monk search`'s Obsidian syntax over the files |
 | `read_note(id)` | The file on disk (not the graph), so the agent always sees the current text |
 | `note_links(id)` | `queries::links` |
+| `note_outline(note)` | The note's headings, with how many links reach each (`REFERS_TO`) |
+| `read_section(note, heading)` | The text under one heading, down to the next heading of its level or above: a long note read in parts |
 | `graph_query(cypher, params_json)` | `Relate::read_only()`, with `[agent] query_timeout_secs` and `query_rows` |
 | `recall(cypher, params_json)` | Long-term memory (the memory store shared by your vaults), read-only, once something is promoted ([memory.md](memory.md)) |
 | `semantic_search(text, limit)` | The vector index over `Chunk.embedding` ([ADR 0012](adr/0012-embedding-provider.md)); offered when an embedder is set up |
@@ -176,6 +178,10 @@ executed.
 | `propose_edit(note, diff, reason)` | Applies the unified diff (hunks matched by their context, near the line they name) through `Vault::apply_patch`: hash-checked, atomic, the old version saved to history; then re-indexes |
 | `create_note(path, content, reason)` | Creates the `.md` file through `Vault::apply_op` (`Put`, never over an existing file); then re-indexes |
 | `create_report(title, kind, scope, sources, body, reason)` | Creates `Reports/<title>.md` with the frontmatter Monk builds (`type: Report`, `kind`, `scope`, `sources`, `generated_at`, `generator`). Before anything is proposed every citation in the body must resolve (`monk_vault::citations`), else the call fails with the list; a citation outside `sources` is noted in the reason ([reports.md](reports.md)) |
+| `rename_note(note, to, reason)` | Moves the note through `Vault::apply_op` and rewrites the links that would stop reaching it (`refactor.rs`, as `monk mv`) |
+| `rename_heading(note, heading, to, reason)` | Rewrites the heading line and every link to it (`[[Note#Old]]`, `[t](Note.md#Old)`, `[[#Old]]`) |
+| `fix_links(reason)` | Rewrites links that still use a renamed note's old name (as `monk fix-links`); also what `monk watch` queues after a rename made outside Monk |
+| `graph_write(cypher, params_json, reason)` | A Cypher write tried and rolled back, shown as the file edits it means; refused (with the reasons, so the model can fix it) when it does not round-trip ([vfs.md](vfs.md)) |
 | `remember(entities, observations)` | Appends to `.monk/agent/memory.jsonl` and writes `Entity`, `Observation`, `MENTIONS`, `ABOUT`, `FROM` into the harness graph ([data-model.md](data-model.md)) |
 | `promote(query, reason)` | Planned: `monk promote` from the agent, after a dry run you have read |
 
@@ -233,7 +239,9 @@ most cause a *proposal* that you then reject.
 - `monk mcp`: the same tools for other agents (Claude Code included) over
   MCP on stdio. Writes are queued in `.monk/agent/pending/` and wait for
   `monk proposals review`, where they are approved like any other
-  ([cli.md](cli.md#monk-mcp)).
+  ([cli.md](cli.md#monk-mcp)). It also serves the mission tools
+  (`mission_list`, `mission_status`, `mission_show`, `mission_deliver`;
+  [missions.md](missions.md#from-another-agent)).
 - `monk report new|check|list`: reports written from a set of notes
   ([reports.md](reports.md)).
 - `monk eval`: a fixed question set scored on citations, required terms and

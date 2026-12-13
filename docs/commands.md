@@ -24,7 +24,7 @@ exception: it writes only Monk's own state, at once.
 | Command | What it does |
 |---|---|
 | `monk search <QUERY>` | Search with Obsidian's syntax (`tag:`, `path:`, `line:`, `[prop:value]`, `/regex/`, `OR`, `-`), showing matching lines; `--semantic` finds notes by meaning |
-| `monk query <CYPHER> [--write]` | Raw openCypher on the harness graph, read-only by default |
+| `monk query <CYPHER> [--param K=V] [--write [--apply]]` | Raw openCypher on the harness graph, read-only by default; `--write` turns a Cypher write into reviewed file edits ([vfs.md](vfs.md)) |
 | `monk links <NOTE>` | Outgoing links (including to missing notes) and backlinks |
 | `monk attachments [--orphans]` | Files that are not notes, and which notes use them |
 | `monk outline <NOTE>` | A note's headings as a tree |
@@ -113,15 +113,20 @@ More: [memory.md](memory.md).
 | Command | What it does |
 |---|---|
 | `monk promote [SCOPE] [--tag/--folder/--id/--query] [--with-body] [--apply]` | Copy curated notes into long-term memory (a local store shared by your vaults), with provenance |
+| `monk promote --suggest [-n N] [--pick 1,3 [--apply]] [--dismiss 2]` | Notes that look ready for long-term memory, and why; promote or dismiss them by number |
 | `monk recall <CYPHER> [-p K=V] [-l N] [--neo4j]` | Read-only query across every vault's long-term memory (or its Neo4j backup) |
-| `monk memory status` / `path` / `snapshot` | What each vault has promoted and the last backup; where the store is; a one-file copy of it |
-| `monk memory backup [--apply]` / `restore --from-neo4j [--apply]` | Copy long-term memory to the Neo4j backup, or pull it back (the replaced store is kept) |
+| `monk memory status` / `path` / `snapshot` | What each vault has promoted, the last backup and the schedule; where the store is; a one-file copy of it (old ones pruned) |
+| `monk memory backup [--apply]` / `restore (--from-neo4j \| --from-snapshot FILE) [--apply]` | Copy long-term memory to the Neo4j backup, or bring it back from there or a snapshot (the replaced store is kept) |
+| `monk memory login [--uri URI] [--user U]` | Keep the Neo4j backup's password in the OS keychain instead of the env file |
 
 ## Sync, import and share
 
 | Command | What it does |
 |---|---|
 | `monk git init` / `status` / `commit [-m MSG]` / `log [NOTE]` / `restore <NOTE> <REV>` / `pull` / `push` / `sync` | Built-in git, opt-in; pulls are reviewed and written like any Monk edit |
+| `monk github accounts` / `use [LOGIN] [--host H] [--clear] [--gh-default] [--identity]` | The GitHub CLI's accounts; which one this folder uses for git, gh and terminals ([github.md](github.md)) |
+| `monk github repos [OWNER]` / `clone <OWNER/NAME> [DIR]` / `publish [--name N] [--public] [--apply]` | List repositories, clone one as the folder's account, or put the folder on GitHub and push |
+| `monk github prs` / `issues` / `import <N\|URL> [--pr] [--apply]` | The repository's open pull requests and issues; one as a note, reviewed |
 | `monk conflicts` / `resolve <COPY> --keep original\|copy\|both [--apply]` | Find and settle sync-tool conflict copies |
 | `monk import dataview [--folder F] [--keep-original] [--apply]` | Rewrite ` ```dataview ` blocks as ` ```base ` blocks; what cannot be converted is listed and left alone |
 | `monk import notion\|logseq\|anytype <PATH> [--into FOLDER] [--apply]` | Import another app's export: links, properties, types, journals and attachments follow |

@@ -246,6 +246,7 @@ pub fn RightPanel() -> Element {
                 Panel::Search if project || ui.grep.read().title.is_some() => rsx! { crate::ui::search::ProjectSearch {} },
                 Panel::Problems => rsx! { crate::ui::code::Problems {} },
                 Panel::Research => rsx! { crate::ui::research::ResearchPane {} },
+                Panel::Github => rsx! { crate::ui::github::GithubPane {} },
                 Panel::Search => rsx! { Search { s: s.clone() } },
                 Panel::Agent => rsx! { crate::ui::agent::AgentPanel {} },
             }
@@ -260,19 +261,37 @@ fn Backlinks(s: Session) -> Element {
     let Some(path) = ui.view.read().path().map(str::to_owned) else {
         return rsx! { p { class: "muted", "Open a note to see what links to it." } };
     };
-    let links = s.app.backlinks(&path);
+    // Grouped by the section each link reaches (ADR 0034).
+    let groups = s.app.backlinks_by_section(&path);
     rsx! {
-        if links.is_empty() {
+        if groups.is_empty() {
             p { class: "muted", "No backlinks." }
         }
-        for l in links {
+        for g in groups {
             {
-                let s = s.clone();
-                let p = l.path.clone();
+                let head = match (&g.heading, g.found) {
+                    (None, _) => None,
+                    (Some(h), true) => Some(format!("# {h}")),
+                    (Some(h), false) => Some(format!("# {h} (no such heading)")),
+                };
+                let key = g.heading.clone().unwrap_or_default();
                 rsx! {
-                    div { key: "{l.path}", class: "hit", onclick: move |_| actions::open(&s, ui, &p),
-                        div { class: "hit-title", "{l.title}" }
-                        div { class: "hit-line", "{l.line}" }
+                    div { key: "{key}", class: "backlink-section",
+                        if let Some(h) = head {
+                            div { class: if g.found { "backlink-head" } else { "backlink-head broken" }, "{h}" }
+                        }
+                        for l in g.links {
+                            {
+                                let s = s.clone();
+                                let p = l.path.clone();
+                                rsx! {
+                                    div { key: "{l.path}", class: "hit", onclick: move |_| actions::open(&s, ui, &p),
+                                        div { class: "hit-title", "{l.title}" }
+                                        div { class: "hit-line", "{l.line}" }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
