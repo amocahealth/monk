@@ -1,9 +1,21 @@
-# Monk
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/monk-logo-dark.svg">
+    <img src="docs/brand/monk-logo.svg" alt="Monk" width="360">
+  </picture>
+</h1>
 
-*by AMOCA Inc.*
+<p align="center"><em>by AMOCA Inc.</em></p>
 
-**One local-first app for your notes, your code, your literature and your AI
-chat: in place of Obsidian, Notion, Zotero and Google NotebookLM.**
+<p align="center"><strong>One local-first app for your notes, your code, your literature and your AI
+chat: in place of Obsidian, Notion, Zotero and Google NotebookLM.</strong></p>
+
+<p align="center">
+  <a href="#platforms">Platforms</a> ·
+  <a href="#setup-and-run">Setup and run</a> ·
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="PLAN.md">Plan</a>
+</p>
 
 > **Relate mode: directory.** Both of Monk's graphs are Relate directory
 > stores on disk: one per vault (`<vault>/.monk/graph`) and one for long-term
@@ -124,7 +136,7 @@ Details: [how Monk uses Relate](docs/relate.md),
 
 ## How we built it
 
-Monk is all Rust: 15 crates, about 90,000 lines, and a Dioxus desktop app
+Monk is all Rust: 18 crates, about 124,000 lines, and a Dioxus desktop app
 over the system webview ([architecture](docs/architecture.md)).
 
 - **Relate at the core** (above): incremental, transactional indexing that
@@ -140,15 +152,40 @@ over the system webview ([architecture](docs/architecture.md)).
   for your approval and is logged.
 - **A Rust editor engine** (rope, several cursors, grouped undo, incremental
   tree-sitter parsing) behind source mode and the code editor.
-- **Decisions written down first:** 24 Architecture Decision Records in
+- **Decisions written down first:** 31 Architecture Decision Records in
   [docs/adr](docs/adr/README.md).
+
+## Platforms
+
+Monk runs natively on x86_64 (AMD, Intel) and ARM64 (Snapdragon). Every
+package bundles the desktop app, the `monk` CLI and Relate. Each system has
+a build folder with a `deps` script, which installs the tools once, and a
+`build` script, which makes the package ([build/](build/README.md)):
+
+| System | x86_64 (AMD, Intel) | ARM64 (Snapdragon) | Package | Build |
+|---|---|---|---|---|
+| CachyOS, Arch Linux | ✓ (`--cachyos`: v3/v4; `--cpu znver4`/`znver5`) | ✓ Arch Linux ARM (`--cpu oryon-1`) | pacman `.pkg.tar.zst` | [`build/arch`](build/arch/README.md) |
+| Ubuntu 22.04+, Debian 12+ | ✓ amd64 | ✓ arm64 | `.deb` | [`build/ubuntu`](build/ubuntu/README.md) |
+| Windows 10/11 | ✓ x64 | ✓ ARM64, Windows 11 (Relate runs emulated) | NSIS installer | [`build/windows`](build/windows/README.md) |
+| macOS 11+ | ✓ Intel | ✓ Apple silicon | `.dmg` | [`build/macos`](build/macos/README.md) |
+
+```bash
+build/arch/deps.sh   && build/arch/build.sh --cachyos     # CachyOS
+build/ubuntu/deps.sh && build/ubuntu/build.sh             # Ubuntu, amd64 or arm64
+```
+
+```powershell
+pwsh -File build\windows\deps.ps1; pwsh -File build\windows\build.ps1   # Windows, x64 or ARM64
+```
+
+No release has been published yet; [install](docs/install.md) has the
+details.
 
 ## Setup and run
 
 **Prerequisites:** Rust 1.101+ and the [`relate`](https://relatedb.ai) CLI on
-your `PATH`. Packages for Ubuntu/Debian and Arch Linux that bundle Relate can
-be built from a checkout; no release has been published yet
-([install](docs/install.md)).
+your `PATH`. To install Monk as a package instead, see
+[Platforms](#platforms).
 
 ```bash
 # 1. Install Relate (a single binary)
@@ -220,7 +257,7 @@ Delete `.monk/` and you have a plain folder of Markdown again. More:
   down to the dataset.
 - The same paper merges across vaults by its DOI, so knowledge connects
   across projects and years.
-- 663 automated tests, many against a real `relate` binary, run both
+- 843 automated tests, many against a real `relate` binary, run both
   directly and through `relate serve`.
 - A research example vault with real DOIs, claims, evidence for and against,
   and concepts with Wikidata and MeSH ids, loaded with one click.
@@ -244,12 +281,14 @@ Delete `.monk/` and you have a plain folder of Markdown again. More:
 - **Long-term memory in the app:** a Memory page, promote from a note's menu,
   scheduled backups.
 - **The editor:** more language-server features, and extensions from Open VSX.
-- **Releases** for Ubuntu, Arch, macOS and Windows, with Relate bundled.
+- **Releases** for Ubuntu, Arch, macOS and Windows, on x86_64 and ARM64,
+  with Relate bundled.
 - **Later:** peer-to-peer sync with end-to-end encryption, and a mobile app.
 
 The ordered plan is [PLAN.md](PLAN.md).
 
 ---
 
-[Documentation](docs/README.md) · [License](LICENSE) (proprietary; Relate is
-Apache 2.0) · Monk is made by AMOCA Inc.
+[Documentation](docs/README.md) · [Brand](docs/brand/README.md) ·
+[License](LICENSE) (proprietary; Relate is Apache 2.0) · Monk is made by
+AMOCA Inc.

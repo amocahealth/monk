@@ -32,6 +32,7 @@ the [ADRs](adr/) say why the big decisions went the way they did.
 |---|---|
 | [why-monk.md](why-monk.md) | See how Monk compares with Obsidian, Notion, Zotero and NotebookLM, and the principles it keeps |
 | [install.md](install.md) | Install Monk from a release, a package you build, or source |
+| [../build/](../build/README.md) | Build a package for CachyOS, Arch, Ubuntu, Windows or macOS, on AMD/Intel (x86_64) or Snapdragon (ARM64) |
 | [quick-start.md](quick-start.md) | Run the first commands on the example vault or your own notes |
 | [commands.md](commands.md) | See every `monk` command on one page |
 | [architecture.md](architecture.md) | Understand the crates and how data moves between them |
@@ -52,6 +53,7 @@ the [ADRs](adr/) say why the big decisions went the way they did.
 | [terminal.md](terminal.md) | Run shells and AI agents (Claude Code, Codex, …) in terminals in the app, several at once, reviewed or full, in worktrees |
 | [github.md](github.md) | Use GitHub: your gh accounts, one per folder; pull requests, issues as notes, clone and publish |
 | [development.md](development.md) | Build, test and contribute |
+| [brand/](brand/README.md) | Use Monk's logo, icon and colours, or change them |
 | [parity.md](parity.md) | See how each Obsidian and AnyType feature maps to Monk, and when |
 | [adr/](adr/) | See why the big decisions were made |
 | [../PLAN.md](../PLAN.md) | See what's done and what's next |

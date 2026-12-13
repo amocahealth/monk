@@ -43,8 +43,10 @@ winresource.workspace = true
 [lints]
 workspace = true
 
-# The Ubuntu/Debian package: `scripts/package-deb.sh` builds the binaries,
-# stages the bundled `relate` (ADR 0017) and runs `cargo deb --no-build`.
+# The Ubuntu/Debian package (amd64, arm64): `build/ubuntu/build.sh` builds
+# the binaries, stages the bundled `relate` (ADR 0017) and runs
+# `cargo deb --no-build`. The scalable icon is the brand kit's own
+# (docs/brand/monk-mark.svg).
 [package.metadata.deb]
 name = "monk"
 maintainer = "AMOCA Inc."
@@ -67,7 +69,7 @@ assets = [
     ["target/release/bundled/relate", "usr/lib/monk/", "755"],
     ["target/release/bundled/relate-NOTICE", "usr/share/doc/monk/", "644"],
     ["packaging/linux/monk.desktop", "usr/share/applications/", "644"],
-    ["packaging/icons/monk.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["../../docs/brand/monk-mark.svg", "usr/share/icons/hicolor/scalable/apps/monk.svg", "644"],
     ["packaging/icons/hicolor/16x16/apps/monk.png", "usr/share/icons/hicolor/16x16/apps/", "644"],
     ["packaging/icons/hicolor/24x24/apps/monk.png", "usr/share/icons/hicolor/24x24/apps/", "644"],
     ["packaging/icons/hicolor/32x32/apps/monk.png", "usr/share/icons/hicolor/32x32/apps/", "644"],
@@ -80,8 +82,9 @@ assets = [
 ]
 
 # The macOS app (.app in a .dmg) and the Windows installer (NSIS), built by
-# cargo-packager from `scripts/package.sh`. Paths are relative to this
-# folder; binaries come from target/release. The bundled relate is staged by
+# cargo-packager from `build/macos/build.sh` and `build/windows/build.ps1`.
+# Paths are relative to this folder; binaries come from target/release
+# (target/<triple>/release when built with --target). The bundled relate is staged by
 # the script as target/release/bundled/relate-<target triple>[.exe] and
 # installed beside monk-app (ADR 0017).
 [package.metadata.packager]

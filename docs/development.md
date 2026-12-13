@@ -175,29 +175,56 @@ not change pick up the new reading too.
 
 ## Packaging
 
-`scripts/package.sh` builds the package for the machine it runs on
-([ADR 0017](adr/0017-distribution-and-the-relate-dependency.md)). On Linux
-it runs `scripts/package-deb.sh`, which builds the Ubuntu/Debian package on
-amd64:
+The packaging scripts live in [`build/`](../build/README.md), one folder
+per system ([ADR 0017](adr/0017-distribution-and-the-relate-dependency.md),
+[ADR 0037](adr/0037-arm64-packages.md)):
 
-1. checks the tools (`cargo-deb`, `dpkg-shlibdeps`) and the `relate` it will
-   bundle (`$RELATE_BIN` or the one on `PATH`): a Linux x86_64 build that
-   reports an Apache licence (`scripts/lib/bundled-relate.sh`);
-2. stages `relate` and a licence notice in `target/release/bundled/`;
+| Folder | Builds | With |
+|---|---|---|
+| `build/arch/` | pacman package, x86_64 and aarch64 | `makepkg` on `build/arch/PKGBUILD` |
+| `build/ubuntu/` | `.deb`, amd64 and arm64 | `cargo deb`, from `[package.metadata.deb]` |
+| `build/windows/` | NSIS installer, x64 and ARM64 (PowerShell) | `cargo packager`, from `[package.metadata.packager]` |
+| `build/macos/` | `Monk.app` and `.dmg` | `cargo packager` |
+
+`build/package.sh` reads `/etc/os-release` (or `uname`) and runs the right
+one; the release workflow calls it. Each folder has a `deps` script that
+installs the tools once, and a `build` script that:
+
+1. checks the tools and libraries, and the `relate` it will bundle
+   (`$RELATE_BIN` or the one on `PATH`): a build for this system and
+   architecture that reports an Apache licence (`stage_relate` in
+   `build/lib/common.sh`; the same checks in `build/windows/build.ps1`).
+   Windows ARM64 also accepts the x64 Relate, which runs emulated, because
+   Relate publishes no Windows ARM64 build;
+2. stages `relate` and a licence notice in `target/release/bundled/`, as
+   `relate` (Linux) or `relate-<target triple>[.exe]`, the name
+   cargo-packager expects of an external binary (macOS, Windows);
 3. builds `monk` and `monk-app` with `--release --locked`;
-4. runs `cargo deb -p monk-desktop --no-build`, which reads
-   `[package.metadata.deb]` in `crates/monk-desktop/Cargo.toml` and writes
-   `target/debian/monk_<version>-1_amd64.deb`.
+4. packages them.
 
-On macOS and Windows (Git Bash) it checks `relate` the same way against the
-host's platform and architecture, stages it as
-`target/release/bundled/relate-<target triple>[.exe]` (the name
-cargo-packager expects of an external binary), builds, and runs
-`cargo packager --release -p monk-desktop`, which reads
-`[package.metadata.packager]` and writes `target/packages/`: `Monk.app` and
-a `.dmg` on macOS, an NSIS `-setup.exe` on Windows. `monk-desktop/build.rs`
-builds `packaging/icons/monk.ico` into `monk-app.exe`, and a release build
-on Windows opens no console window.
+Packages are built natively: an arm64 `.deb` on an arm64 machine.
+`build.ps1` can also build ARM64 from an x64 PC with `--target`.
+
+**CPU tuning.** A package targets its architecture's baseline (`x86-64`,
+or aarch64 `generic`). `--cpu` (`-Cpu`) sets `-C target-cpu` to
+`x86-64-v3`, `x86-64-v4`, `znver4`, `znver5`, `oryon-1` or `native`; the
+names are checked in `build/lib/common.sh`. On Arch, `--cachyos` picks v3
+or v4 from what glibc's loader says this CPU runs. The PKGBUILD sets its own
+`RUSTFLAGS`, because CachyOS's `makepkg.conf` asks for `target-cpu=native`,
+and builds each choice in its own `target/arch-<arch>-<cpu>/`. The Ubuntu
+script builds in `target/release`, so a tuned build is rebuilt from scratch
+and its `.deb` is named `…_<arch>-<cpu>.deb`. The package's `check()` runs
+`monk --version`; inspect a package with `pacman -Qip`/`-Qlp`, or:
+
+```bash
+dpkg-deb --info target/debian/monk_*.deb      # control fields, Depends
+dpkg-deb --contents target/debian/monk_*.deb  # files and modes
+```
+
+On Windows, `monk-desktop/build.rs` builds `packaging/icons/monk.ico` into
+`monk-app.exe`, and a release build opens no console window. On aarch64
+Windows, `ring` (TLS) needs clang; `build.ps1` checks for it and adds
+`C:\Program Files\LLVM\bin` to `PATH` when it is there.
 
 cargo-packager also builds the `.app` layout on Linux, which is a quick way
 to check the bundle's contents after changing the config (the binaries in
@@ -208,36 +235,23 @@ cargo packager --release -p monk-desktop --formats app --out-dir /tmp/pk
 find /tmp/pk/Monk.app
 ```
 
-On Arch Linux and CachyOS, `scripts/package-arch.sh` runs `makepkg` on
-`crates/monk-desktop/packaging/arch/PKGBUILD`, which builds this working
-tree (not a tarball, so it is not an AUR package) into
-`target/arch/monk-<version>-1-x86_64.pkg.tar.zst`. It sets its own
-`RUSTFLAGS`, because CachyOS's `makepkg.conf` asks for
-`target-cpu=native`: `x86-64` by default, or the best of `x86-64-v3`/`v4`
-the CPU runs with `--cachyos` (`MONK_MARCH` overrides). Each baseline
-builds in its own `target/arch-<march>/`. The package's `check()` runs
-`monk --version`. Inspect it with `pacman -Qip` and `pacman -Qlp`.
-
-Check a package without installing it:
-
-```bash
-dpkg-deb --info target/debian/monk_*_amd64.deb      # control fields, Depends
-dpkg-deb --contents target/debian/monk_*_amd64.deb  # files and modes
-```
-
-The icons come from `crates/monk-desktop/packaging/icons/`: `monk.svg` is the
-source, and `render.py` (Pillow) draws the PNG sizes and `monk.ico` from the
-same shapes.
-The app embeds the 64 px PNG as its window and tray icon.
+**Icons.** The icons come from the brand kit in
+[`docs/brand/`](brand/README.md). `monk-mark.svg` is installed as the
+scalable icon, and `crates/monk-desktop/packaging/icons/render.sh` renders
+the PNG sizes (`monk-mark-small.svg` for 16–32 px) and `monk.ico` with
+`resvg` and Pillow. The app embeds the 64 px PNG as its window and tray
+icon.
 
 ## Cutting a release
 
 `.github/workflows/release.yml` turns a version tag into a draft GitHub
-release. For each platform (Ubuntu 22.04, macOS on Apple silicon, Windows)
+release. For each platform (Ubuntu 22.04 on amd64 and arm64, macOS on
+Apple silicon, Windows on x64 and ARM64; the ARM64 jobs run on GitHub's
+`ubuntu-22.04-arm` and `windows-11-arm` runners)
 it checks out by hand (the repository uses SHA-256 object ids), checks the
 tag against `[workspace.package] version`, downloads the pinned Relate
 (`RELATE_VERSION`) and checks it against Relate's `SHA256SUMS`, runs
-`scripts/package.sh`, and on Linux unpacks the `.deb` and runs `monk doctor`
+`build/package.sh`, and on Linux unpacks the `.deb` and runs `monk doctor`
 and `monk index` on a copy of `examples/vault` with the bundled Relate. A
 last job writes `SHA256SUMS` and creates the **draft** release; nothing is
 published by CI.

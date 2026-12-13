@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="44 44 168 168" width="168" height="168">
+  <title>Monk</title>
+  <desc>The Monk symbol in one colour (the current text colour): a complete circle with three linked nodes centred inside it.</desc>
+  <circle cx="128" cy="128" r="68" fill="none" stroke="currentColor" stroke-width="16"/>
+  <path d="M 128 96 L 155.71 144 L 100.29 144 Z" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/>
+  <g fill="currentColor">
+    <circle cx="128" cy="96" r="11"/>
+    <circle cx="155.71" cy="144" r="11"/>
+    <circle cx="100.29" cy="144" r="11"/>
+  </g>
+</svg>

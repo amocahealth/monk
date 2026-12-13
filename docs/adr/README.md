@@ -37,3 +37,4 @@ with a new one.
 | [0034](0034-vfs-native-vault.md) | The vault is a live, writable graph: per-file projection with headings as nodes; Cypher writes are dry-run, mapped through a closed round-trip table to reviewed file edits, or refused | Accepted |
 | [0035](0035-terminals.md) | Terminals: a Rust emulator over a PTY drawn by Dioxus; agent profiles reviewed (Monk's tools only) or full; worktrees outside the repository | Accepted |
 | [0036](0036-github-through-gh.md) | GitHub through the GitHub CLI: Monk keeps no token; each folder uses an account, passed to git, gh and terminals by environment | Accepted |
+| [0037](0037-arm64-packages.md) | Packages for x86_64 and ARM64 (Snapdragon), built natively per architecture from `build/<system>/`; Windows ARM64 bundles the x64 `relate.exe`, run under emulation | Accepted |

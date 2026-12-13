@@ -29,9 +29,16 @@ jobs:
           # libraries of the release it is built on.
           - os: ubuntu-22.04
             relate: relate-linux-amd64
+          # Ubuntu on ARM64 (Snapdragon and other arm64 machines).
+          - os: ubuntu-22.04-arm
+            relate: relate-linux-arm64
           - os: macos-latest
             relate: relate-darwin-arm64
           - os: windows-latest
+            relate: relate-windows-amd64.exe
+          # Windows on ARM (Snapdragon). Relate has no Windows ARM64 build:
+          # the x64 one is bundled and runs under emulation (ADR 0037).
+          - os: windows-11-arm
             relate: relate-windows-amd64.exe
     runs-on: ${{ matrix.os }}
     defaults:
@@ -71,6 +78,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev dpkg-dev
+      # ring (TLS) builds its ARM64 assembly with clang.
+      - name: Install clang (Windows on ARM)
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command clang -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "$env:ProgramFiles\LLVM\bin\clang.exe")) {
+            choco install llvm -y --no-progress
+          }
       - name: Install the packager
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
@@ -143,11 +159,11 @@ jobs:
           done
           [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] ||
             unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
-          scripts/package.sh
+          build/package.sh
       - name: Check the Linux package
         if: runner.os == 'Linux'
         run: |
-          deb=$(ls target/debian/monk_*_amd64.deb)
+          deb=$(ls target/debian/monk_*.deb)
           dpkg-deb --info "$deb"
           dpkg-deb --contents "$deb"
           root=$(mktemp -d)
@@ -161,7 +177,7 @@ jobs:
       - name: Collect the package
         run: |
           shopt -s nullglob
-          files=(target/debian/monk_*_amd64.deb target/packages/*.dmg target/packages/*-setup.exe)
+          files=(target/debian/monk_*.deb target/packages/*.dmg target/packages/*-setup.exe)
           [ ${#files[@]} -gt 0 ] || { echo "no package was built"; exit 1; }
           mkdir -p dist
           cp "${files[@]}" dist/
@@ -202,9 +218,11 @@ jobs:
 
           | Package | Platform |
           |---|---|
-          | \`monk_*_amd64.deb\` | Ubuntu 22.04+ and Debian 12+, amd64 |
+          | \`monk_*_amd64.deb\` | Ubuntu 22.04+ and Debian 12+, amd64 (AMD, Intel) |
+          | \`monk_*_arm64.deb\` | Ubuntu 22.04+ and Debian 12+, arm64 (Snapdragon) |
           | \`Monk_*_aarch64.dmg\` | macOS 11+ on Apple silicon ($(signed "$MACOS_SIGNED")) |
           | \`monk-app_*_x64-setup.exe\` | Windows 10+, x64 ($(signed "$WINDOWS_SIGNED")) |
+          | \`monk-app_*_arm64-setup.exe\` | Windows 11 on ARM, Snapdragon; Relate runs emulated ($(signed "$WINDOWS_SIGNED")) |
 
           Every package bundles Relate ${RELATE_VERSION} (Apache 2.0), used when no \`relate\` is on PATH.
           On Windows, uninstall a Monk build from before this release first: the installer now uses the id com.amoca.monk (ADR 0024).
