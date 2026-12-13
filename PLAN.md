@@ -12,7 +12,10 @@ built (the memory store, promote and its suggestions, recall, backup and
 restore, the keychain, scheduled backups, the app's Memory page), and
 checked against a local Neo4j 2026.10; a remote backup over TLS has not
 been tried yet. Phase 4.6 has projects,
-language servers and the engine-drawn code view; extensions are next. Phase
+language servers and the engine-drawn code view; extensions are next.
+Phase 4.7 (2026-12-13) adds terminals for several AI agents at once and
+GitHub with the GitHub CLI's accounts, one per folder; its in-app checks
+are still to be done by hand. Phase
 5's first half landed (built-in git with reviewed pulls, conflict copies,
 `monk publish`, `monk export`). Phase 7's first slice landed (ADR 0030): the
 research pack, citations, BibTeX and Zotero import, lookups, claims and
@@ -344,6 +347,26 @@ servers, and VS Code extensions from Open VSX used natively
 - [ ] Language servers, more: signature help, inlay hints, document symbols in the Outline, workspace symbols (Ctrl+T), type definition and implementation, format on save *(the client already announces signature help, symbols, type definition, implementation, range formatting and prepareRename to servers, `monk-lsp/src/client.rs`, but never requests them)*
 - [ ] Extensions from Open VSX: search, install with sha256 check, pre-release switch, update, remove; language servers by recipe (rust-analyzer first), language settings, snippets, colour themes
 - [ ] TextMate grammars from extensions (needs a TextMate engine)
+
+## Phase 4.7: Terminals and GitHub *(in progress)*
+
+Goal: VS Code-style terminals in the app, to run several AI agents at once,
+and GitHub with the accounts the GitHub CLI already has, one per folder
+([ADR 0035](docs/adr/0035-terminals.md), [ADR 0036](docs/adr/0036-github-through-gh.md),
+[docs/terminal.md](docs/terminal.md), [docs/github.md](docs/github.md)).
+
+- [x] GitHub accounts (`monk-github`): `gh auth status --json hosts`, one account's token from `gh auth token` held in a zeroizing `Secret`, never in arguments; per-folder bindings in `<data dir>/github.toml` (nearest folder wins, a binding gh cannot honour is an error); `monk github accounts|use [--clear] [--gh-default] [--identity]` *(tested with a fake gh that logs its arguments; checked by hand against the real gh 2.107 on this machine: accounts listed, binding shown, unknown login refused)*
+- [x] git as the folder's account: a one-host credential helper reading `MONK_GIT_TOKEN` (`-c` for Monk's git, `GIT_CONFIG_*` for gh and terminals); `monk git push|pull|sync` and `monk watch`'s auto-push use it *(tested with the real `git credential fill`: the token for its host only, never an argument; checked against github.com with `git push --dry-run` on this repository: the helper signs in, and without it git cannot; nothing was pushed. A real push to a scratch repository not yet done)*
+- [x] The account chip and switcher in the app: Use here, Make gh's default, Commit as this account, Add account… (`gh auth login --web` in a terminal, accounts read again when it ends) *(dioxus-ssr test of the switcher; not yet clicked through in the running app)*
+- [x] Terminal core (`monk-term`): `alacritty_terminal`'s tty and event loop (not `portable-pty`), snapshots of styled runs, keys (application cursor, modifiers, bracketed paste), SGR mouse, selection, links, OSC 52 copy, colour queries answered from the palette *(18 unit tests; PTY tests on Unix: exit codes, environment, `stty size` after resize, OSC 11, a 20 MB flood with snapshots under 250 ms)*
+- [x] The panel: resizable, maximize, hide; list with state dots, rename, close; view drawn as rows of spans with theme ANSI colours; hidden textarea for keys, paste and input methods; Ctrl/Cmd+` and Ctrl/Cmd+Shift+T *(dioxus-ssr tests of the panel, the list's marks and the colour classes; not yet checked in the running app: drawing, cell measurement, focus, three terminals at once, Vietnamese Telex)*
+- [x] Agents: profiles (shell, Claude Code reviewed/full, monk chat, Codex, Gemini CLI, Aider, OpenCode; the user's own in `terminal.toml`), the reviewed profile sharing `reviewed_args` with the chat provider, attention marks (bell, exit, quiet after output), terminals moved to editor tabs, the list kept in `workspace.json` and restored as ended *(unit-tested in `monk-app`; not yet run with a real agent in the app)*
+- [x] Worktree agents in projects: `git worktree add` on `monk/<name>` under `<data dir>/worktrees/`, **Remove** after the agent ends *(`monk-git` worktree test against real git; the app's buttons not yet clicked)*
+- [x] GitHub work: repositories, clone (SSH when gh uses SSH; the clone inherits the folder's binding), publish (git init, first commit, `gh repo create` without `--push`, Monk pushes), open PRs and issues with checks, cached in `.monk/cache/github/`, PR checkout in projects only, import as a reviewed note that updates on re-import; `monk github repos|clone|publish|prs|issues|import`; the right panel's GitHub pane *(fake-gh tests; publish tested end to end with real git into a local bare repository; import tested through `apply_plan` and a renamed note; checked against github.com: this repository's PRs and issues listed, PR 13 previewed as a note in a copy of the example vault, a clone through Monk's helper. Not yet: a real publish, a PR checkout, the pane in the running app)*
+- [ ] OSC 9 / OSC 777 notifications (alacritty's parser does not report them)
+- [ ] Splits inside the panel; ligatures, sixel and kitty images
+- [ ] Terminal profiles from a trusted vault or project
+- [ ] Push, pull and sync in the app, with the folder's account
 
 ## Phase 5: Sync, collaboration, publishing *(in progress)*
 

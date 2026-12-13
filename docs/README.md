@@ -49,6 +49,8 @@ the [ADRs](adr/) say why the big decisions went the way they did.
 | [app.md](app.md) | Use or build the desktop app (`monk-app`) |
 | [themes.md](themes.md) | Use an Obsidian theme in the app, or write one that suits Monk |
 | [code-editor.md](code-editor.md) | Edit code files in the app: languages, several cursors, find and replace, folders opened as projects, language servers |
+| [terminal.md](terminal.md) | Run shells and AI agents (Claude Code, Codex, …) in terminals in the app, several at once, reviewed or full, in worktrees |
+| [github.md](github.md) | Use GitHub: your gh accounts, one per folder; pull requests, issues as notes, clone and publish |
 | [development.md](development.md) | Build, test and contribute |
 | [parity.md](parity.md) | See how each Obsidian and AnyType feature maps to Monk, and when |
 | [adr/](adr/) | See why the big decisions were made |

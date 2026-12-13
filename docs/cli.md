@@ -320,6 +320,40 @@ run again with --apply to write these changes (each replaced file is saved to th
 - `monk watch` commits every `[git] auto_commit_minutes` (default 10) while
   it runs, and pushes too with `auto_push = true`. It never pulls.
 
+## `monk github …`: GitHub accounts, repositories, pull requests and issues
+
+Through the GitHub CLI (`gh`), signed in with `gh auth login`; Monk keeps
+no GitHub token ([ADR 0036](adr/0036-github-through-gh.md),
+[github.md](github.md)). Every subcommand takes `--folder DIR` (default:
+the vault, else the current folder).
+
+| Command | What it does |
+|---|---|
+| `monk github accounts` | Every account gh is signed in to, by host (`*` gh's active one), and the one this folder uses, and why |
+| `monk github use [LOGIN] [--host H]` | Make this folder (and the folders in it) use an account for `monk git` pushes and pulls, gh and Monk's terminals. Without `LOGIN`, show the account in use |
+| `monk github use --clear` | Drop this folder's own account: gh's active one (or a folder above's) holds again |
+| `monk github use … --gh-default` | Also make it gh's active account for its host (`gh auth switch`), for every terminal on this computer |
+| `monk github use … --identity` | Also set the repository's `user.name` and `user.email` (in `.git/config`) to the account's name and no-reply address |
+| `monk github repos [OWNER]` | Repositories of `OWNER`, or of the folder's account |
+| `monk github clone <OWNER/NAME> [DIR]` | Clone into a new folder `NAME` in `DIR` (default: here), as the folder's account, over SSH when gh uses SSH |
+| `monk github publish [--name N] [--public] [--apply]` | Create a private (or public) repository from the folder, add it as `origin`, and push. Starts git and makes a first commit when needed. Shows what it will do until `--apply` |
+| `monk github prs` / `monk github issues` | The repository's open pull requests (draft, checks) or issues, cached in `.monk/cache/github/` |
+| `monk github import <N\|#N\|URL> [--pr] [--apply]` | Show an issue or pull request, with its comments, as a note in `GitHub/` (or as an update of the note already imported from it); `--apply` writes it |
+
+```
+$ monk github use work-me
+/home/me/work-notes now uses @work-me
+/home/me/work-notes uses @work-me (bound to this folder)
+$ monk git push
+github: as @work-me
+```
+
+`monk git pull`, `push` and `sync`, and `monk watch`'s automatic push, run
+as the folder's account over HTTPS (a token from gh, given to git by
+environment, never on its command line). An SSH remote keeps using your SSH
+key. If a folder is bound to an account gh no longer has, they stop with
+an error instead of pushing as someone else.
+
 ## `monk conflicts` / `monk conflicts resolve <COPY> --keep original|copy|both [--apply]`
 
 Sync tools keep both versions of a file two devices changed. `monk conflicts`

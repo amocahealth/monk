@@ -64,6 +64,8 @@ pub struct Config {
     pub history: HistoryConfig,
     /// `[git]`: built-in git.
     pub git: GitConfig,
+    /// `[github]`: GitHub through the GitHub CLI (docs/github.md).
+    pub github: GithubConfig,
     /// `[publish]`: the static site.
     pub publish: PublishConfig,
     /// `[vault]`: the vault's files.
@@ -102,6 +104,24 @@ impl Default for GitConfig {
             bin: PathBuf::from("git"),
             auto_commit_minutes: 10,
             auto_push: false,
+        }
+    }
+}
+
+/// GitHub (docs/adr/0036). The accounts are the GitHub CLI's; which one
+/// a folder uses is kept in the user's data folder, not here, since this
+/// file travels with the vault.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GithubConfig {
+    /// The `gh` executable, a name on `PATH` or an absolute path.
+    pub bin: PathBuf,
+}
+
+impl Default for GithubConfig {
+    fn default() -> Self {
+        GithubConfig {
+            bin: PathBuf::from("gh"),
         }
     }
 }

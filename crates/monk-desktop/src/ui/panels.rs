@@ -246,6 +246,7 @@ pub fn RightPanel() -> Element {
                 Panel::Search if project || ui.grep.read().title.is_some() => rsx! { crate::ui::search::ProjectSearch {} },
                 Panel::Problems => rsx! { crate::ui::code::Problems {} },
                 Panel::Research => rsx! { crate::ui::research::ResearchPane {} },
+                Panel::Github => rsx! { crate::ui::github::GithubPane {} },
                 Panel::Search => rsx! { Search { s: s.clone() } },
                 Panel::Agent => rsx! { crate::ui::agent::AgentPanel {} },
             }

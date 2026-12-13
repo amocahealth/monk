@@ -93,6 +93,10 @@ bin = "git"                  # name on PATH, or an absolute path
 auto_commit_minutes = 10     # `monk watch` commits this often; 0 turns it off
 auto_push = false            # push after each automatic commit (pulls are never automatic)
 
+[github]                     # GitHub through the GitHub CLI (ADR 0036, github.md)
+bin = "gh"                   # name on PATH, or an absolute path; which account a
+                             # folder uses is kept in <data dir>/github.toml, not here
+
 [publish]                    # `monk publish`
 title = ""                   # site title; empty uses the vault folder's name
 home = ""                    # note shown on the home page (must be published)
@@ -141,6 +145,34 @@ beside `recent.json`; trusting a folder trusts what is inside it.
 
 ```toml
 trusted = ["/home/me/code/app"]   # canonical paths
+```
+
+## Terminals (`terminal.toml`)
+
+Your own terminal profiles, for every vault and project, in the same
+config folder ([terminal.md](terminal.md#your-own-profiles)). Monk never
+reads profiles from a vault or a project.
+
+```toml
+[[profile]]
+id = "claude-plan"                 # stable id
+name = "Claude Code (plan mode)"   # what menus show
+program = "claude"                 # omit for your shell
+args = ["--permission-mode", "plan"]
+agent = true                       # offered as an agent, worth a worktree
+note = "Plans before it edits"     # the menu's tooltip
+```
+
+## GitHub accounts (`github.toml`)
+
+Which GitHub account each folder uses, in the user's data folder (not the
+config folder, and never a vault). The account switcher and `monk github
+use` write it; see [github.md](github.md).
+
+```toml
+[folders."/home/me/work-notes"]
+host = "github.com"
+login = "work-me"
 ```
 
 ## Code (`code.toml`)

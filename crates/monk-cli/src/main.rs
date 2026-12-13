@@ -10,6 +10,7 @@ mod compose;
 mod days;
 mod exchange;
 mod files;
+mod github;
 mod memory;
 mod mission;
 mod os;
@@ -102,6 +103,7 @@ fn main() -> Result<()> {
                 }
             }
         }
+        Cmd::Github { folder, action } => github::run(cli.vault, folder, action),
         Cmd::Pack { action } => {
             // A vault's `[graph] relate_bin` when there is one; packs
             // themselves need no vault.
@@ -546,7 +548,11 @@ fn run(cmd: Cmd, root: &Path, relate: &Relate) -> Result<()> {
         Cmd::Eval { set, only } => agent::eval(root, relate, set.as_deref(), only.as_deref())?,
         Cmd::Proposals { action } => agent::proposals(root, relate, action.is_some())?,
         Cmd::Mission { action } => mission::run(root, relate, action)?,
-        Cmd::Init { .. } | Cmd::Doctor | Cmd::Model { .. } | Cmd::Pack { .. } => {
+        Cmd::Init { .. }
+        | Cmd::Doctor
+        | Cmd::Model { .. }
+        | Cmd::Pack { .. }
+        | Cmd::Github { .. } => {
             unreachable!("handled in main")
         }
     }

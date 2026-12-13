@@ -8,6 +8,7 @@ pub(crate) mod canvas;
 pub(crate) mod claims;
 pub(crate) mod code;
 pub(crate) mod editor;
+pub(crate) mod github;
 pub(crate) mod graph;
 pub(crate) mod graphsvg;
 pub(crate) mod icons;
@@ -23,6 +24,7 @@ pub(crate) mod research;
 pub(crate) mod search;
 pub(crate) mod settings;
 pub(crate) mod system;
+pub(crate) mod terminal;
 pub(crate) mod themes;
 pub(crate) mod vaults;
 pub(crate) mod views;
@@ -72,6 +74,7 @@ pub fn App() -> Element {
                 actions::project_start(ui);
             }
             let start = start.and_then(|StartNote(p)| p);
+            actions::terminal::restore(&s, ui);
             actions::restore_layout(&s, ui, start.as_deref());
             actions::look::apply_zoom(ui);
             bridge::keep_keys();
@@ -128,6 +131,10 @@ pub fn App() -> Element {
             }
         }
     });
+    // Terminals: their state and title, and marks on the hidden ones that
+    // want the user.
+    let s_terms = s.clone();
+    use_future(move || actions::terminal::watch(s_terms.clone(), ui));
     // Toasts disappear after a while.
     use_future(move || async move {
         let mut toasts = ui.toasts;
@@ -159,6 +166,10 @@ pub fn App() -> Element {
         (look.sidebar.open, look.panel.open)
     };
     let resizing = ui.resizing.read().is_some();
+    let (term_open, term_max) = {
+        let p = ui.term_panel.read();
+        (p.open, p.open && p.maximized)
+    };
     rsx! {
         div {
             class: if resizing { "app resizing" } else { "app" },
@@ -189,7 +200,12 @@ pub fn App() -> Element {
             }
             main { class: "main",
                 StatusBar {}
-                layout::Panes {}
+                if !term_max {
+                    layout::Panes {}
+                }
+                if term_open {
+                    terminal::TerminalPanel {}
+                }
             }
             if panel {
                 panels::RightPanel {}
@@ -267,6 +283,7 @@ pub(crate) fn ShownView() -> Element {
         Kind::Canvas => rsx! { canvas::CanvasView {} },
         // Keyed: another PDF starts on its first page, with an empty form.
         Kind::Pdf(path) => rsx! { pdf::PdfView { key: "{path}", path } },
+        Kind::Terminal(tab) => rsx! { terminal::TerminalTab { tab } },
         Kind::Empty => rsx! { EmptyState {} },
     }
 }
@@ -282,6 +299,7 @@ enum Kind {
     Research(ResearchTab),
     Canvas,
     Pdf(String),
+    Terminal(String),
 }
 
 fn ui_view_kind() -> Kind {
@@ -296,6 +314,7 @@ fn ui_view_kind() -> Kind {
         View::Research(t) => Kind::Research(*t),
         View::Canvas(_) => Kind::Canvas,
         View::Pdf { path } => Kind::Pdf(path.clone()),
+        View::Terminal(tab) => Kind::Terminal(tab.clone()),
     }
 }
 
@@ -399,6 +418,7 @@ fn StatusBar() -> Element {
                     },
                 }
             }
+            github::GithubChip {}
             if (zoom - 1.0).abs() > 0.001 {
                 button {
                     class: "zoom-chip",
@@ -450,6 +470,7 @@ fn Modals() -> Element {
         Modal::Palette => rsx! { palette::Palette {} },
         Modal::Workspaces => rsx! { layout::Workspaces {} },
         Modal::Themes => rsx! { Shade { themes::ThemeStore {} } },
+        Modal::Github => rsx! { Shade { github::GithubSwitcher {} } },
         Modal::Review => rsx! { Shade { code::ReviewDialog {} } },
         Modal::Plan => rsx! { Shade { research::PlanDialog {} } },
         Modal::Import(tab) => rsx! { Shade { research::ImportDialog { start: tab } } },

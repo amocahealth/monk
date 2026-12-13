@@ -20,6 +20,7 @@ monk-graph.workspace = true
 monk-view.workspace = true
 monk-app.workspace = true
 monk-git.workspace = true
+monk-github.workspace = true
 monk-publish.workspace = true
 monk-memory.workspace = true
 monk-agent.workspace = true

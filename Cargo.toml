@@ -20,6 +20,7 @@ monk-view = { path = "crates/monk-view" }
 monk-app = { path = "crates/monk-app" }
 monk-editor = { path = "crates/monk-editor" }
 monk-git = { path = "crates/monk-git" }
+monk-github = { path = "crates/monk-github" }
 monk-publish = { path = "crates/monk-publish" }
 monk-memory = { path = "crates/monk-memory" }
 monk-agent = { path = "crates/monk-agent" }
@@ -27,6 +28,7 @@ monk-embed = { path = "crates/monk-embed", default-features = false }
 monk-lsp = { path = "crates/monk-lsp" }
 monk-research = { path = "crates/monk-research" }
 monk-mission = { path = "crates/monk-mission" }
+monk-term = { path = "crates/monk-term" }
 
 anyhow = "1"
 blake3 = "1"
@@ -90,6 +92,12 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 # API keys typed into the app: the OS keychain (Secret Service, macOS Keychain,
 # Windows Credential Manager), never the vault (docs/adr/0021).
 keyring = "4.2"
+# GitHub tokens read from the GitHub CLI are wiped from memory when dropped
+# (docs/adr/0036).
+zeroize = "1.8"
+# Terminals (docs/adr/0035): the emulator, its PTY (ConPTY on Windows) and
+# its reader thread, as Zed and Alacritty use them; no serde.
+alacritty_terminal = { version = "0.26", default-features = false }
 # Builds the app icon into monk-app.exe (Windows builds only).
 winresource = "0.1"
 # The URL type of tao's open-URL events (the version tao uses), for tests.

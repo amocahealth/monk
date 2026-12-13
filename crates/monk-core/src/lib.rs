@@ -20,9 +20,10 @@ pub mod process;
 pub mod property;
 
 pub use config::{
-    AgentConfig, AppConfig, CaptureMode, Config, ConfigError, EmbedConfig, GitConfig, MemoryConfig,
-    MissionConfig, OnRename, PeriodicConfig, PublishConfig, ScopeConfig, SglangConfig,
-    SuggestConfig, TasksConfig, VaultConfig, VfsConfig, ZettelConfig, find_vault_root,
+    AgentConfig, AppConfig, CaptureMode, Config, ConfigError, EmbedConfig, GitConfig, GithubConfig,
+    MemoryConfig, MissionConfig, OnRename, PeriodicConfig, PublishConfig, ScopeConfig,
+    SglangConfig, SuggestConfig, TasksConfig, VaultConfig, VfsConfig, ZettelConfig,
+    find_vault_root,
 };
 pub use note::{
     Block, DayRef, Heading, Link, LinkKind, Note, NoteId, Task, TaskStatus, heading_key,

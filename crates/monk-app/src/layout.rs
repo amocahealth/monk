@@ -17,12 +17,15 @@ pub const CLAIMS_TAB: &str = "monk:claims";
 pub const BRIDGES_TAB: &str = "monk:bridges";
 
 /// The title of an app tab (`Graph`, `Library`); `None` for a vault path.
+/// A terminal's tab (`monk:term/<id>`) is `Terminal`; the window shows
+/// the terminal's own name instead when it has the terminal.
 pub fn app_tab_title(tab: &str) -> Option<&'static str> {
     Some(match tab {
         GRAPH_TAB => "Graph",
         LIBRARY_TAB => "Library",
         CLAIMS_TAB => "Claims and evidence",
         BRIDGES_TAB => "Bridges",
+        _ if tab.starts_with(crate::terminal::TAB_PREFIX) => "Terminal",
         _ => return None,
     })
 }

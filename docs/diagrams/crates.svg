@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 760" width="1060" height="760" role="img" aria-labelledby="title desc">
   <title id="title">Monk's crates and what each depends on</title>
-  <desc id="desc">Two binaries sit on top: monk-desktop depends on monk-app and monk-editor; monk-cli depends on monk-app, monk-mission, monk-publish and monk-git. monk-app depends on monk-agent, monk-view, monk-research and monk-lsp. monk-mission depends on monk-agent. monk-agent depends on monk-memory. monk-publish depends on monk-view and monk-editor. monk-memory and monk-view depend on monk-graph. monk-graph depends on monk-vault and monk-embed. monk-git depends on monk-vault. monk-research and monk-editor depend on monk-vault. monk-vault, monk-embed and monk-lsp depend on monk-core. Outside programs Monk drives: relate, the Claude Messages API, the Neo4j Query API, git, headless Chromium, language servers (trusted folders only) and lookup services (only on request).</desc>
+  <desc id="desc">Two binaries sit on top: monk-desktop depends on monk-app and monk-editor; monk-cli depends on monk-app, monk-mission, monk-publish and monk-git. monk-app depends on monk-agent, monk-view, monk-research, monk-lsp, monk-term and monk-github. monk-mission depends on monk-agent. monk-agent depends on monk-memory. monk-publish depends on monk-view and monk-editor. monk-memory and monk-view depend on monk-graph. monk-graph depends on monk-vault and monk-embed. monk-git depends on monk-vault. monk-research and monk-editor depend on monk-vault. monk-vault, monk-embed, monk-lsp and monk-github depend on monk-core; monk-term depends on no other Monk crate. Outside programs Monk drives: relate, the Claude Messages API, the Neo4j Query API, git, headless Chromium, language servers (trusted folders only), lookup services (only on request) and the GitHub CLI gh (only on request).</desc>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2933; }
     .h { font-size: 19px; font-weight: 700; }
@@ -32,7 +32,7 @@
   <path class="e" d="M145,152 L145,180"/>
   <path class="e" d="M145,96 L145,78 L765,78 L765,388 L754,388"/>
   <path class="e" d="M330,152 L240,181"/>
-  <path class="e" d="M470,152 L600,269"/>
+  <path class="e" d="M490,152 L490,164 L758,164 L758,300 L754,300"/>
   <path class="e" d="M500,124 L785,124 L785,476 L754,476"/>
   <path class="e" d="M145,240 L145,268"/>
   <path class="e" d="M250,236 L272,236 L272,388 L286,388"/>
@@ -53,6 +53,9 @@
   <path class="e" d="M250,652 L286,652"/>
   <path class="e" d="M395,152 L395,268"/>
   <path class="e" d="M290,300 L254,300"/>
+  <path class="e" d="M250,196 L536,196"/>
+  <path class="e" d="M40,226 L32,226 L32,476 L36,476"/>
+  <path class="e" d="M250,490 L270,490 L270,640 L286,640"/>
 
   <!-- row 6: binaries -->
   <rect class="app" x="40" y="96" width="210" height="56" rx="8"/>
@@ -66,6 +69,10 @@
   <rect class="app" x="40" y="184" width="210" height="56" rx="8"/>
   <text class="n" x="54" y="208">monk-app</text>
   <text class="j" x="54" y="228">app core: state, saves, views</text>
+
+  <rect class="app" x="540" y="184" width="210" height="56" rx="8"/>
+  <text class="n" x="554" y="208">monk-term</text>
+  <text class="j" x="554" y="228">terminals: PTY, emulator, keys</text>
 
   <!-- row 4 -->
   <rect class="agent" x="40" y="272" width="210" height="56" rx="8"/>
@@ -90,6 +97,9 @@
   <text class="j" x="554" y="404">editor model, Markdown renderers</text>
 
   <!-- row 2 -->
+  <rect class="share" x="40" y="448" width="210" height="56" rx="8"/>
+  <text class="n" x="54" y="472">monk-github</text>
+  <text class="j" x="54" y="492">gh: accounts, PRs, issues</text>
   <rect class="graph" x="290" y="448" width="210" height="56" rx="8"/>
   <text class="n" x="304" y="472">monk-graph</text>
   <text class="j" x="304" y="492">Relate client, schema, sync</text>
@@ -118,7 +128,7 @@
   <text class="j" x="54" y="668">language server client</text>
 
   <!-- outside programs -->
-  <rect class="panel" x="815" y="96" width="220" height="480" rx="10"/>
+  <rect class="panel" x="815" y="96" width="220" height="545" rx="10"/>
   <text class="pt" x="833" y="124">Outside programs</text>
   <text class="pi" x="833" y="144">Monk drives these; none is linked in.</text>
   <text class="pm" x="833" y="176">relate</text>
@@ -140,6 +150,9 @@
   <text class="pm" x="833" y="524">lookup services</text>
   <text class="pi" x="833" y="542">DOI, PubMed, OpenAlex, Wikidata</text>
   <text class="pi" x="833" y="558">monk-research, only when you ask</text>
+  <text class="pm" x="833" y="588">gh (GitHub CLI)</text>
+  <text class="pi" x="833" y="606">its sign-ins; only when you ask</text>
+  <text class="pi" x="833" y="622">monk-github</text>
 
   <!-- legend -->
   <rect class="bin" x="40" y="712" width="14" height="14" rx="3"/><text class="j" x="60" y="724">binary</text>

@@ -55,6 +55,10 @@ skipped tests as skipped, never as passing:
 - the Model2Vec test skips unless `MONK_TEST_MODEL_DIR` names a model folder;
 - `monk-mission`'s `run.rs` and `monk-graph`'s `pack.rs` tests skip without
   `relate`; missions use a mock `/v1/messages`, never the live API;
+- `monk-term`'s `pty.rs`, `monk-github`'s `fake_gh.rs` and the fake-gh tests
+  in `monk-app/src/github.rs` run on Unix only (they need `sh`); the
+  publish test and `monk-git`'s `credentials.rs`/`worktrees.rs` skip
+  without `git`. GitHub tests use a fake `gh`, never the network;
 - `monk-agent`'s `live.rs` is `#[ignore]`d: it calls the Claude API
   (`cargo test -p monk-agent --test live -- --ignored`);
 - the Neo4j backup test skips unless `MONK_TEST_NEO4J_ENV` names an env file
@@ -75,7 +79,9 @@ Details per crate are in [docs/architecture.md](docs/architecture.md).
 | `monk-embed` | Note chunks and embeddings: local Model2Vec (fetched only by `monk model fetch`), hashed fallback (ADR 0012) |
 | `monk-agent` | The agent: Messages API client, credentials and keychain, tools, write proposals and approvals (`.monk/agent/approvals.jsonl`), sessions, `monk mcp`, Claude Code as a provider (ADR 0028), evals ([docs/agent.md](docs/agent.md)) |
 | `monk-view` | Render map subgraphs: offline `map.html`, Mermaid, JSON, layout in Rust |
-| `monk-git` | Built-in git through the `git` program; pulls planned with `merge-tree`, written as `FileOp`s (ADR 0010) |
+| `monk-git` | Built-in git through the `git` program; pulls planned with `merge-tree`, written as `FileOp`s (ADR 0010); a token from the environment through a one-host credential helper, worktrees, clones |
+| `monk-github` | The GitHub CLI (`gh`): accounts, one account's token in memory only (`Secret`), per-folder bindings (`<data dir>/github.toml`), repositories, PRs, issues, threads as notes (ADR 0036, [docs/github.md](docs/github.md)) |
+| `monk-term` | Terminals, no GUI: PTY and reader thread, emulation (`alacritty_terminal`), screen snapshots, key/mouse/paste encoding (ADR 0035, [docs/terminal.md](docs/terminal.md)) |
 | `monk-publish` | Static site from `publish: true` notes; single-note HTML/PDF export |
 | `monk-editor` | Editor model, no GUI: blocks, live preview, Vim, the engine (rope, cursors, undo, tree-sitter; ADR 0023), code editor, languages (ADR 0027), find, completion, bundled renderers |
 | `monk-lsp` | Language Server Protocol client over stdio, threads, no async (ADR 0027) |
@@ -174,7 +180,7 @@ Details per crate are in [docs/architecture.md](docs/architecture.md).
   the same change. Diagrams in `docs/diagrams/` are SVG with text labels and
   a `<desc>`; keep both true.
 - Hard-to-reverse decisions get an ADR in `docs/adr/` (from `template.md`)
-  and a row in `docs/adr/README.md`. The next free number is **0035**;
+  and a row in `docs/adr/README.md`. The next free number is **0037**;
   0011, 0015, 0016 and 0018–0020 are reserved by plans in `plans/`.
 - Tick items in `PLAN.md` when they land, with what was checked and what
   was not (e.g. "not yet run against a real Neo4j").

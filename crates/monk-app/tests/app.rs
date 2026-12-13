@@ -1238,3 +1238,46 @@ fn a_note_is_promoted_from_the_app_after_a_dry_run() {
     assert_eq!(view.snapshots.len(), 1, "{:?}", view.snapshots);
     assert!(app.plan_promote("Missing.md").is_err());
 }
+
+#[test]
+fn a_github_issue_becomes_a_note_after_review_and_updates_it_later() {
+    use monk_app::github::{Kind, Thread};
+    let (dir, app) = vault();
+    let mut thread: Thread = serde_json::from_value(json!({
+        "number": 12, "title": "Links break on rename", "body": "It happens.",
+        "author": {"login": "ada"}, "state": "OPEN", "labels": [{"name": "bug"}],
+        "createdAt": "2026-12-01T10:00:00Z", "url": "https://github.com/me/notes/issues/12",
+        "comments": []
+    }))
+    .unwrap();
+    let plan = app
+        .plan_github_note("me/notes", Kind::Issue, &thread)
+        .unwrap();
+    assert_eq!(plan.files.len(), 1);
+    let path = plan.files[0].path.clone();
+    assert_eq!(path, "GitHub/notes 12 Links break on rename.md");
+    assert!(plan.files[0].new);
+    assert!(!dir.path().join(&path).exists(), "planning writes nothing");
+    app.apply_plan(&plan).unwrap();
+    let text = fs::read_to_string(dir.path().join(&path)).unwrap();
+    assert!(text.contains("github: \"me/notes#12\""), "{text}");
+
+    // Moved and renamed by the user, then imported again: the same note
+    // is brought up to date, with a diff to review.
+    fs::create_dir_all(dir.path().join("Work")).unwrap();
+    fs::rename(
+        dir.path().join(&path),
+        dir.path().join("Work/Rename bug.md"),
+    )
+    .unwrap();
+    app.refresh().unwrap();
+    thread.state = "CLOSED".into();
+    let plan = app
+        .plan_github_note("me/notes", Kind::Issue, &thread)
+        .unwrap();
+    assert_eq!(plan.files[0].path, "Work/Rename bug.md");
+    assert!(!plan.files[0].new);
+    app.apply_plan(&plan).unwrap();
+    let text = fs::read_to_string(dir.path().join("Work/Rename bug.md")).unwrap();
+    assert!(text.contains("state: \"closed\""), "{text}");
+}

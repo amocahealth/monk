@@ -414,6 +414,15 @@ pub(crate) enum Cmd {
         #[command(subcommand)]
         action: GitCmd,
     },
+    /// GitHub through the GitHub CLI: its accounts, and which one this
+    /// folder uses for git and gh (docs/github.md). Works outside a vault.
+    Github {
+        /// The folder to act on. Default: the vault, else the current folder.
+        #[arg(long, global = true)]
+        folder: Option<PathBuf>,
+        #[command(subcommand)]
+        action: GithubCmd,
+    },
     /// List conflict copies left by sync tools (Syncthing, Dropbox,
     /// Nextcloud, Obsidian, a Monk pull), or resolve one.
     Conflicts {
@@ -945,6 +954,77 @@ pub(crate) enum GitCmd {
     /// Commit, fetch and show incoming changes; with --apply, pull them and
     /// push.
     Sync {
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum GithubCmd {
+    /// Every account the GitHub CLI is signed in to, and the one this
+    /// folder uses.
+    Accounts,
+    /// Make this folder (and the folders in it) use an account for git
+    /// pushes and fetches, gh, and Monk's terminals. gh's own active
+    /// account stays as it is unless --gh-default. Without LOGIN, show the
+    /// account in use.
+    Use {
+        /// The account's login, with or without `@`.
+        login: Option<String>,
+        /// The account's host, when the login is on more than one.
+        #[arg(long)]
+        host: Option<String>,
+        /// Remove this folder's own binding: gh's active account (or a
+        /// binding on a folder above) holds again.
+        #[arg(long, conflicts_with = "login")]
+        clear: bool,
+        /// Also make it gh's active account for its host (`gh auth switch`),
+        /// for every terminal on this computer.
+        #[arg(long)]
+        gh_default: bool,
+        /// Also set the repository's commit identity (`user.name`,
+        /// `user.email` in `.git/config`) to the account's name and its
+        /// no-reply address.
+        #[arg(long)]
+        identity: bool,
+    },
+    /// The repositories of OWNER (a user or an organization), or of the
+    /// folder's account.
+    Repos { owner: Option<String> },
+    /// Clone OWNER/NAME into a new folder NAME in DIR (default: the current
+    /// folder), as the folder's account. Over SSH when gh uses SSH.
+    Clone {
+        /// `owner/name`.
+        repo: String,
+        dir: Option<PathBuf>,
+    },
+    /// Put the folder on GitHub as a new private repository (git is
+    /// started and a first commit made when needed), as the folder's
+    /// account, and push it. Shows what it will do; runs only with --apply.
+    Publish {
+        /// The repository's name (default: the folder's name), or owner/name
+        /// for an organization.
+        #[arg(long)]
+        name: Option<String>,
+        /// A public repository instead of a private one.
+        #[arg(long)]
+        public: bool,
+        #[arg(long)]
+        apply: bool,
+    },
+    /// The open pull requests of the folder's repository.
+    Prs,
+    /// The open issues of the folder's repository.
+    Issues,
+    /// Show an issue (or a pull request) as the note it becomes, in
+    /// `GitHub/`, or as an update of the note already imported from it.
+    /// Writes it only with --apply.
+    Import {
+        /// `12`, `#12`, or the issue's or pull request's URL.
+        number: String,
+        /// A pull request (a URL with `/pull/` says so itself).
+        #[arg(long)]
+        pr: bool,
         #[arg(long)]
         apply: bool,
     },

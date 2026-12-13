@@ -137,6 +137,8 @@ pub(crate) enum View {
     },
     /// One of the research views (docs/research.md).
     Research(ResearchTab),
+    /// A terminal in the editor area; its tab is `monk:term/<id>`.
+    Terminal(String),
 }
 
 /// The research views, each a tab of its own.
@@ -178,13 +180,14 @@ impl View {
         match self {
             View::Graph => Some(monk_app::layout::GRAPH_TAB),
             View::Research(t) => Some(t.tab()),
+            View::Terminal(tab) => Some(tab),
             other => other.path(),
         }
     }
 
     pub(crate) fn path(&self) -> Option<&str> {
         match self {
-            View::Empty | View::Graph | View::Research(_) => None,
+            View::Empty | View::Graph | View::Research(_) | View::Terminal(_) => None,
             View::Note(n) => Some(&n.path),
             View::Base { path, .. }
             | View::Image { path, .. }
@@ -256,6 +259,8 @@ pub(crate) enum Modal {
     Rename(Renaming),
     /// Promote the open note to long-term memory: its dry run first.
     Promote(monk_app::memory::PromotePreview),
+    /// GitHub: the accounts, and which one this folder uses.
+    Github,
     /// The block menu, at the pointer.
     Menu {
         x: f64,
@@ -363,6 +368,32 @@ impl BridgesTab {
     ];
 }
 
+/// The GitHub pane's lists, as last fetched or read from the cache.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct GithubWork {
+    /// Issues are shown (else pull requests).
+    pub issues: bool,
+    pub prs: Option<monk_app::github::WorkList>,
+    pub issue_list: Option<monk_app::github::WorkList>,
+    /// The cache was read once for this window.
+    pub loaded: bool,
+    /// A fetch (or another call to GitHub) is running.
+    pub busy: bool,
+    /// Why the last one failed.
+    pub error: Option<String>,
+}
+
+impl GithubWork {
+    /// The list shown.
+    pub(crate) fn shown(&self) -> Option<&monk_app::github::WorkList> {
+        if self.issues {
+            self.issue_list.as_ref()
+        } else {
+            self.prs.as_ref()
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum Panel {
     #[default]
@@ -376,11 +407,12 @@ pub(crate) enum Panel {
     Search,
     Problems,
     Research,
+    Github,
     Agent,
 }
 
 impl Panel {
-    pub(crate) const ALL: [(Panel, &'static str); 11] = [
+    pub(crate) const ALL: [(Panel, &'static str); 12] = [
         (Panel::Backlinks, "Backlinks"),
         (Panel::Outgoing, "Links"),
         (Panel::Mentions, "Mentions"),
@@ -391,6 +423,7 @@ impl Panel {
         (Panel::Search, "Search"),
         (Panel::Problems, "Problems"),
         (Panel::Research, "Research"),
+        (Panel::Github, "GitHub"),
         (Panel::Agent, "Agent"),
     ];
 
@@ -399,7 +432,12 @@ impl Panel {
     pub(crate) fn in_project(self) -> bool {
         matches!(
             self,
-            Panel::Outline | Panel::Bookmarks | Panel::History | Panel::Search | Panel::Problems
+            Panel::Outline
+                | Panel::Bookmarks
+                | Panel::History
+                | Panel::Search
+                | Panel::Problems
+                | Panel::Github
         )
     }
 }
@@ -532,6 +570,27 @@ pub(crate) struct Hover {
     pub y: f64,
 }
 
+/// The terminal panel (docs/terminal.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TermPanel {
+    /// Shown under the panes.
+    pub open: bool,
+    /// Its height in pixels.
+    pub height: u32,
+    /// It takes the whole editor area.
+    pub maximized: bool,
+}
+
+impl Default for TermPanel {
+    fn default() -> TermPanel {
+        TermPanel {
+            open: false,
+            height: 280,
+            maximized: false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Ui {
     pub files: Signal<Vec<FileEntry>>,
@@ -629,6 +688,15 @@ pub(crate) struct Ui {
     pub resizing: Signal<Option<(monk_app::appearance::Which, f64, u32)>>,
     /// When the last Ctrl+scroll zoom step happened.
     pub zoomed_at: Signal<Option<Instant>>,
+    /// The GitHub accounts and this folder's, once `gh` has answered.
+    pub github: Signal<Option<monk_app::github::GithubStatus>>,
+    /// The GitHub pane: the repository's pull requests and issues.
+    pub github_work: Signal<GithubWork>,
+    /// The terminals, their names and marks (the processes are in the
+    /// window's `TermHub`).
+    pub terms: Signal<monk_app::terminal::Terminals>,
+    /// The terminal panel: shown, its height, maximized.
+    pub term_panel: Signal<TermPanel>,
     /// The window's root component: background tasks belong to it, so they
     /// outlive the component that started them (a save after the editor
     /// closed) and never outlive the signals they use.
@@ -696,8 +764,13 @@ impl Ui {
             grep: use_signal(Grep::default),
             resizing: use_signal(|| None),
             zoomed_at: use_signal(|| None),
+            github: use_signal(|| None),
+            github_work: use_signal(GithubWork::default),
+            terms: use_signal(Default::default),
+            term_panel: use_signal(TermPanel::default),
             scope: current_scope_id(),
         };
+        use_context_provider(crate::actions::terminal::TermHub::default);
         use_context_provider(|| ui)
     }
 
